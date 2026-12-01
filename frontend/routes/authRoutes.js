@@ -4,6 +4,7 @@ const {
     TOKEN_COOKIE,
     ADMIN_OWNER_COOKIE,
     cookieOptions,
+    clearCookieOptions,
     getDashboardPathForRole
 } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
@@ -37,7 +38,7 @@ router.post('/login', async (req, res) => {
         const { data } = await api.post('/api/auth/login', { email, password });
 
         res.cookie(TOKEN_COOKIE, data.token, cookieOptions());
-        res.clearCookie(ADMIN_OWNER_COOKIE);
+        res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
 
         setFlash(res, 'success', `Welcome back, ${data.user.fullName}!`);
         return res.redirect(getDashboardPathForRole(data.user.role));
@@ -48,8 +49,8 @@ router.post('/login', async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
-    res.clearCookie(TOKEN_COOKIE);
-    res.clearCookie(ADMIN_OWNER_COOKIE);
+    res.clearCookie(TOKEN_COOKIE, clearCookieOptions());
+    res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
     setFlash(res, 'info', 'You have been signed out.');
     return res.redirect('/login');
 });

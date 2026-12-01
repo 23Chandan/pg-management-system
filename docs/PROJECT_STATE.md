@@ -1,12 +1,13 @@
 # Project State
 
 **Last Updated:** 2026-12-01  
-**Current Phase:** Phase 5 — WhatsApp Cloud API, SMTP Email, Daily Reminders, Birthdays & Festival Broadcast (Completed)
+**Current Phase:** Cloud Deployment Prep — Render (Docker + PostgreSQL) & Production Express BFF (Completed)
 
 ## Stack & Configuration
-- **Backend:** ASP.NET Core Web API (`net10.0`) at `backend/PgManagement.Api.csproj` (`http://localhost:5086`)
-- **ORM & Database:** Entity Framework Core 10.0.15 with SQL Server LocalDB (`(localdb)\mssqllocaldb`, database `PgManagementDb`) configured in `backend/appsettings.json`.
-- **Auth & Security:** JWT Bearer + `BCrypt.Net-Next` 4.2.0; HTTP-only `pgms_token` & `pgms_admin_owner_id` cookies in Express BFF.
+- **Backend:** ASP.NET Core Web API (`net10.0`) at `backend/PgManagement.Api.csproj` (`http://localhost:5086` locally; `http://+:8080` in `backend/Dockerfile`)
+- **ORM & Database:** Entity Framework Core 10.0.15 with PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.4) via `UseNpgsql`, supporting both `ConnectionStrings:DefaultConnection` and Render's `DATABASE_URL` URI (`postgres://` / `postgresql://`).
+- **CORS:** `Cors:AllowedOrigins` merged with comma-separated `FRONTEND_URL` environment variable in `backend/Program.cs`.
+- **Auth & Security:** JWT Bearer + `BCrypt.Net-Next` 4.2.0; HTTP-only `pgms_token`, `pgms_admin_owner_id`, and `pgms_flash` cookies in Express BFF with `trust proxy` enabled and production HTTPS `secure` / `sameSite` handling (`frontend/middleware/cookieConfig.js`).
 - **Frontend BFF:** Node.js + Express 5 + EJS + Bootstrap 5.3 at `frontend/server.js` (`http://localhost:3000`).
 
 ## Implemented Phases
@@ -34,6 +35,11 @@
 - **Delivery Services:** `MetaWhatsAppService` (`backend/Services/MetaWhatsAppService.cs`) calling Meta Graph API `/{ApiVersion}/{PhoneNumberId}/messages` and `SmtpEmailService` (`backend/Services/SmtpEmailService.cs`) using `System.Net.Mail.SmtpClient` (both with `SimulateWhenDisabled` fallback for local dev).
 - **Daily Background Worker:** `DailyNotificationHostedService` (`backend/Services/DailyNotificationHostedService.cs`) + `CommunicationService` (`backend/Services/CommunicationService.cs`) sending idempotent **T-3 due-date rent reminders**, **overdue rent alerts**, and **automated guest birthday wishes** across WhatsApp & Email.
 - **Festival Broadcast Endpoint & UI:** `CommunicationsController` (`GET /api/communications`, `POST /api/communications/festival-broadcast`, `POST /api/communications/run-daily-jobs`) and shared `frontend/views/partials/communications-section.ejs` across SuperAdmin, PgOwner, and PgManager dashboards.
+
+### Cloud Deployment Prep: Render + PostgreSQL
+- **PostgreSQL Provider & Migration:** Replaced `Microsoft.EntityFrameworkCore.SqlServer` with `Npgsql.EntityFrameworkCore.PostgreSQL` (`10.0.*` / `10.0.4`), updated `backend/Program.cs` to use `UseNpgsql` (with `DATABASE_URL` URI-to-Npgsql connection string parsing), updated `backend/appsettings.json`, removed old SQL Server migrations, and generated a fresh PostgreSQL `20261201180633_InitialCreate` migration.
+- **Containerization:** Added multi-stage `backend/Dockerfile` (`mcr.microsoft.com/dotnet/sdk:10.0` build -> `mcr.microsoft.com/dotnet/aspnet:10.0` runtime) listening on `http://+:8080` and exposing port `8080`, plus `backend/.dockerignore`.
+- **CORS & Production BFF Cookies:** Updated `backend/Program.cs` CORS to include origins from `FRONTEND_URL`. Enabled `app.set('trust proxy', 1)` in `frontend/server.js` and centralized cookie attributes in `frontend/middleware/cookieConfig.js` (honoring `COOKIE_SECURE`, `COOKIE_SAMESITE`, and `NODE_ENV=production` defaults for both `res.cookie` and `res.clearCookie` across auth and flash cookies).
 
 ---
 

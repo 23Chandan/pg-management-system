@@ -1,17 +1,9 @@
 const { createApiClient } = require('../services/apiClient');
 const { setFlash } = require('./flash');
+const { cookieOptions, clearCookieOptions } = require('./cookieConfig');
 
 const TOKEN_COOKIE = 'pgms_token';
 const ADMIN_OWNER_COOKIE = 'pgms_admin_owner_id';
-
-function cookieOptions(maxAgeMs = 8 * 60 * 60 * 1000) {
-    return {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: process.env.COOKIE_SECURE === 'true',
-        maxAge: maxAgeMs
-    };
-}
 
 function getDashboardPathForRole(role) {
     switch (role) {
@@ -53,8 +45,8 @@ async function attachUserIfPresent(req, res, next) {
         res.locals.selectedOwnerId = req.selectedOwnerId;
     } catch (err) {
         if (err.response?.status === 401) {
-            res.clearCookie(TOKEN_COOKIE);
-            res.clearCookie(ADMIN_OWNER_COOKIE);
+            res.clearCookie(TOKEN_COOKIE, clearCookieOptions());
+            res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
         }
     }
 
@@ -92,6 +84,7 @@ module.exports = {
     TOKEN_COOKIE,
     ADMIN_OWNER_COOKIE,
     cookieOptions,
+    clearCookieOptions,
     getDashboardPathForRole,
     attachUserIfPresent,
     requireAuth,
