@@ -1,0 +1,273 @@
+using Microsoft.EntityFrameworkCore;
+using PgManagement.Api.Data;
+using PgManagement.Api.Domain.Entities;
+using PgManagement.Api.Domain.Enums;
+using PgManagement.Api.DTOs;
+
+namespace PgManagement.Api.Services;
+
+public record CheckInResult(bool Success, int StatusCode, string? ErrorMessage, GuestStayDto? Stay)
+{
+    public static CheckInResult Fail(int statusCode, string message) => new(false, statusCode, message, null);
+    public static CheckInResult Ok(GuestStayDto stay) => new(true, StatusCodes.Status201Created, null, stay);
+}
+
+public interface IGuestCheckInService
+{
+    Task<CheckInResult> CheckInAsync(GuestCheckInRequest request);
+}
+
+public class GuestCheckInService : IGuestCheckInService
+{
+    private readonly AppDbContext _db;
+    private readonly ITenantContext _tenantContext;
+
+    public GuestCheckInService(AppDbContext db, ITenantContext tenantContext)
+    {
+        _db = db;
+        _tenantContext = tenantContext;
+    }
+
+    public async Task<CheckInResult> CheckInAsync(GuestCheckInRequest request)
+    {
+        if (!request.AdvanceBookingId.HasValue && !request.BedId.HasValue)
+        {
+            return CheckInResult.Fail(StatusCodes.Status400BadRequest,
+                "Either AdvanceBookingId or BedId must be provided for check-in.");
+        }
+
+        if (_tenantContext.IsSuperAdmin &&
+            request.OwnerId.HasValue &&
+            _tenantContext.EffectiveOwnerId.HasValue &&
+            request.OwnerId.Value != _tenantContext.EffectiveOwnerId.Value)
+        {
+            return CheckInResult.Fail(StatusCodes.Status400BadRequest,
+                "Body ownerId does not match target ownerId header/query parameter.");
+        }
+
+        var requestedAdminOwnerId = _tenantContext.IsSuperAdmin
+            ? (request.OwnerId ?? _tenantContext.EffectiveOwnerId)
+            : _tenantContext.EffectiveOwnerId;
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        AdvanceBooking? booking = null;
+        Bed? bed;
+
+        if (request.AdvanceBookingId.HasValue)
+        {
+            booking = await _db.AdvanceBookings
+                .Include(ab => ab.Property)
+                .Include(ab => ab.Bed)
+                    .ThenInclude(b => b.Room)
+                .FirstOrDefaultAsync(ab => ab.Id == request.AdvanceBookingId.Value);
+
+            if (booking is null)
+            {
+                return CheckInResult.Fail(StatusCodes.Status404NotFound,
+                    "Advance booking not found in your scope.");
+            }
+
+            if (requestedAdminOwnerId.HasValue && booking.PgOwnerId != requestedAdminOwnerId.Value)
+            {
+                return CheckInResult.Fail(StatusCodes.Status403Forbidden,
+                    "Advance booking does not belong to the selected owner.");
+            }
+
+            if (request.BedId.HasValue && request.BedId.Value != booking.BedId)
+            {
+                return CheckInResult.Fail(StatusCodes.Status400BadRequest,
+                    "Provided BedId does not match the bed reserved by this booking.");
+            }
+
+            if (booking.BookingStatus == BookingStatus.CheckedIn)
+            {
+                return CheckInResult.Fail(StatusCodes.Status409Conflict,
+                    "This advance booking has already been checked in.");
+            }
+
+            if (booking.BookingStatus == BookingStatus.Cancelled)
+            {
+                return CheckInResult.Fail(StatusCodes.Status400BadRequest,
+                    "Cancelled advance bookings cannot be checked in.");
+            }
+
+            bed = booking.Bed;
+
+            if (bed.Status is not (BedStatus.Reserved or BedStatus.Available))
+            {
+                return CheckInResult.Fail(StatusCodes.Status409Conflict,
+                    $"Booked bed '{bed.BedLabel}' cannot be checked in because its status is {bed.Status}.");
+            }
+        }
+        else
+        {
+            bed = await _db.Beds
+                .Include(b => b.Property)
+                .Include(b => b.Room)
+                .FirstOrDefaultAsync(b => b.Id == request.BedId!.Value);
+
+            if (bed is null)
+            {
+                return CheckInResult.Fail(StatusCodes.Status404NotFound,
+                    "Bed not found in your scope.");
+            }
+
+            if (requestedAdminOwnerId.HasValue && bed.PgOwnerId != requestedAdminOwnerId.Value)
+            {
+                return CheckInResult.Fail(StatusCodes.Status403Forbidden,
+                    "Bed does not belong to the selected owner.");
+            }
+
+            if (bed.Status != BedStatus.Available)
+            {
+                return CheckInResult.Fail(StatusCodes.Status409Conflict,
+                    $"Bed '{bed.BedLabel}' is not available for walk-in check-in (current status: {bed.Status}).");
+            }
+
+            var hasOpenBooking = await _db.AdvanceBookings.AnyAsync(ab =>
+                ab.BedId == bed.Id &&
+                (ab.BookingStatus == BookingStatus.Pending || ab.BookingStatus == BookingStatus.Confirmed));
+
+            if (hasOpenBooking)
+            {
+                return CheckInResult.Fail(StatusCodes.Status409Conflict,
+                    $"Bed '{bed.BedLabel}' has an active advance booking.");
+            }
+        }
+
+        var (guestUser, guestErrorStatus, guestErrorMessage) =
+            await ResolveOrCreateGuestUserAsync(request, booking, bed.PgOwnerId, bed.PropertyId);
+
+        if (guestUser is null)
+        {
+            return CheckInResult.Fail(guestErrorStatus, guestErrorMessage!);
+        }
+
+        var hasActiveStay = await _db.GuestStays
+            .IgnoreQueryFilters()
+            .AnyAsync(s => s.GuestUserId == guestUser.Id && s.IsActive);
+
+        if (hasActiveStay)
+        {
+            return CheckInResult.Fail(StatusCodes.Status409Conflict,
+                "Guest already has an active stay.");
+        }
+
+        var stay = new GuestStay
+        {
+            PgOwnerId = bed.PgOwnerId,
+            PropertyId = bed.PropertyId,
+            GuestUserId = guestUser.Id,
+            BedId = bed.Id,
+            CheckInDate = request.CheckInDate ?? DateOnly.FromDateTime(DateTime.UtcNow),
+            CheckOutDate = null,
+            AgreedMonthlyRent = request.AgreedMonthlyRent ?? bed.Room.BaseRent,
+            DepositPaid = request.DepositPaid ?? (booking is not null ? booking.TokenAmount : bed.Room.SecurityDeposit),
+            IdProofNumber = request.IdProofNumber?.Trim(),
+            IdProofUrl = request.IdProofUrl?.Trim(),
+            IsActive = true
+        };
+
+        bed.Status = BedStatus.Occupied;
+
+        if (booking is not null)
+        {
+            booking.BookingStatus = BookingStatus.CheckedIn;
+            if (request.MarkBookingPaymentPaid)
+            {
+                booking.PaymentStatus = AdvancePaymentStatus.Paid;
+            }
+        }
+
+        _db.GuestStays.Add(stay);
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        stay.Property = bed.Property;
+        stay.Bed = bed;
+        stay.GuestUser = guestUser;
+
+        return CheckInResult.Ok(DomainMappers.ToGuestStayDto(stay));
+    }
+
+    private async Task<(User? User, int ErrorStatus, string? ErrorMessage)> ResolveOrCreateGuestUserAsync(
+        GuestCheckInRequest request,
+        AdvanceBooking? booking,
+        int ownerId,
+        int propertyId)
+    {
+        if (request.GuestUserId.HasValue)
+        {
+            var existing = await _db.Users
+                .FirstOrDefaultAsync(u => u.Id == request.GuestUserId.Value);
+
+            if (existing is null)
+            {
+                return (null, StatusCodes.Status404NotFound, "Specified GuestUserId was not found.");
+            }
+
+            if (existing.Role != UserRole.Guest)
+            {
+                return (null, StatusCodes.Status400BadRequest, "Specified user does not have the Guest role.");
+            }
+
+            if (existing.ParentOwnerId != ownerId)
+            {
+                return (null, StatusCodes.Status403Forbidden, "Guest user belongs to a different PG owner.");
+            }
+
+            if (!existing.IsActive)
+            {
+                return (null, StatusCodes.Status400BadRequest, "Guest user account is inactive.");
+            }
+
+            if (!existing.PropertyId.HasValue)
+            {
+                existing.PropertyId = propertyId;
+            }
+
+            return (existing, 0, null);
+        }
+
+        var fullName = (request.FullName ?? booking?.GuestName)?.Trim();
+        var phone = (request.Phone ?? booking?.GuestPhone)?.Trim();
+        var email = request.Email?.Trim().ToLowerInvariant();
+
+        if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(phone) || string.IsNullOrWhiteSpace(email))
+        {
+            return (null, StatusCodes.Status400BadRequest,
+                "FullName, Email, and Phone are required when registering a new guest at check-in.");
+        }
+
+        var emailInUse = await _db.Users.AnyAsync(u => u.Email.ToLower() == email);
+        if (emailInUse)
+        {
+            return (null, StatusCodes.Status409Conflict,
+                "A user with this email already exists. Pass GuestUserId to check in an existing guest.");
+        }
+
+        var rawPassword = string.IsNullOrWhiteSpace(request.Password)
+            ? $"Pg@{new string(phone.Where(char.IsDigit).TakeLast(6).ToArray()).PadLeft(6, '0')}"
+            : request.Password;
+
+        var newGuest = new User
+        {
+            FullName = fullName,
+            Email = email,
+            Phone = phone,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(rawPassword),
+            Role = UserRole.Guest,
+            ParentOwnerId = ownerId,
+            PropertyId = propertyId,
+            DateOfBirth = request.DateOfBirth,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.Users.Add(newGuest);
+        await _db.SaveChangesAsync();
+
+        return (newGuest, 0, null);
+    }
+}

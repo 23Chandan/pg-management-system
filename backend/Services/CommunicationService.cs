@@ -1,0 +1,401 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using PgManagement.Api.Data;
+using PgManagement.Api.Domain.Entities;
+using PgManagement.Api.Domain.Enums;
+using PgManagement.Api.DTOs;
+
+namespace PgManagement.Api.Services;
+
+public interface ICommunicationService
+{
+    Task<DailyNotificationRunResultDto> RunDailyNotificationsAsync(
+        DateOnly? asOfDate = null,
+        int? ownerId = null,
+        int? propertyId = null,
+        bool bypassTenantFilters = false,
+        CancellationToken cancellationToken = default);
+
+    Task<FestivalBroadcastResultDto> SendFestivalBroadcastAsync(
+        FestivalBroadcastRequest request,
+        int? resolvedOwnerId,
+        CancellationToken cancellationToken = default);
+}
+
+public class CommunicationService : ICommunicationService
+{
+    private readonly AppDbContext _db;
+    private readonly IWhatsAppService _whatsAppService;
+    private readonly IEmailService _emailService;
+    private readonly IRentCalculationService _rentService;
+    private readonly NotificationWorkerOptions _workerOptions;
+
+    public CommunicationService(
+        AppDbContext db,
+        IWhatsAppService whatsAppService,
+        IEmailService emailService,
+        IRentCalculationService rentService,
+        IOptions<NotificationWorkerOptions> workerOptions)
+    {
+        _db = db;
+        _whatsAppService = whatsAppService;
+        _emailService = emailService;
+        _rentService = rentService;
+        _workerOptions = workerOptions.Value;
+    }
+
+    public async Task<DailyNotificationRunResultDto> RunDailyNotificationsAsync(
+        DateOnly? asOfDate = null,
+        int? ownerId = null,
+        int? propertyId = null,
+        bool bypassTenantFilters = false,
+        CancellationToken cancellationToken = default)
+    {
+        var today = asOfDate ?? _rentService.GetBillingToday();
+        var tMinusDays = Math.Max(1, _workerOptions.ReminderDaysBeforeDue);
+        var upcomingDueDate = today.AddDays(tMinusDays);
+
+        var utcTodayStart = DateTime.UtcNow.Date;
+        var utcTomorrowStart = utcTodayStart.AddDays(1);
+
+        var tMinus3Sent = 0;
+        var overdueSent = 0;
+        var birthdaySent = 0;
+        var failedCount = 0;
+
+        // 1. Due-date rent reminders (T-3 days & Overdue)
+        IQueryable<RentInvoice> invoiceQuery = bypassTenantFilters
+            ? _db.RentInvoices.IgnoreQueryFilters()
+            : _db.RentInvoices;
+
+        invoiceQuery = invoiceQuery
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+            .Where(i =>
+                i.Status != InvoiceStatus.Paid &&
+                i.AmountPaid < i.TotalAmount &&
+                (i.DueDate == upcomingDueDate || i.DueDate < today));
+
+        if (ownerId.HasValue)
+        {
+            invoiceQuery = invoiceQuery.Where(i => i.PgOwnerId == ownerId.Value);
+        }
+
+        if (propertyId.HasValue)
+        {
+            invoiceQuery = invoiceQuery.Where(i => i.PropertyId == propertyId.Value);
+        }
+
+        var dueInvoices = await invoiceQuery.ToListAsync(cancellationToken);
+
+        IQueryable<CommunicationLog> logsQuery = bypassTenantFilters
+            ? _db.CommunicationLogs.IgnoreQueryFilters()
+            : _db.CommunicationLogs;
+
+        var todayReminderLogs = await logsQuery
+            .Where(l =>
+                l.Type == CommunicationType.RentReminder &&
+                l.SentAt >= utcTodayStart &&
+                l.SentAt < utcTomorrowStart)
+            .Select(l => new { l.GuestId, l.Channel, l.MessageBody })
+            .ToListAsync(cancellationToken);
+
+        var channels = new[] { CommunicationChannel.WhatsApp, CommunicationChannel.Email };
+
+        foreach (var invoice in dueInvoices)
+        {
+            var guest = invoice.Stay.GuestUser;
+            if (!guest.IsActive)
+            {
+                continue;
+            }
+
+            var balanceDue = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
+            var isTMinus3 = invoice.DueDate == upcomingDueDate;
+            var daysOverdue = today.DayNumber - invoice.DueDate.DayNumber;
+
+            var subject = isTMinus3
+                ? $"Rent Due Reminder ({invoice.BillingMonth}) - {invoice.Property.Name}"
+                : $"Overdue Rent Alert ({invoice.BillingMonth}) - {invoice.Property.Name}";
+
+            var body = isTMinus3
+                ? $"Hi {guest.FullName}, friendly reminder: your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {invoice.Stay.Bed.BedLabel}) is due in {tMinusDays} days on {invoice.DueDate:yyyy-MM-dd}."
+                : $"Hi {guest.FullName}, your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {invoice.Stay.Bed.BedLabel}) is overdue by {daysOverdue} day(s) since {invoice.DueDate:yyyy-MM-dd}. Please complete payment at your earliest convenience.";
+
+            foreach (var channel in channels)
+            {
+                var alreadySent = todayReminderLogs.Any(l =>
+                    l.GuestId == guest.Id &&
+                    l.Channel == channel &&
+                    l.MessageBody.Contains(invoice.BillingMonth, StringComparison.Ordinal));
+
+                if (alreadySent)
+                {
+                    continue;
+                }
+
+                var result = await DispatchAsync(channel, guest.Phone, guest.Email, subject, body, cancellationToken);
+                var status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed;
+
+                _db.CommunicationLogs.Add(new CommunicationLog
+                {
+                    PgOwnerId = invoice.PgOwnerId,
+                    PropertyId = invoice.PropertyId,
+                    GuestId = guest.Id,
+                    Type = CommunicationType.RentReminder,
+                    Channel = channel,
+                    MessageBody = body,
+                    Status = status,
+                    SentAt = DateTime.UtcNow
+                });
+
+                if (result.Success)
+                {
+                    if (isTMinus3) tMinus3Sent++;
+                    else overdueSent++;
+                }
+                else
+                {
+                    failedCount++;
+                }
+            }
+        }
+
+        // 2. Automated Birthday Wishes
+        IQueryable<User> guestQuery = bypassTenantFilters
+            ? _db.Users.IgnoreQueryFilters()
+            : _db.Users;
+
+        guestQuery = guestQuery
+            .Include(u => u.GuestStays.Where(s => s.IsActive))
+                .ThenInclude(s => s.Property)
+            .Include(u => u.ScopedProperty)
+            .Where(u =>
+                u.Role == UserRole.Guest &&
+                u.IsActive &&
+                u.DateOfBirth.HasValue &&
+                u.DateOfBirth.Value.Month == today.Month &&
+                u.DateOfBirth.Value.Day == today.Day);
+
+        if (ownerId.HasValue)
+        {
+            guestQuery = guestQuery.Where(u => u.ParentOwnerId == ownerId.Value);
+        }
+
+        var birthdayGuests = await guestQuery.ToListAsync(cancellationToken);
+        var yearStartUtc = new DateTime(today.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var yearEndUtc = yearStartUtc.AddYears(1);
+
+        var yearlyBirthdayLogs = await logsQuery
+            .Where(l =>
+                l.Type == CommunicationType.BirthdayWish &&
+                l.SentAt >= yearStartUtc &&
+                l.SentAt < yearEndUtc)
+            .Select(l => new { l.GuestId, l.Channel })
+            .ToListAsync(cancellationToken);
+
+        foreach (var guest in birthdayGuests)
+        {
+            var activeStay = guest.GuestStays.FirstOrDefault(s => s.IsActive);
+            var targetPropertyId = activeStay?.PropertyId ?? guest.PropertyId;
+            var targetOwnerId = activeStay?.PgOwnerId ?? guest.ParentOwnerId;
+            var propertyName = activeStay?.Property.Name ?? guest.ScopedProperty?.Name ?? "Sunrise PG";
+
+            if (!targetPropertyId.HasValue || !targetOwnerId.HasValue)
+            {
+                continue;
+            }
+
+            if (propertyId.HasValue && targetPropertyId.Value != propertyId.Value)
+            {
+                continue;
+            }
+
+            var subject = $"Happy Birthday, {guest.FullName}! - {propertyName}";
+            var body = $"Happy Birthday, {guest.FullName}! Wishing you a joyful and successful year ahead from all of us at {propertyName}.";
+
+            foreach (var channel in channels)
+            {
+                var alreadySent = yearlyBirthdayLogs.Any(l => l.GuestId == guest.Id && l.Channel == channel);
+                if (alreadySent)
+                {
+                    continue;
+                }
+
+                var result = await DispatchAsync(channel, guest.Phone, guest.Email, subject, body, cancellationToken);
+                var status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed;
+
+                _db.CommunicationLogs.Add(new CommunicationLog
+                {
+                    PgOwnerId = targetOwnerId.Value,
+                    PropertyId = targetPropertyId.Value,
+                    GuestId = guest.Id,
+                    Type = CommunicationType.BirthdayWish,
+                    Channel = channel,
+                    MessageBody = body,
+                    Status = status,
+                    SentAt = DateTime.UtcNow
+                });
+
+                if (result.Success) birthdaySent++;
+                else failedCount++;
+            }
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return new DailyNotificationRunResultDto(
+            today,
+            tMinus3Sent,
+            overdueSent,
+            birthdaySent,
+            failedCount);
+    }
+
+    public async Task<FestivalBroadcastResultDto> SendFestivalBroadcastAsync(
+        FestivalBroadcastRequest request,
+        int? resolvedOwnerId,
+        CancellationToken cancellationToken = default)
+    {
+        var requestedChannels = (request.Channels is { Count: > 0 }
+            ? request.Channels
+            : new List<CommunicationChannel> { CommunicationChannel.WhatsApp, CommunicationChannel.Email })
+            .Where(c => c is CommunicationChannel.WhatsApp or CommunicationChannel.Email)
+            .Distinct()
+            .ToList();
+
+        if (requestedChannels.Count == 0)
+        {
+            throw new ArgumentException("At least one valid channel (WhatsApp or Email) must be selected.");
+        }
+
+        // Resolve target guests via active stays or scoped guest accounts within tenant boundaries
+        var staysInScope = await _db.GuestStays
+            .AsNoTracking()
+            .Include(s => s.Property)
+            .Include(s => s.GuestUser)
+            .Where(s => s.IsActive && (!request.PropertyId.HasValue || s.PropertyId == request.PropertyId.Value))
+            .Where(s => !resolvedOwnerId.HasValue || s.PgOwnerId == resolvedOwnerId.Value)
+            .ToListAsync(cancellationToken);
+
+        var targets = new Dictionary<int, (User Guest, int OwnerId, int PropertyId, string PropertyName)>();
+
+        foreach (var stay in staysInScope)
+        {
+            if (stay.GuestUser.IsActive && !targets.ContainsKey(stay.GuestUserId))
+            {
+                targets[stay.GuestUserId] = (stay.GuestUser, stay.PgOwnerId, stay.PropertyId, stay.Property.Name);
+            }
+        }
+
+        if (!request.ActiveGuestsOnly)
+        {
+            var scopedPropertyIds = await _db.PgProperties
+                .AsNoTracking()
+                .Where(p => !request.PropertyId.HasValue || p.Id == request.PropertyId.Value)
+                .Where(p => !resolvedOwnerId.HasValue || p.OwnerId == resolvedOwnerId.Value)
+                .ToDictionaryAsync(p => p.Id, p => p.Name, cancellationToken);
+
+            var propIdsList = scopedPropertyIds.Keys.ToList();
+
+            var extraGuests = await _db.Users
+                .AsNoTracking()
+                .Where(u =>
+                    u.Role == UserRole.Guest &&
+                    u.IsActive &&
+                    u.PropertyId.HasValue &&
+                    propIdsList.Contains(u.PropertyId.Value))
+                .ToListAsync(cancellationToken);
+
+            foreach (var g in extraGuests)
+            {
+                if (!targets.ContainsKey(g.Id) && g.ParentOwnerId.HasValue && g.PropertyId.HasValue)
+                {
+                    targets[g.Id] = (g, g.ParentOwnerId.Value, g.PropertyId.Value, scopedPropertyIds[g.PropertyId.Value]);
+                }
+            }
+        }
+
+        var sentCount = 0;
+        var failedCount = 0;
+        var createdLogs = new List<(CommunicationLog Log, string PropertyName, User Guest)>();
+
+        foreach (var (_, target) in targets)
+        {
+            var renderedMessage = request.MessageBody
+                .Replace("{GuestName}", target.Guest.FullName, StringComparison.OrdinalIgnoreCase)
+                .Replace("{PropertyName}", target.PropertyName, StringComparison.OrdinalIgnoreCase)
+                .Replace("{FestivalName}", request.FestivalName.Trim(), StringComparison.OrdinalIgnoreCase);
+
+            var subject = $"{request.FestivalName.Trim()} Greetings from {target.PropertyName}";
+
+            foreach (var channel in requestedChannels)
+            {
+                var result = await DispatchAsync(
+                    channel,
+                    target.Guest.Phone,
+                    target.Guest.Email,
+                    subject,
+                    renderedMessage,
+                    cancellationToken);
+
+                var status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed;
+
+                var log = new CommunicationLog
+                {
+                    PgOwnerId = target.OwnerId,
+                    PropertyId = target.PropertyId,
+                    GuestId = target.Guest.Id,
+                    Type = CommunicationType.FestivalBroadcast,
+                    Channel = channel,
+                    MessageBody = renderedMessage,
+                    Status = status,
+                    SentAt = DateTime.UtcNow
+                };
+
+                _db.CommunicationLogs.Add(log);
+                createdLogs.Add((log, target.PropertyName, target.Guest));
+
+                if (result.Success) sentCount++;
+                else failedCount++;
+            }
+        }
+
+        if (createdLogs.Count > 0)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        var logDtos = createdLogs.Select(x => DomainMappers.ToCommunicationLogDto(
+            x.Log,
+            x.PropertyName,
+            x.Guest.FullName,
+            x.Guest.Phone,
+            x.Guest.Email)).ToList();
+
+        return new FestivalBroadcastResultDto(
+            request.FestivalName.Trim(),
+            targets.Count,
+            createdLogs.Count,
+            sentCount,
+            failedCount,
+            logDtos);
+    }
+
+    private Task<NotificationDeliveryResult> DispatchAsync(
+        CommunicationChannel channel,
+        string phone,
+        string email,
+        string subject,
+        string body,
+        CancellationToken cancellationToken) =>
+        channel switch
+        {
+            CommunicationChannel.WhatsApp => _whatsAppService.SendTextMessageAsync(phone, body, cancellationToken),
+            CommunicationChannel.Email => _emailService.SendEmailAsync(email, subject, body, cancellationToken),
+            _ => Task.FromResult(new NotificationDeliveryResult(false, false, null, $"Unsupported channel {channel}."))
+        };
+}

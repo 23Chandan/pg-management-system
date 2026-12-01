@@ -1,0 +1,259 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using PgManagement.Api.Data;
+using PgManagement.Api.Domain.Enums;
+using PgManagement.Api.DTOs;
+using PgManagement.Api.Services;
+
+namespace PgManagement.Api.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+[Authorize]
+public class GuestsController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly ITenantContext _tenantContext;
+    private readonly IGuestCheckInService _checkInService;
+
+    public GuestsController(
+        AppDbContext db,
+        ITenantContext tenantContext,
+        IGuestCheckInService checkInService)
+    {
+        _db = db;
+        _tenantContext = tenantContext;
+        _checkInService = checkInService;
+    }
+
+    [HttpGet]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<List<GuestListItemDto>>> GetGuests(
+        [FromQuery] int? propertyId = null,
+        [FromQuery] bool? activeOnly = null,
+        [FromQuery] string? search = null)
+    {
+        if (propertyId.HasValue &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(propertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var query = _db.Users
+            .AsNoTracking()
+            .Where(u => u.Role == UserRole.Guest)
+            .Include(u => u.GuestStays.Where(s => s.IsActive))
+                .ThenInclude(s => s.Property)
+            .Include(u => u.GuestStays.Where(s => s.IsActive))
+                .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b.Room)
+            .AsQueryable();
+
+        if (_tenantContext.IsSuperAdmin)
+        {
+            if (_tenantContext.EffectiveOwnerId.HasValue)
+            {
+                var ownerId = _tenantContext.EffectiveOwnerId.Value;
+                query = query.Where(u => u.ParentOwnerId == ownerId);
+            }
+        }
+        else if (_tenantContext.CurrentRole == UserRole.PgOwner)
+        {
+            var ownerId = _tenantContext.CurrentUserId!.Value;
+            query = query.Where(u => u.ParentOwnerId == ownerId);
+        }
+        else if (_tenantContext.CurrentRole == UserRole.PgManager)
+        {
+            var ownerId = _tenantContext.EffectiveOwnerId;
+            var allowedPropIds = _tenantContext.AssignedPropertyIds;
+
+            query = query.Where(u =>
+                u.ParentOwnerId == ownerId &&
+                ((u.PropertyId.HasValue && allowedPropIds.Contains(u.PropertyId.Value)) ||
+                 u.GuestStays.Any(s => allowedPropIds.Contains(s.PropertyId))));
+        }
+
+        if (propertyId.HasValue)
+        {
+            query = query.Where(u =>
+                u.PropertyId == propertyId.Value ||
+                u.GuestStays.Any(s => s.IsActive && s.PropertyId == propertyId.Value));
+        }
+
+        if (activeOnly == true)
+        {
+            query = query.Where(u => u.IsActive && u.GuestStays.Any(s => s.IsActive));
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+            query = query.Where(u =>
+                u.FullName.ToLower().Contains(term) ||
+                u.Email.ToLower().Contains(term) ||
+                u.Phone.Contains(term));
+        }
+
+        var guests = await query
+            .OrderByDescending(u => u.CreatedAt)
+            .ToListAsync();
+
+        var result = guests.Select(g =>
+        {
+            var activeStay = g.GuestStays.FirstOrDefault(s => s.IsActive);
+            return new GuestListItemDto(
+                g.Id,
+                g.FullName,
+                g.Email,
+                g.Phone,
+                g.ParentOwnerId,
+                g.PropertyId,
+                g.DateOfBirth,
+                g.IsActive,
+                g.CreatedAt,
+                activeStay is null ? null : DomainMappers.ToGuestStayDto(activeStay));
+        }).ToList();
+
+        return Ok(result);
+    }
+
+    [HttpGet("my-stay")]
+    [Authorize(Roles = "Guest")]
+    public async Task<ActionResult<List<GuestStayDto>>> GetMyStays()
+    {
+        var guestUserId = _tenantContext.CurrentUserId!.Value;
+
+        var stays = await _db.GuestStays
+            .AsNoTracking()
+            .Include(s => s.Property)
+            .Include(s => s.Bed)
+                .ThenInclude(b => b.Room)
+            .Include(s => s.GuestUser)
+            .Where(s => s.GuestUserId == guestUserId)
+            .OrderByDescending(s => s.IsActive)
+            .ThenByDescending(s => s.CheckInDate)
+            .ToListAsync();
+
+        return Ok(stays.Select(DomainMappers.ToGuestStayDto).ToList());
+    }
+
+    [HttpGet("stays")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<List<GuestStayDto>>> GetStays(
+        [FromQuery] int? propertyId = null,
+        [FromQuery] bool? isActive = null)
+    {
+        if (propertyId.HasValue &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(propertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var query = _db.GuestStays
+            .AsNoTracking()
+            .Include(s => s.Property)
+            .Include(s => s.Bed)
+                .ThenInclude(b => b.Room)
+            .Include(s => s.GuestUser)
+            .AsQueryable();
+
+        if (propertyId.HasValue)
+        {
+            query = query.Where(s => s.PropertyId == propertyId.Value);
+        }
+
+        if (isActive.HasValue)
+        {
+            query = query.Where(s => s.IsActive == isActive.Value);
+        }
+
+        var stays = await query
+            .OrderByDescending(s => s.IsActive)
+            .ThenByDescending(s => s.CheckInDate)
+            .ToListAsync();
+
+        return Ok(stays.Select(DomainMappers.ToGuestStayDto).ToList());
+    }
+
+    [HttpGet("stays/{stayId:int}")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager,Guest")]
+    public async Task<ActionResult<GuestStayDto>> GetStay(int stayId)
+    {
+        var stay = await _db.GuestStays
+            .AsNoTracking()
+            .Include(s => s.Property)
+            .Include(s => s.Bed)
+                .ThenInclude(b => b.Room)
+            .Include(s => s.GuestUser)
+            .FirstOrDefaultAsync(s => s.Id == stayId);
+
+        if (stay is null)
+        {
+            return NotFound(new { message = "Guest stay not found in your scope." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest && stay.GuestUserId != _tenantContext.CurrentUserId)
+        {
+            return Forbid();
+        }
+
+        return Ok(DomainMappers.ToGuestStayDto(stay));
+    }
+
+    [HttpPost("check-in")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<GuestStayDto>> CheckIn([FromBody] GuestCheckInRequest request)
+    {
+        var result = await _checkInService.CheckInAsync(request);
+        if (!result.Success)
+        {
+            return StatusCode(result.StatusCode, new { message = result.ErrorMessage });
+        }
+
+        return CreatedAtAction(nameof(GetStay), new { stayId = result.Stay!.Id }, result.Stay);
+    }
+
+    [HttpPost("stays/{stayId:int}/check-out")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<GuestStayDto>> CheckOut(
+        int stayId,
+        [FromBody] GuestCheckOutRequest? request = null)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        var stay = await _db.GuestStays
+            .Include(s => s.Property)
+            .Include(s => s.Bed)
+                .ThenInclude(b => b.Room)
+            .Include(s => s.GuestUser)
+            .FirstOrDefaultAsync(s => s.Id == stayId);
+
+        if (stay is null)
+        {
+            return NotFound(new { message = "Guest stay not found in your scope." });
+        }
+
+        if (!stay.IsActive)
+        {
+            return BadRequest(new { message = "Guest stay is already checked out." });
+        }
+
+        stay.IsActive = false;
+        stay.CheckOutDate = request?.CheckOutDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+
+        if (stay.Bed.Status == BedStatus.Occupied)
+        {
+            stay.Bed.Status = request?.MarkBedMaintenance == true
+                ? BedStatus.Maintenance
+                : BedStatus.Available;
+        }
+
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(DomainMappers.ToGuestStayDto(stay));
+    }
+}

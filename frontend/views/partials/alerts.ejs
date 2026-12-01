@@ -1,0 +1,7 @@
+<% if (flash && flash.message) { %>
+    <div class="alert alert-<%= flash.type || 'info' %> alert-dismissible fade show shadow-sm" role="alert">
+        <i class="bi <%= flash.type === 'success' ? 'bi-check-circle-fill' : (flash.type === 'danger' ? 'bi-exclamation-triangle-fill' : 'bi-info-circle-fill') %> me-2"></i>
+        <%= flash.message %>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<% } %>

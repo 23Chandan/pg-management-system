@@ -1,0 +1,436 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using PgManagement.Api.Data;
+using PgManagement.Api.Domain.Entities;
+using PgManagement.Api.Domain.Enums;
+using PgManagement.Api.DTOs;
+using PgManagement.Api.Services;
+
+namespace PgManagement.Api.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+[Authorize]
+public class InvoicesController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly ITenantContext _tenantContext;
+    private readonly IRentCalculationService _rentService;
+    private readonly IRazorpayService _razorpayService;
+
+    public InvoicesController(
+        AppDbContext db,
+        ITenantContext tenantContext,
+        IRentCalculationService rentService,
+        IRazorpayService razorpayService)
+    {
+        _db = db;
+        _tenantContext = tenantContext;
+        _rentService = rentService;
+        _razorpayService = razorpayService;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<List<RentInvoiceDto>>> GetInvoices(
+        [FromQuery] int? propertyId = null,
+        [FromQuery] int? stayId = null,
+        [FromQuery] string? billingMonth = null,
+        [FromQuery] InvoiceStatus? status = null)
+    {
+        if (propertyId.HasValue &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(propertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var query = _db.RentInvoices
+            .AsNoTracking()
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b.Room)
+            .Include(i => i.PaymentTransactions)
+            .AsQueryable();
+
+        if (_tenantContext.CurrentRole == UserRole.Guest)
+        {
+            var guestUserId = _tenantContext.CurrentUserId!.Value;
+            query = query.Where(i => i.Stay.GuestUserId == guestUserId);
+        }
+
+        if (propertyId.HasValue)
+        {
+            query = query.Where(i => i.PropertyId == propertyId.Value);
+        }
+
+        if (stayId.HasValue)
+        {
+            query = query.Where(i => i.StayId == stayId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(billingMonth))
+        {
+            query = query.Where(i => i.BillingMonth == billingMonth.Trim());
+        }
+
+        if (status.HasValue)
+        {
+            query = query.Where(i => i.Status == status.Value);
+        }
+
+        var invoices = await query
+            .OrderByDescending(i => i.BillingMonth)
+            .ThenByDescending(i => i.Id)
+            .ToListAsync();
+
+        return Ok(invoices.Select(DomainMappers.ToRentInvoiceDto).ToList());
+    }
+
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<RentInvoiceDto>> GetInvoice(int id)
+    {
+        var invoice = await _db.RentInvoices
+            .AsNoTracking()
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b.Room)
+            .Include(i => i.PaymentTransactions)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Rent invoice not found in your scope." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest &&
+            invoice.Stay.GuestUserId != _tenantContext.CurrentUserId)
+        {
+            return Forbid();
+        }
+
+        return Ok(DomainMappers.ToRentInvoiceDto(invoice));
+    }
+
+    [HttpPost("calculate-pro-rata")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<RentCalculationBreakdownDto>> PreviewProRata([FromBody] ProRataPreviewRequest request)
+    {
+        var today = _rentService.GetBillingToday();
+        var year = today.Year;
+        var month = today.Month;
+
+        if (!string.IsNullOrWhiteSpace(request.BillingMonth) &&
+            !_rentService.TryParseBillingMonth(request.BillingMonth, out year, out month))
+        {
+            return BadRequest(new { message = "BillingMonth must be in YYYY-MM format." });
+        }
+
+        decimal agreedRent;
+        DateOnly checkInDate;
+        DateOnly? checkOutDate;
+
+        if (request.StayId.HasValue)
+        {
+            var stay = await _db.GuestStays
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == request.StayId.Value);
+
+            if (stay is null)
+            {
+                return NotFound(new { message = "Guest stay not found in your scope." });
+            }
+
+            agreedRent = request.AgreedMonthlyRent ?? stay.AgreedMonthlyRent;
+            checkInDate = request.CheckInDate ?? stay.CheckInDate;
+            checkOutDate = request.CheckOutDate ?? stay.CheckOutDate;
+        }
+        else
+        {
+            if (!request.AgreedMonthlyRent.HasValue || !request.CheckInDate.HasValue)
+            {
+                return BadRequest(new { message = "Provide StayId or both AgreedMonthlyRent and CheckInDate." });
+            }
+
+            agreedRent = request.AgreedMonthlyRent.Value;
+            checkInDate = request.CheckInDate.Value;
+            checkOutDate = request.CheckOutDate;
+        }
+
+        var breakdown = _rentService.CalculateProRataRent(agreedRent, checkInDate, checkOutDate, year, month);
+        return Ok(breakdown);
+    }
+
+    [HttpPost("generate-monthly")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<MonthlyBillingBatchResultDto>> GenerateMonthlyInvoices(
+        [FromBody] GenerateMonthlyInvoicesRequest? request = null)
+    {
+        if (_tenantContext.IsSuperAdmin &&
+            request?.OwnerId is not null &&
+            _tenantContext.EffectiveOwnerId.HasValue &&
+            request.OwnerId.Value != _tenantContext.EffectiveOwnerId.Value)
+        {
+            return BadRequest(new { message = "Body ownerId does not match target ownerId header/query parameter." });
+        }
+
+        if (request?.PropertyId is not null &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(request.PropertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var today = _rentService.GetBillingToday();
+        var year = today.Year;
+        var month = today.Month;
+
+        if (!string.IsNullOrWhiteSpace(request?.BillingMonth) &&
+            !_rentService.TryParseBillingMonth(request.BillingMonth, out year, out month))
+        {
+            return BadRequest(new { message = "BillingMonth must be in YYYY-MM format." });
+        }
+
+        var targetOwnerId = _tenantContext.IsSuperAdmin
+            ? (request?.OwnerId ?? _tenantContext.EffectiveOwnerId)
+            : _tenantContext.EffectiveOwnerId;
+
+        var result = await _rentService.GenerateMonthlyInvoicesAsync(
+            year,
+            month,
+            targetOwnerId,
+            request?.PropertyId,
+            bypassTenantFilters: false);
+
+        return Ok(result);
+    }
+
+    [HttpPost("generate-for-stay")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<RentInvoiceDto>> GenerateForStay([FromBody] GenerateStayInvoiceRequest request)
+    {
+        var today = _rentService.GetBillingToday();
+        var year = today.Year;
+        var month = today.Month;
+
+        if (!string.IsNullOrWhiteSpace(request.BillingMonth) &&
+            !_rentService.TryParseBillingMonth(request.BillingMonth, out year, out month))
+        {
+            return BadRequest(new { message = "BillingMonth must be in YYYY-MM format." });
+        }
+
+        try
+        {
+            var created = await _rentService.GenerateInvoiceForStayAsync(
+                request.StayId,
+                year,
+                month,
+                request.ElectricityCharges,
+                request.OtherCharges,
+                request.Discount);
+
+            return CreatedAtAction(nameof(GetInvoice), new { id = created.Id }, created);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("apply-late-fees")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<LateFeeRunResultDto>> ApplyLateFees([FromBody] ApplyLateFeesRequest? request = null)
+    {
+        if (request?.PropertyId is not null &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(request.PropertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var targetOwnerId = _tenantContext.IsSuperAdmin
+            ? (request?.OwnerId ?? _tenantContext.EffectiveOwnerId)
+            : _tenantContext.EffectiveOwnerId;
+
+        var result = await _rentService.ApplyLateFeesAsync(
+            request?.AsOfDate,
+            targetOwnerId,
+            request?.PropertyId,
+            bypassTenantFilters: false);
+
+        return Ok(result);
+    }
+
+    [HttpPatch("{id:int}/charges")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<RentInvoiceDto>> UpdateCharges(
+        int id,
+        [FromBody] UpdateInvoiceChargesRequest request)
+    {
+        var invoice = await _db.RentInvoices
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b.Room)
+            .Include(i => i.PaymentTransactions)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Rent invoice not found in your scope." });
+        }
+
+        if (invoice.Status == InvoiceStatus.Paid)
+        {
+            return BadRequest(new { message = "Cannot modify charges on a fully paid invoice." });
+        }
+
+        invoice.ElectricityCharges = Math.Round(request.ElectricityCharges, 2);
+        invoice.OtherCharges = Math.Round(request.OtherCharges, 2);
+        invoice.LateFee = Math.Round(request.LateFee, 2);
+        invoice.Discount = Math.Round(request.Discount, 2);
+        invoice.TotalAmount = _rentService.CalculateInvoiceTotal(
+            invoice.BaseRent,
+            invoice.ElectricityCharges,
+            invoice.OtherCharges,
+            invoice.LateFee,
+            invoice.Discount);
+        invoice.Status = _rentService.ComputeInvoiceStatus(
+            invoice.TotalAmount,
+            invoice.AmountPaid,
+            invoice.DueDate,
+            _rentService.GetBillingToday());
+
+        await _db.SaveChangesAsync();
+
+        return Ok(DomainMappers.ToRentInvoiceDto(invoice));
+    }
+
+    [HttpPost("{id:int}/payments/manual")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<RentInvoiceDto>> RecordManualPayment(
+        int id,
+        [FromBody] RecordManualPaymentRequest request)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        var invoice = await _db.RentInvoices
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b.Room)
+            .Include(i => i.PaymentTransactions)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Rent invoice not found in your scope." });
+        }
+
+        if (invoice.Status == InvoiceStatus.Paid || invoice.AmountPaid >= invoice.TotalAmount)
+        {
+            return BadRequest(new { message = "Invoice is already fully paid." });
+        }
+
+        var remainingBalance = invoice.TotalAmount - invoice.AmountPaid;
+        if (request.Amount > remainingBalance)
+        {
+            return BadRequest(new { message = $"Payment amount ({request.Amount}) exceeds remaining balance ({remainingBalance})." });
+        }
+
+        var payment = new PaymentTransaction
+        {
+            PgOwnerId = invoice.PgOwnerId,
+            PropertyId = invoice.PropertyId,
+            InvoiceId = invoice.Id,
+            GatewayOrderId = null,
+            GatewayPaymentId = request.ReferenceNumber?.Trim(),
+            Amount = Math.Round(request.Amount, 2),
+            PaymentMode = request.PaymentMode,
+            PaidAt = request.PaidAt ?? DateTime.UtcNow
+        };
+
+        _db.PaymentTransactions.Add(payment);
+
+        invoice.AmountPaid = Math.Round(invoice.AmountPaid + payment.Amount, 2);
+        invoice.Status = _rentService.ComputeInvoiceStatus(
+            invoice.TotalAmount,
+            invoice.AmountPaid,
+            invoice.DueDate,
+            _rentService.GetBillingToday());
+
+        _db.CommunicationLogs.Add(new CommunicationLog
+        {
+            PgOwnerId = invoice.PgOwnerId,
+            PropertyId = invoice.PropertyId,
+            GuestId = invoice.Stay.GuestUserId,
+            Type = CommunicationType.PaymentReceipt,
+            Channel = CommunicationChannel.InApp,
+            MessageBody = $"Payment of INR {payment.Amount:F2} via {payment.PaymentMode} received for {invoice.BillingMonth}. Invoice status: {invoice.Status}.",
+            Status = CommunicationStatus.Sent,
+            SentAt = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(DomainMappers.ToRentInvoiceDto(invoice));
+    }
+
+    [HttpPost("{id:int}/razorpay-order")]
+    public async Task<ActionResult<RazorpayOrderResponseDto>> CreateRazorpayOrder(int id)
+    {
+        var invoice = await _db.RentInvoices
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Rent invoice not found in your scope." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest &&
+            invoice.Stay.GuestUserId != _tenantContext.CurrentUserId)
+        {
+            return Forbid();
+        }
+
+        var balanceDue = invoice.TotalAmount - invoice.AmountPaid;
+        if (balanceDue <= 0m || invoice.Status == InvoiceStatus.Paid)
+        {
+            return BadRequest(new { message = "Invoice has no remaining balance due." });
+        }
+
+        var amountInPaise = (long)Math.Round(balanceDue * 100m, MidpointRounding.AwayFromZero);
+
+        var order = await _razorpayService.CreateOrderAsync(invoice.Property, invoice, amountInPaise);
+
+        invoice.GatewayOrderId = order.OrderId;
+        await _db.SaveChangesAsync();
+
+        return Ok(new RazorpayOrderResponseDto(
+            invoice.Id,
+            order.OrderId,
+            amountInPaise,
+            balanceDue,
+            "INR",
+            order.KeyId,
+            order.Receipt,
+            order.IsSimulated));
+    }
+}

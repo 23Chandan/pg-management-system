@@ -1,0 +1,198 @@
+<!-- Occupancy Summary KPI Strip -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="kpi-card">
+            <div class="kpi-label">Rooms</div>
+            <div class="kpi-value"><%= occupancy.summary.totalRooms %></div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="kpi-card">
+            <div class="kpi-label">Total Beds</div>
+            <div class="kpi-value"><%= occupancy.summary.totalBeds %></div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="kpi-card">
+            <div class="kpi-label text-success">Available</div>
+            <div class="kpi-value text-success"><%= occupancy.summary.availableBeds %></div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="kpi-card">
+            <div class="kpi-label text-warning">Reserved</div>
+            <div class="kpi-value text-warning"><%= occupancy.summary.reservedBeds %></div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="kpi-card">
+            <div class="kpi-label text-primary">Occupied</div>
+            <div class="kpi-value text-primary"><%= occupancy.summary.occupiedBeds %></div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="kpi-card">
+            <div class="kpi-label">Occupancy</div>
+            <div class="kpi-value"><%= occupancy.summary.occupancyRatePercent %>%</div>
+        </div>
+    </div>
+</div>
+
+<!-- Filter Bar -->
+<form method="GET" action="<%= basePath %>" class="panel-card p-3 mb-4">
+    <input type="hidden" name="tab" value="<%= tabName %>" />
+    <div class="row g-2 align-items-end">
+        <div class="col-sm-5 col-md-4">
+            <label class="form-label small fw-semibold mb-1">Filter by Property</label>
+            <select name="propertyId" class="form-select form-select-sm">
+                <option value="">All Accessible Properties</option>
+                <% properties.forEach(p => { %>
+                    <option value="<%= p.id %>" <%= filters.propertyId === p.id ? 'selected' : '' %>><%= p.name %> (<%= p.city %>)</option>
+                <% }) %>
+            </select>
+        </div>
+        <div class="col-sm-4 col-md-3">
+            <label class="form-label small fw-semibold mb-1">Bed Status</label>
+            <select name="status" class="form-select form-select-sm">
+                <option value="">All Statuses</option>
+                <% ['Available', 'Reserved', 'Occupied', 'Maintenance'].forEach(st => { %>
+                    <option value="<%= st %>" <%= filters.status === st ? 'selected' : '' %>><%= st %></option>
+                <% }) %>
+            </select>
+        </div>
+        <div class="col-sm-3 col-md-3 d-flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-funnel me-1"></i>Apply</button>
+            <a href="<%= basePath %>?tab=<%= tabName %>" class="btn btn-outline-secondary btn-sm">Reset</a>
+        </div>
+    </div>
+</form>
+
+<!-- Rooms & Beds Grid -->
+<% if (!occupancy.rooms || occupancy.rooms.length === 0) { %>
+    <div class="panel-card p-5 text-center text-muted">
+        <i class="bi bi-grid-3x3-gap fs-1 d-block mb-2"></i>
+        No rooms or beds match the selected filters.
+    </div>
+<% } else { %>
+    <div class="row g-4">
+        <% occupancy.rooms.forEach(room => { %>
+            <div class="col-12 col-xl-6">
+                <div class="room-card shadow-sm h-100">
+                    <div class="room-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <span class="fw-bold">Room <%= room.roomNumber %></span>
+                            <span class="badge bg-light text-dark border ms-1">Floor <%= room.floor %></span>
+                            <span class="badge bg-light text-secondary border ms-1"><%= room.sharingType %></span>
+                            <div class="small text-muted mt-1"><%= room.propertyName %></div>
+                        </div>
+                        <div class="text-end small">
+                            <div class="fw-semibold">INR <%= Number(room.baseRent).toLocaleString('en-IN') %>/mo</div>
+                            <div class="text-muted">Deposit: INR <%= Number(room.securityDeposit).toLocaleString('en-IN') %></div>
+                        </div>
+                    </div>
+                    <div class="p-3">
+                        <div class="row g-3">
+                            <% room.beds.forEach(bed => { %>
+                                <div class="col-12 col-sm-6">
+                                    <div class="bed-tile bed-tile-<%= bed.status %>">
+                                        <div>
+                                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                                <span class="fw-bold"><i class="bi bi-hdd-rack me-1"></i><%= bed.bedLabel %></span>
+                                                <span class="status-pill pill-<%= bed.status %>"><%= bed.status %></span>
+                                            </div>
+
+                                            <% if (bed.status === 'Occupied' && bed.activeStay) { %>
+                                                <div class="small mb-2">
+                                                    <div class="fw-semibold text-dark"><%= bed.activeStay.guestName %></div>
+                                                    <div class="text-muted"><%= bed.activeStay.guestPhone %></div>
+                                                    <div class="text-muted">Since <%= bed.activeStay.checkInDate %> · INR <%= Number(bed.activeStay.agreedMonthlyRent).toLocaleString('en-IN') %></div>
+                                                </div>
+                                            <% } else if (bed.status === 'Reserved' && bed.activeBooking) { %>
+                                                <div class="small mb-2">
+                                                    <div class="fw-semibold text-dark"><%= bed.activeBooking.guestName %></div>
+                                                    <div class="text-muted"><%= bed.activeBooking.guestPhone %></div>
+                                                    <div class="text-muted">Expected: <%= bed.activeBooking.expectedCheckInDate %> · Token: INR <%= Number(bed.activeBooking.tokenAmount).toLocaleString('en-IN') %></div>
+                                                </div>
+                                            <% } else if (bed.status === 'Available') { %>
+                                                <div class="small text-success mb-2">Ready for advance booking or walk-in check-in.</div>
+                                            <% } else { %>
+                                                <div class="small text-secondary mb-2">Temporarily under maintenance.</div>
+                                            <% } %>
+                                        </div>
+
+                                        <div class="d-flex flex-wrap gap-1 pt-1">
+                                            <% if (bed.status === 'Available') { %>
+                                                <button type="button"
+                                                    class="btn btn-warning btn-sm flex-fill"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#bookBedModal"
+                                                    data-bed-id="<%= bed.id %>"
+                                                    data-bed-label="<%= bed.bedLabel %>">
+                                                    <i class="bi bi-bookmark-plus me-1"></i>Book
+                                                </button>
+                                                <button type="button"
+                                                    class="btn btn-primary btn-sm flex-fill"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#walkInCheckInModal"
+                                                    data-bed-id="<%= bed.id %>"
+                                                    data-bed-label="<%= bed.bedLabel %>"
+                                                    data-base-rent="<%= room.baseRent %>"
+                                                    data-security-deposit="<%= room.securityDeposit %>">
+                                                    <i class="bi bi-person-check me-1"></i>Check-In
+                                                </button>
+                                                <form method="POST" action="/ops/beds/<%= bed.id %>/status" class="m-0">
+                                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                                    <input type="hidden" name="status" value="Maintenance" />
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm" title="Mark Maintenance">
+                                                        <i class="bi bi-tools"></i>
+                                                    </button>
+                                                </form>
+                                            <% } else if (bed.status === 'Reserved' && bed.activeBooking) { %>
+                                                <button type="button"
+                                                    class="btn btn-success btn-sm flex-fill"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#convertBookingModal"
+                                                    data-booking-id="<%= bed.activeBooking.bookingId %>"
+                                                    data-bed-label="<%= bed.bedLabel %>"
+                                                    data-guest-name="<%= bed.activeBooking.guestName %>"
+                                                    data-guest-phone="<%= bed.activeBooking.guestPhone %>"
+                                                    data-base-rent="<%= room.baseRent %>"
+                                                    data-token-amount="<%= bed.activeBooking.tokenAmount %>">
+                                                    <i class="bi bi-box-arrow-in-right me-1"></i>Check-In
+                                                </button>
+                                                <form method="POST" action="/ops/bookings/<%= bed.activeBooking.bookingId %>/cancel" class="m-0">
+                                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                                    <button type="submit" class="btn btn-outline-danger btn-sm" title="Cancel Booking">
+                                                        <i class="bi bi-x-lg"></i>
+                                                    </button>
+                                                </form>
+                                            <% } else if (bed.status === 'Occupied' && bed.activeStay) { %>
+                                                <button type="button"
+                                                    class="btn btn-outline-danger btn-sm w-100"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#checkOutModal"
+                                                    data-stay-id="<%= bed.activeStay.stayId %>"
+                                                    data-guest-name="<%= bed.activeStay.guestName %>"
+                                                    data-bed-label="<%= bed.bedLabel %>">
+                                                    <i class="bi bi-box-arrow-right me-1"></i>Check-Out
+                                                </button>
+                                            <% } else if (bed.status === 'Maintenance') { %>
+                                                <form method="POST" action="/ops/beds/<%= bed.id %>/status" class="m-0 w-100">
+                                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                                    <input type="hidden" name="status" value="Available" />
+                                                    <button type="submit" class="btn btn-outline-success btn-sm w-100">
+                                                        <i class="bi bi-check2-circle me-1"></i>Mark Available
+                                                    </button>
+                                                </form>
+                                            <% } %>
+                                        </div>
+                                    </div>
+                                </div>
+                            <% }) %>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <% }) %>
+    </div>
+<% } %>

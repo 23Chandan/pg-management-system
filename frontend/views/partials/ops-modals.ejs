@@ -1,0 +1,268 @@
+<!-- Advance Booking Modal -->
+<div class="modal fade" id="bookBedModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/ops/bookings" class="modal-content">
+            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+            <input type="hidden" name="bedId" value="" />
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-bookmark-plus me-2 text-warning"></i>Advance Booking · <span data-bed-label></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Guest Full Name</label>
+                    <input type="text" name="guestName" class="form-control" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Phone</label>
+                    <input type="text" name="guestPhone" class="form-control" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Expected Check-In</label>
+                    <input type="date" name="expectedCheckInDate" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Token Amount (INR)</label>
+                    <input type="number" step="0.01" min="0" name="tokenAmount" class="form-control" value="2000" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Payment Status</label>
+                    <select name="paymentStatus" class="form-select">
+                        <option value="Paid">Paid</option>
+                        <option value="Pending">Pending</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                <button type="submit" class="btn btn-warning">Lock Bed &amp; Book</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Walk-In Check-In Modal -->
+<div class="modal fade" id="walkInCheckInModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="/ops/guests/check-in" class="modal-content">
+            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+            <input type="hidden" name="bedId" value="" />
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-person-check me-2 text-primary"></i>Guest Walk-In Check-In · <span data-bed-label></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Existing Unassigned Guest (optional — leave blank to register new guest)</label>
+                    <select name="guestUserId" class="form-select">
+                        <option value="">-- Register New Guest Below --</option>
+                        <% (guests || []).filter(g => !g.activeStay).forEach(g => { %>
+                            <option value="<%= g.id %>"><%= g.fullName %> (<%= g.email %> · <%= g.phone %>)</option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Full Name</label>
+                    <input type="text" name="fullName" class="form-control" placeholder="Required for new guest" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Email</label>
+                    <input type="email" name="email" class="form-control" placeholder="Required for new guest" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Phone</label>
+                    <input type="text" name="phone" class="form-control" placeholder="Required for new guest" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Portal Password (optional)</label>
+                    <input type="password" name="password" class="form-control" placeholder="Min 6 chars (auto-generated if blank)" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Check-In Date</label>
+                    <input type="date" name="checkInDate" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Monthly Rent (INR)</label>
+                    <input type="number" step="0.01" min="0" name="agreedMonthlyRent" class="form-control" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Deposit Paid (INR)</label>
+                    <input type="number" step="0.01" min="0" name="depositPaid" class="form-control" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">ID Proof Number</label>
+                    <input type="text" name="idProofNumber" class="form-control" placeholder="Aadhaar / Passport / PAN" />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                <button type="submit" class="btn btn-primary">Confirm Check-In</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Convert Booking to Check-In Modal -->
+<div class="modal fade" id="convertBookingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="/ops/bookings/0/check-in" class="modal-content">
+            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-box-arrow-in-right me-2 text-success"></i>Convert Booking to Check-In · <span data-bed-label></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Existing Guest Account (optional)</label>
+                    <select name="guestUserId" class="form-select">
+                        <option value="">-- Register New Guest Using Booking Details --</option>
+                        <% (guests || []).filter(g => !g.activeStay).forEach(g => { %>
+                            <option value="<%= g.id %>"><%= g.fullName %> (<%= g.email %>)</option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Full Name</label>
+                    <input type="text" name="fullName" class="form-control" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Email (for Guest Portal login)</label>
+                    <input type="email" name="email" class="form-control" placeholder="guest@example.com" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Phone</label>
+                    <input type="text" name="phone" class="form-control" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Portal Password (optional)</label>
+                    <input type="password" name="password" class="form-control" placeholder="Min 6 chars" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Check-In Date</label>
+                    <input type="date" name="checkInDate" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Monthly Rent (INR)</label>
+                    <input type="number" step="0.01" min="0" name="agreedMonthlyRent" class="form-control" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Deposit Paid (INR)</label>
+                    <input type="number" step="0.01" min="0" name="depositPaid" class="form-control" />
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label small fw-semibold">ID Proof Number</label>
+                    <input type="text" name="idProofNumber" class="form-control" />
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" name="markBookingPaymentPaid" id="markBookingPaidCheck" checked />
+                        <label class="form-check-label small" for="markBookingPaidCheck">Mark token paid</label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                <button type="submit" class="btn btn-success">Check In Guest</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Check-Out Modal -->
+<div class="modal fade" id="checkOutModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/ops/stays/0/check-out" class="modal-content">
+            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-box-arrow-right me-2 text-danger"></i>Guest Check-Out</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-3">Confirm check-out for <strong data-stay-summary></strong>?</p>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Check-Out Date</label>
+                    <input type="date" name="checkOutDate" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>" />
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="markBedMaintenance" id="markMaintCheck" />
+                    <label class="form-check-label small" for="markMaintCheck">Mark bed as Maintenance after check-out</label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-danger">Confirm Check-Out</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Edit Invoice Charges Modal -->
+<div class="modal fade" id="editChargesModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/ops/invoices/0/charges" class="modal-content">
+            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-sliders me-2"></i>Update Invoice Charges</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-6">
+                    <label class="form-label small fw-semibold">Electricity (INR)</label>
+                    <input type="number" step="0.01" min="0" name="electricityCharges" class="form-control" required />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold">Other Charges (INR)</label>
+                    <input type="number" step="0.01" min="0" name="otherCharges" class="form-control" required />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold">Late Fee (INR)</label>
+                    <input type="number" step="0.01" min="0" name="lateFee" class="form-control" required />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold">Discount (INR)</label>
+                    <input type="number" step="0.01" min="0" name="discount" class="form-control" required />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Charges</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Manual Payment Modal -->
+<div class="modal fade" id="manualPaymentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/ops/invoices/0/manual-payment" class="modal-content">
+            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-cash-coin me-2 text-success"></i>Record Payment · <span data-invoice-label></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Amount (INR)</label>
+                    <input type="number" step="0.01" min="0.01" name="amount" class="form-control" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Payment Mode</label>
+                    <select name="paymentMode" class="form-select">
+                        <option value="Upi">UPI</option>
+                        <option value="Cash">Cash</option>
+                        <option value="BankTransfer">Bank Transfer</option>
+                        <option value="Card">Card</option>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Reference / UTR (optional)</label>
+                    <input type="text" name="referenceNumber" class="form-control" placeholder="UTR / Receipt #" />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-success">Record Payment</button>
+            </div>
+        </form>
+    </div>
+</div>

@@ -1,0 +1,61 @@
+<%- include('../partials/head') %>
+<%- include('../partials/navbar') %>
+
+<div class="container py-5">
+    <div class="row justify-content-center align-items-center g-4">
+        <div class="col-lg-5 d-none d-lg-block">
+            <div class="login-hero p-5 shadow-lg">
+                <span class="badge bg-white text-primary mb-3 px-3 py-2">Multi-Tenant PG SaaS</span>
+                <h1 class="fw-bold mb-3">Manage Beds, Bookings, Guests &amp; Rent Effortlessly</h1>
+                <p class="opacity-75 mb-4">
+                    Unified workspace for SuperAdmins, PG Owners, Property Managers, and Guests with automated pro-rata rent &amp; Razorpay payments.
+                </p>
+                <div class="small opacity-75">
+                    <div class="mb-2"><i class="bi bi-check2-circle me-2"></i>Real-time Room &amp; Bed Occupancy Matrix</div>
+                    <div class="mb-2"><i class="bi bi-check2-circle me-2"></i>Advance Bookings &amp; Walk-In Check-Ins</div>
+                    <div><i class="bi bi-check2-circle me-2"></i>1st-of-Month Billing &amp; Online Rent Portal</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-8 col-lg-5">
+            <div class="panel-card p-4 p-md-5 shadow-sm">
+                <h3 class="fw-bold mb-1">Sign in to PGMS</h3>
+                <p class="text-muted small mb-4">JWT session is stored securely via HTTP-only cookies.</p>
+
+                <%- include('../partials/alerts') %>
+
+                <form method="POST" action="/login" id="loginForm">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Email Address</label>
+                        <input type="email" name="email" id="loginEmail" class="form-control" placeholder="you@example.com" required />
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label small fw-semibold">Password</label>
+                        <input type="password" name="password" id="loginPassword" class="form-control" placeholder="••••••••" required />
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
+                        <i class="bi bi-box-arrow-in-right me-1"></i>Sign In
+                    </button>
+                </form>
+
+                <hr class="my-4" />
+                <div class="small text-muted mb-2 fw-semibold">Demo Quick-Fill Credentials:</div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="fillDemo('superadmin@pgms.local', 'Admin@123')">SuperAdmin</button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="fillDemo('owner@demo.local', 'Owner@123')">Demo Owner</button>
+                    <button type="button" class="btn btn-outline-success btn-sm" onclick="fillDemo('manager@demo.local', 'Manager@123')">Demo Manager</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function fillDemo(email, password) {
+    document.getElementById('loginEmail').value = email;
+    document.getElementById('loginPassword').value = password;
+}
+</script>
+
+<%- include('../partials/footer') %>

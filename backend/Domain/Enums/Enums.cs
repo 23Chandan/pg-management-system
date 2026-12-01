@@ -1,0 +1,76 @@
+namespace PgManagement.Api.Domain.Enums;
+
+public enum UserRole
+{
+    SuperAdmin,
+    PgOwner,
+    PgManager,
+    Guest
+}
+
+public enum BedStatus
+{
+    Available,
+    Reserved,
+    Occupied,
+    Maintenance
+}
+
+public enum InvoiceStatus
+{
+    Unpaid,
+    Partial,
+    Paid,
+    Overdue
+}
+
+public enum AdvancePaymentStatus
+{
+    Pending,
+    Paid,
+    Refunded,
+    Forfeited
+}
+
+public enum BookingStatus
+{
+    Pending,
+    Confirmed,
+    CheckedIn,
+    Cancelled
+}
+
+public enum PaymentMode
+{
+    Cash,
+    Upi,
+    BankTransfer,
+    Card,
+    Razorpay
+}
+
+public enum CommunicationType
+{
+    RentReminder,
+    PaymentReceipt,
+    Welcome,
+    Notice,
+    BirthdayWish,
+    FestivalBroadcast,
+    General
+}
+
+public enum CommunicationChannel
+{
+    Sms,
+    WhatsApp,
+    Email,
+    InApp
+}
+
+public enum CommunicationStatus
+{
+    Queued,
+    Sent,
+    Failed
+}

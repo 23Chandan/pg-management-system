@@ -1,0 +1,182 @@
+<%- include('../partials/head') %>
+<%- include('../partials/navbar') %>
+
+<div class="container py-4">
+    <%- include('../partials/alerts') %>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="kpi-card">
+                <div class="kpi-label">Total Rent Due</div>
+                <div class="kpi-value text-danger">INR <%= Number(totals.totalDue).toFixed(2) %></div>
+                <div class="small text-muted mt-1"><%= totals.unpaidCount %> pending invoice(s)</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="kpi-card">
+                <div class="kpi-label">Total Paid</div>
+                <div class="kpi-value text-success">INR <%= Number(totals.totalPaid).toFixed(2) %></div>
+                <div class="small text-muted mt-1"><%= payments.length %> recorded payment(s)</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="kpi-card">
+                <div class="kpi-label">Assigned Bed</div>
+                <% if (activeStay) { %>
+                    <div class="kpi-value text-primary"><%= activeStay.bedLabel %></div>
+                    <div class="small text-muted mt-1"><%= activeStay.propertyName %> · Room <%= activeStay.roomNumber %></div>
+                <% } else { %>
+                    <div class="kpi-value text-secondary">None</div>
+                    <div class="small text-muted mt-1">No active stay assigned</div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <% if (activeStay) { %>
+        <div class="panel-card p-4 mb-4">
+            <h5 class="fw-bold mb-3"><i class="bi bi-house-check me-2 text-primary"></i>My Stay Details</h5>
+            <div class="row g-3 small">
+                <div class="col-6 col-md-3"><span class="text-muted d-block">Property</span><strong><%= activeStay.propertyName %></strong></div>
+                <div class="col-6 col-md-3"><span class="text-muted d-block">Room / Bed</span><strong>Room <%= activeStay.roomNumber %> · <%= activeStay.bedLabel %></strong></div>
+                <div class="col-6 col-md-3"><span class="text-muted d-block">Check-In Date</span><strong><%= activeStay.checkInDate %></strong></div>
+                <div class="col-6 col-md-3"><span class="text-muted d-block">Agreed Monthly Rent</span><strong>INR <%= Number(activeStay.agreedMonthlyRent).toFixed(2) %></strong></div>
+                <div class="col-6 col-md-3"><span class="text-muted d-block">Security Deposit</span><strong>INR <%= Number(activeStay.depositPaid).toFixed(2) %></strong></div>
+                <div class="col-6 col-md-3"><span class="text-muted d-block">ID Proof</span><strong><%= activeStay.idProofNumber || 'Not recorded' %></strong></div>
+                <div class="col-6 col-md-3"><span class="text-muted d-block">Status</span><span class="status-pill <%= activeStay.isActive ? 'pill-Occupied' : 'pill-Maintenance' %>"><%= activeStay.isActive ? 'Active Stay' : 'Checked Out' %></span></div>
+            </div>
+        </div>
+    <% } %>
+
+    <!-- Invoices & Pay Rent Online -->
+    <div class="panel-card overflow-hidden mb-4">
+        <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+            <h5 class="fw-bold mb-0"><i class="bi bi-credit-card me-2 text-primary"></i>My Rent Invoices</h5>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>Billing Month</th>
+                        <th>Base Rent</th>
+                        <th>Electricity / Other</th>
+                        <th>Late Fee</th>
+                        <th>Discount</th>
+                        <th>Total</th>
+                        <th>Paid</th>
+                        <th>Balance Due</th>
+                        <th>Due Date</th>
+                        <th>Status</th>
+                        <th class="text-end">Pay Online</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% if (!invoices || invoices.length === 0) { %>
+                        <tr><td colspan="11" class="text-center text-muted py-4">No rent invoices found yet.</td></tr>
+                    <% } else { %>
+                        <% invoices.forEach(inv => { %>
+                            <tr>
+                                <td class="fw-bold"><%= inv.billingMonth %></td>
+                                <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
+                                <td>INR <%= Number(inv.electricityCharges + inv.otherCharges).toFixed(2) %></td>
+                                <td>INR <%= Number(inv.lateFee).toFixed(2) %></td>
+                                <td>-INR <%= Number(inv.discount).toFixed(2) %></td>
+                                <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
+                                <td class="text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
+                                <td class="fw-bold text-danger">INR <%= Number(inv.balanceDue).toFixed(2) %></td>
+                                <td><%= inv.dueDate %></td>
+                                <td><span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span></td>
+                                <td class="text-end">
+                                    <% if (inv.status !== 'Paid' && inv.balanceDue > 0) { %>
+                                        <button type="button"
+                                            class="btn btn-primary btn-sm"
+                                            data-pay-invoice-btn
+                                            data-invoice-id="<%= inv.id %>"
+                                            data-billing-month="<%= inv.billingMonth %>">
+                                            <i class="bi bi-lightning-fill me-1"></i>Pay Rent Online
+                                        </button>
+                                    <% } else { %>
+                                        <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Paid</span>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% }) %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Payment Receipts -->
+    <div class="panel-card overflow-hidden">
+        <div class="p-3 border-bottom">
+            <h6 class="fw-bold mb-0"><i class="bi bi-journal-check me-2 text-success"></i>Payment Receipts (<%= payments.length %>)</h6>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 small">
+                <thead class="table-light"><tr><th>Date</th><th>Month</th><th>Mode</th><th>Gateway / Ref ID</th><th class="text-end">Amount</th></tr></thead>
+                <tbody>
+                    <% if (!payments || payments.length === 0) { %>
+                        <tr><td colspan="5" class="text-center text-muted py-4">No payments recorded yet.</td></tr>
+                    <% } else { %>
+                        <% payments.forEach(p => { %>
+                            <tr>
+                                <td><%= new Date(p.paidAt).toLocaleString() %></td>
+                                <td><%= p.billingMonth %></td>
+                                <td><span class="badge bg-light text-dark border"><%= p.paymentMode %></span></td>
+                                <td><code><%= p.gatewayPaymentId || p.gatewayOrderId || 'Manual' %></code></td>
+                                <td class="text-end fw-bold text-success">INR <%= Number(p.amount).toFixed(2) %></td>
+                            </tr>
+                        <% }) %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Simulated Razorpay Checkout Modal (used when property has no live Razorpay keys configured) -->
+<div class="modal fade" id="simulatedRazorpayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/guest/invoices/0/simulate-payment" class="modal-content">
+            <input type="hidden" name="orderId" value="" />
+            <input type="hidden" name="amountInPaise" value="" />
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title"><i class="bi bi-shield-check me-2"></i>Razorpay Checkout (Dev Simulation)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info small">
+                    Completing this payment sends an HMAC-SHA256 signed webhook to <code>/api/webhooks/razorpay</code>.
+                </div>
+                <div class="d-flex justify-content-between mb-2">
+                    <span class="text-muted">Billing Month:</span>
+                    <strong data-sim-month></strong>
+                </div>
+                <div class="d-flex justify-content-between mb-2">
+                    <span class="text-muted">Order ID:</span>
+                    <code data-sim-order-id></code>
+                </div>
+                <div class="d-flex justify-content-between mb-3">
+                    <span class="text-muted">Amount Payable:</span>
+                    <strong class="fs-5 text-primary" data-sim-amount></strong>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold">Payment Method</label>
+                    <select name="method" class="form-select">
+                        <option value="upi">UPI (GPay / PhonePe)</option>
+                        <option value="card">Debit / Credit Card</option>
+                        <option value="netbanking">NetBanking</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Complete Online Payment</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<%- include('../partials/footer') %>

@@ -1,0 +1,107 @@
+using System.ComponentModel.DataAnnotations;
+using PgManagement.Api.Domain.Enums;
+
+namespace PgManagement.Api.DTOs;
+
+public record ProRataPreviewRequest(
+    int? StayId = null,
+    [Range(0, 1000000)] decimal? AgreedMonthlyRent = null,
+    DateOnly? CheckInDate = null,
+    DateOnly? CheckOutDate = null,
+    [RegularExpression(@"^\d{4}-(0[1-9]|1[0-2])$")] string? BillingMonth = null);
+
+public record RentCalculationBreakdownDto(
+    string BillingMonth,
+    decimal AgreedMonthlyRent,
+    int DaysInMonth,
+    int BillableDays,
+    bool IsProRata,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    decimal CalculatedBaseRent);
+
+public record GenerateMonthlyInvoicesRequest(
+    [RegularExpression(@"^\d{4}-(0[1-9]|1[0-2])$")] string? BillingMonth = null,
+    int? PropertyId = null,
+    int? OwnerId = null);
+
+public record GenerateStayInvoiceRequest(
+    [Required] int StayId,
+    [RegularExpression(@"^\d{4}-(0[1-9]|1[0-2])$")] string? BillingMonth = null,
+    [Range(0, 500000)] decimal ElectricityCharges = 0m,
+    [Range(0, 500000)] decimal OtherCharges = 0m,
+    [Range(0, 500000)] decimal Discount = 0m);
+
+public record UpdateInvoiceChargesRequest(
+    [Range(0, 500000)] decimal ElectricityCharges,
+    [Range(0, 500000)] decimal OtherCharges,
+    [Range(0, 500000)] decimal LateFee,
+    [Range(0, 500000)] decimal Discount);
+
+public record ApplyLateFeesRequest(
+    DateOnly? AsOfDate = null,
+    int? PropertyId = null,
+    int? OwnerId = null);
+
+public record RecordManualPaymentRequest(
+    [Range(0.01, 5000000)] decimal Amount,
+    [Required] PaymentMode PaymentMode,
+    string? ReferenceNumber = null,
+    DateTime? PaidAt = null);
+
+public record PaymentTransactionDto(
+    int Id,
+    int PgOwnerId,
+    int PropertyId,
+    int InvoiceId,
+    string? GatewayOrderId,
+    string? GatewayPaymentId,
+    decimal Amount,
+    PaymentMode PaymentMode,
+    DateTime PaidAt);
+
+public record RentInvoiceDto(
+    int Id,
+    int PgOwnerId,
+    int PropertyId,
+    string PropertyName,
+    int StayId,
+    int GuestUserId,
+    string GuestName,
+    string GuestPhone,
+    string RoomNumber,
+    string BedLabel,
+    string BillingMonth,
+    decimal BaseRent,
+    decimal ElectricityCharges,
+    decimal OtherCharges,
+    decimal LateFee,
+    decimal Discount,
+    decimal TotalAmount,
+    decimal AmountPaid,
+    decimal BalanceDue,
+    DateOnly DueDate,
+    InvoiceStatus Status,
+    string? GatewayOrderId,
+    List<PaymentTransactionDto> Payments);
+
+public record MonthlyBillingBatchResultDto(
+    string BillingMonth,
+    int CreatedCount,
+    int SkippedExistingCount,
+    List<RentInvoiceDto> CreatedInvoices);
+
+public record LateFeeRunResultDto(
+    DateOnly AsOfDate,
+    int UpdatedInvoicesCount,
+    decimal TotalLateFeesAdded);
+
+public record RazorpayOrderResponseDto(
+    int InvoiceId,
+    string OrderId,
+    long AmountInPaise,
+    decimal Amount,
+    string Currency,
+    string KeyId,
+    string Receipt,
+    bool IsSimulated);

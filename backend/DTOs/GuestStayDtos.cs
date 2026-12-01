@@ -1,0 +1,74 @@
+using System.ComponentModel.DataAnnotations;
+using PgManagement.Api.Domain.Enums;
+
+namespace PgManagement.Api.DTOs;
+
+public record GuestCheckInRequest(
+    int? AdvanceBookingId = null,
+    int? BedId = null,
+    int? GuestUserId = null,
+    [MaxLength(150)] string? FullName = null,
+    [EmailAddress, MaxLength(200)] string? Email = null,
+    [MaxLength(20)] string? Phone = null,
+    [MinLength(6)] string? Password = null,
+    DateOnly? DateOfBirth = null,
+    DateOnly? CheckInDate = null,
+    [Range(0, 1000000)] decimal? AgreedMonthlyRent = null,
+    [Range(0, 5000000)] decimal? DepositPaid = null,
+    [MaxLength(100)] string? IdProofNumber = null,
+    [MaxLength(500)] string? IdProofUrl = null,
+    bool MarkBookingPaymentPaid = false,
+    int? OwnerId = null);
+
+public record ConvertBookingCheckInRequest(
+    int? GuestUserId = null,
+    [MaxLength(150)] string? FullName = null,
+    [EmailAddress, MaxLength(200)] string? Email = null,
+    [MaxLength(20)] string? Phone = null,
+    [MinLength(6)] string? Password = null,
+    DateOnly? DateOfBirth = null,
+    DateOnly? CheckInDate = null,
+    [Range(0, 1000000)] decimal? AgreedMonthlyRent = null,
+    [Range(0, 5000000)] decimal? DepositPaid = null,
+    [MaxLength(100)] string? IdProofNumber = null,
+    [MaxLength(500)] string? IdProofUrl = null,
+    bool MarkBookingPaymentPaid = false,
+    int? OwnerId = null);
+
+public record GuestCheckOutRequest(
+    DateOnly? CheckOutDate = null,
+    bool MarkBedMaintenance = false);
+
+public record GuestStayDto(
+    int Id,
+    int PgOwnerId,
+    int PropertyId,
+    string PropertyName,
+    int RoomId,
+    string RoomNumber,
+    int BedId,
+    string BedLabel,
+    BedStatus BedStatus,
+    int GuestUserId,
+    string GuestName,
+    string GuestEmail,
+    string GuestPhone,
+    DateOnly CheckInDate,
+    DateOnly? CheckOutDate,
+    decimal AgreedMonthlyRent,
+    decimal DepositPaid,
+    string? IdProofNumber,
+    string? IdProofUrl,
+    bool IsActive);
+
+public record GuestListItemDto(
+    int Id,
+    string FullName,
+    string Email,
+    string Phone,
+    int? ParentOwnerId,
+    int? PropertyId,
+    DateOnly? DateOfBirth,
+    bool IsActive,
+    DateTime CreatedAt,
+    GuestStayDto? ActiveStay);

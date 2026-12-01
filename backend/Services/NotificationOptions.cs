@@ -1,0 +1,36 @@
+namespace PgManagement.Api.Services;
+
+public class WhatsAppOptions
+{
+    public const string SectionName = "WhatsApp";
+
+    public bool Enabled { get; set; } = false;
+    public string ApiVersion { get; set; } = "v21.0";
+    public string PhoneNumberId { get; set; } = string.Empty;
+    public string AccessToken { get; set; } = string.Empty;
+    public string DefaultCountryCode { get; set; } = "91";
+    public bool SimulateWhenDisabled { get; set; } = true;
+}
+
+public class SmtpOptions
+{
+    public const string SectionName = "Smtp";
+
+    public bool Enabled { get; set; } = false;
+    public string Host { get; set; } = "smtp.gmail.com";
+    public int Port { get; set; } = 587;
+    public bool EnableSsl { get; set; } = true;
+    public string Username { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    public string FromEmail { get; set; } = "noreply@pgms.local";
+    public string FromName { get; set; } = "PG Management System";
+    public bool SimulateWhenDisabled { get; set; } = true;
+}
+
+public class NotificationWorkerOptions
+{
+    public const string SectionName = "Notifications";
+
+    public int CheckIntervalMinutes { get; set; } = 60;
+    public int ReminderDaysBeforeDue { get; set; } = 3;
+}

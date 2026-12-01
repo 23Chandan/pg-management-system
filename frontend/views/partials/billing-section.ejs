@@ -1,0 +1,120 @@
+<div class="row g-4 mb-4">
+    <div class="col-12 col-lg-6">
+        <div class="panel-card p-3 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-calendar2-range me-2 text-primary"></i>Monthly Billing &amp; Late Fees</h6>
+            <div class="d-flex flex-wrap gap-2">
+                <form method="POST" action="/ops/invoices/generate-monthly" class="d-flex gap-2 align-items-center flex-wrap">
+                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                    <input type="month" name="billingMonth" class="form-control form-control-sm" style="width: 155px;" value="<%= new Date().toISOString().slice(0,7) %>" />
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="bi bi-lightning-charge me-1"></i>Generate Monthly Invoices
+                    </button>
+                </form>
+
+                <form method="POST" action="/ops/invoices/apply-late-fees" class="m-0">
+                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                        <i class="bi bi-clock-history me-1"></i>Apply Overdue Late Fees
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="panel-card p-3 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-calculator me-2 text-info"></i>Pro-Rata Rent Preview</h6>
+            <form id="proRataPreviewForm" class="row g-2 align-items-end">
+                <div class="col-sm-4">
+                    <label class="form-label small mb-1">Monthly Rent</label>
+                    <input type="number" name="agreedMonthlyRent" class="form-control form-control-sm" value="14000" required />
+                </div>
+                <div class="col-sm-4">
+                    <label class="form-label small mb-1">Check-In Date</label>
+                    <input type="date" name="checkInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" required />
+                </div>
+                <div class="col-sm-4 d-flex gap-2">
+                    <div class="flex-fill">
+                        <label class="form-label small mb-1">Month</label>
+                        <input type="month" name="billingMonth" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,7) %>" required />
+                    </div>
+                    <button type="submit" class="btn btn-info btn-sm text-white align-self-end">Calc</button>
+                </div>
+            </form>
+            <div id="proRataPreviewResult" class="mt-2"></div>
+        </div>
+    </div>
+</div>
+
+<div class="panel-card overflow-hidden">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2"></i>Rent Invoices (<%= invoices.length %>)</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Month</th>
+                    <th>Guest</th>
+                    <th>Property / Bed</th>
+                    <th>Base</th>
+                    <th>Extras / Late</th>
+                    <th>Total</th>
+                    <th>Paid</th>
+                    <th>Due Date</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% if (!invoices || invoices.length === 0) { %>
+                    <tr><td colspan="10" class="text-center text-muted py-4">No invoices generated yet.</td></tr>
+                <% } else { %>
+                    <% invoices.forEach(inv => { %>
+                        <tr>
+                            <td class="fw-semibold"><%= inv.billingMonth %></td>
+                            <td>
+                                <div class="fw-semibold"><%= inv.guestName %></div>
+                                <div class="text-muted"><%= inv.guestPhone %></div>
+                            </td>
+                            <td><%= inv.propertyName %><div class="text-muted">Room <%= inv.roomNumber %> · <%= inv.bedLabel %></div></td>
+                            <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
+                            <td>+<%= Number(inv.electricityCharges + inv.otherCharges + inv.lateFee).toFixed(2) %> / -<%= Number(inv.discount).toFixed(2) %></td>
+                            <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
+                            <td class="text-success fw-semibold">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
+                            <td><%= inv.dueDate %></td>
+                            <td><span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span></td>
+                            <td class="text-end">
+                                <% if (inv.status !== 'Paid') { %>
+                                    <button type="button"
+                                        class="btn btn-outline-secondary btn-sm"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#editChargesModal"
+                                        data-invoice-id="<%= inv.id %>"
+                                        data-electricity="<%= inv.electricityCharges %>"
+                                        data-other="<%= inv.otherCharges %>"
+                                        data-late-fee="<%= inv.lateFee %>"
+                                        data-discount="<%= inv.discount %>">
+                                        Charges
+                                    </button>
+                                    <button type="button"
+                                        class="btn btn-success btn-sm"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#manualPaymentModal"
+                                        data-invoice-id="<%= inv.id %>"
+                                        data-guest-name="<%= inv.guestName %>"
+                                        data-billing-month="<%= inv.billingMonth %>"
+                                        data-balance-due="<%= inv.balanceDue %>">
+                                        Pay
+                                    </button>
+                                <% } else { %>
+                                    <span class="text-muted">Settled</span>
+                                <% } %>
+                            </td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>

@@ -1,0 +1,133 @@
+<div class="row g-4 mb-4">
+    <div class="col-12 col-lg-7">
+        <div class="panel-card p-4 h-100">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-megaphone me-2 text-primary"></i>Festival &amp; Occasion Broadcast</h6>
+                <div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Diwali', 'Wishing you a sparkling and prosperous Diwali, {GuestName}! Warm regards from {PropertyName}.')">Diwali</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Holi', 'Happy Holi, {GuestName}! May your year be filled with colors and joy — {PropertyName}.')">Holi</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Eid', 'Eid Mubarak, {GuestName}! Wishing you peace and happiness from {PropertyName}.')">Eid</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('New Year', 'Happy New Year, {GuestName}! Wishing you health and success in the year ahead — {PropertyName}.')">New Year</button>
+                </div>
+            </div>
+
+            <form method="POST" action="/ops/communications/festival-broadcast" class="row g-3">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1">Festival / Occasion Name</label>
+                    <input type="text" name="festivalName" id="festivalNameInput" class="form-control form-control-sm" placeholder="e.g., Diwali" value="Diwali" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1">Target Property</label>
+                    <select name="propertyId" class="form-select form-select-sm">
+                        <option value="">All Accessible Properties</option>
+                        <% properties.forEach(p => { %>
+                            <option value="<%= p.id %>"><%= p.name %> (<%= p.city %>)</option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Message Template <span class="text-muted fw-normal">(supports <code>{GuestName}</code>, <code>{PropertyName}</code>)</span></label>
+                    <textarea name="messageBody" id="festivalMessageInput" rows="3" class="form-control form-control-sm" required>Wishing you a sparkling and prosperous Diwali, {GuestName}! Warm regards from {PropertyName}.</textarea>
+                </div>
+                <div class="col-md-7 d-flex flex-wrap gap-3 align-items-center">
+                    <div class="form-check m-0">
+                        <input class="form-check-input" type="checkbox" name="channels" value="WhatsApp" id="bcWaCheck" checked />
+                        <label class="form-check-label small fw-semibold" for="bcWaCheck"><i class="bi bi-whatsapp text-success me-1"></i>WhatsApp</label>
+                    </div>
+                    <div class="form-check m-0">
+                        <input class="form-check-input" type="checkbox" name="channels" value="Email" id="bcEmailCheck" checked />
+                        <label class="form-check-label small fw-semibold" for="bcEmailCheck"><i class="bi bi-envelope text-primary me-1"></i>Email (SMTP)</label>
+                    </div>
+                    <div class="form-check m-0">
+                        <input class="form-check-input" type="checkbox" name="activeGuestsOnly" id="bcActiveOnlyCheck" checked />
+                        <label class="form-check-label small" for="bcActiveOnlyCheck">Active Stays Only</label>
+                    </div>
+                </div>
+                <div class="col-md-5 text-md-end">
+                    <button type="submit" class="btn btn-primary btn-sm w-100 w-md-auto">
+                        <i class="bi bi-send-fill me-1"></i>Send Festival Broadcast
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="panel-card p-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <h6 class="fw-bold mb-2"><i class="bi bi-robot me-2 text-success"></i>Automated Daily Notification Worker</h6>
+                <p class="small text-muted mb-3">
+                    Runs automatically once daily for <strong>T-3 due-date rent reminders</strong>, <strong>overdue rent alerts</strong>, and <strong>guest birthday wishes</strong> across Meta WhatsApp Cloud API &amp; SMTP Email.
+                </p>
+                <div class="small mb-3">
+                    <div class="mb-1"><i class="bi bi-check2-circle text-success me-1"></i>Due-date reminders at <code>DueDate - 3 days</code></div>
+                    <div class="mb-1"><i class="bi bi-check2-circle text-warning me-1"></i>Overdue reminders when <code>DueDate &lt; Today</code></div>
+                    <div><i class="bi bi-check2-circle text-primary me-1"></i>Birthday wishes matching guest <code>DateOfBirth</code></div>
+                </div>
+            </div>
+            <form method="POST" action="/ops/communications/run-daily-jobs" class="row g-2 align-items-end">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <div class="col-7">
+                    <label class="form-label small fw-semibold mb-1">Run As Of Date (optional)</label>
+                    <input type="date" name="asOfDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" />
+                </div>
+                <div class="col-5">
+                    <button type="submit" class="btn btn-outline-success btn-sm w-100">
+                        <i class="bi bi-play-circle me-1"></i>Run Now
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="panel-card overflow-hidden">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0"><i class="bi bi-chat-left-text me-2"></i>Communication Logs (<%= (communications || []).length %>)</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Sent At</th>
+                    <th>Type</th>
+                    <th>Channel</th>
+                    <th>Guest</th>
+                    <th>Property</th>
+                    <th>Message</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% if (!communications || communications.length === 0) { %>
+                    <tr><td colspan="7" class="text-center text-muted py-4">No communications dispatched yet.</td></tr>
+                <% } else { %>
+                    <% communications.forEach(c => { %>
+                        <tr>
+                            <td class="text-nowrap"><%= new Date(c.sentAt).toLocaleString() %></td>
+                            <td><span class="status-pill pill-<%= c.type %>"><%= c.type %></span></td>
+                            <td><span class="badge bg-light text-dark border"><%= c.channel %></span></td>
+                            <td>
+                                <div class="fw-semibold"><%= c.guestName %></div>
+                                <div class="text-muted"><%= c.guestPhone %></div>
+                            </td>
+                            <td><%= c.propertyName %></td>
+                            <td style="max-width: 360px;"><%= c.messageBody %></td>
+                            <td><span class="status-pill pill-<%= c.status %>"><%= c.status %></span></td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+function applyFestivalPreset(name, template) {
+    const nameInput = document.getElementById('festivalNameInput');
+    const msgInput = document.getElementById('festivalMessageInput');
+    if (nameInput) nameInput.value = name;
+    if (msgInput) msgInput.value = template;
+}
+</script>

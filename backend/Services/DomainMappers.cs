@@ -1,0 +1,153 @@
+using PgManagement.Api.Domain.Entities;
+using PgManagement.Api.Domain.Enums;
+using PgManagement.Api.DTOs;
+
+namespace PgManagement.Api.Services;
+
+public static class DomainMappers
+{
+    public static BedMatrixDto ToBedMatrixDto(Bed bed)
+    {
+        var activeStay = bed.GuestStays.FirstOrDefault(s => s.IsActive);
+        var activeBooking = bed.AdvanceBookings
+            .Where(ab => ab.BookingStatus is BookingStatus.Pending or BookingStatus.Confirmed)
+            .OrderByDescending(ab => ab.CreatedAt)
+            .FirstOrDefault();
+
+        return new BedMatrixDto(
+            bed.Id,
+            bed.PgOwnerId,
+            bed.PropertyId,
+            bed.RoomId,
+            bed.BedLabel,
+            bed.Status,
+            activeStay is null
+                ? null
+                : new BedOccupantSummaryDto(
+                    activeStay.Id,
+                    activeStay.GuestUserId,
+                    activeStay.GuestUser.FullName,
+                    activeStay.GuestUser.Phone,
+                    activeStay.CheckInDate,
+                    activeStay.AgreedMonthlyRent),
+            activeBooking is null
+                ? null
+                : new BedBookingSummaryDto(
+                    activeBooking.Id,
+                    activeBooking.GuestName,
+                    activeBooking.GuestPhone,
+                    activeBooking.ExpectedCheckInDate,
+                    activeBooking.TokenAmount,
+                    activeBooking.PaymentStatus,
+                    activeBooking.BookingStatus));
+    }
+
+    public static AdvanceBookingDto ToAdvanceBookingDto(AdvanceBooking booking) =>
+        new(
+            booking.Id,
+            booking.PgOwnerId,
+            booking.PropertyId,
+            booking.Property.Name,
+            booking.Bed.RoomId,
+            booking.Bed.Room.RoomNumber,
+            booking.BedId,
+            booking.Bed.BedLabel,
+            booking.Bed.Status,
+            booking.GuestName,
+            booking.GuestPhone,
+            booking.ExpectedCheckInDate,
+            booking.TokenAmount,
+            booking.PaymentStatus,
+            booking.BookingStatus,
+            booking.CreatedAt);
+
+    public static GuestStayDto ToGuestStayDto(GuestStay stay) =>
+        new(
+            stay.Id,
+            stay.PgOwnerId,
+            stay.PropertyId,
+            stay.Property.Name,
+            stay.Bed.RoomId,
+            stay.Bed.Room.RoomNumber,
+            stay.BedId,
+            stay.Bed.BedLabel,
+            stay.Bed.Status,
+            stay.GuestUserId,
+            stay.GuestUser.FullName,
+            stay.GuestUser.Email,
+            stay.GuestUser.Phone,
+            stay.CheckInDate,
+            stay.CheckOutDate,
+            stay.AgreedMonthlyRent,
+            stay.DepositPaid,
+            stay.IdProofNumber,
+            stay.IdProofUrl,
+            stay.IsActive);
+
+    public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
+        new(
+            tx.Id,
+            tx.PgOwnerId,
+            tx.PropertyId,
+            tx.InvoiceId,
+            tx.GatewayOrderId,
+            tx.GatewayPaymentId,
+            tx.Amount,
+            tx.PaymentMode,
+            tx.PaidAt);
+
+    public static RentInvoiceDto ToRentInvoiceDto(RentInvoice invoice)
+    {
+        var balanceDue = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
+        var payments = invoice.PaymentTransactions
+            .OrderByDescending(p => p.PaidAt)
+            .Select(ToPaymentTransactionDto)
+            .ToList();
+
+        return new RentInvoiceDto(
+            invoice.Id,
+            invoice.PgOwnerId,
+            invoice.PropertyId,
+            invoice.Property.Name,
+            invoice.StayId,
+            invoice.Stay.GuestUserId,
+            invoice.Stay.GuestUser.FullName,
+            invoice.Stay.GuestUser.Phone,
+            invoice.Stay.Bed.Room.RoomNumber,
+            invoice.Stay.Bed.BedLabel,
+            invoice.BillingMonth,
+            invoice.BaseRent,
+            invoice.ElectricityCharges,
+            invoice.OtherCharges,
+            invoice.LateFee,
+            invoice.Discount,
+            invoice.TotalAmount,
+            invoice.AmountPaid,
+            balanceDue,
+            invoice.DueDate,
+            invoice.Status,
+            invoice.GatewayOrderId,
+            payments);
+    }
+
+    public static CommunicationLogDto ToCommunicationLogDto(
+        CommunicationLog log,
+        string propertyName,
+        string guestName,
+        string guestPhone,
+        string guestEmail) =>
+        new(
+            log.Id,
+            log.PgOwnerId,
+            log.PropertyId,
+            propertyName,
+            log.GuestId,
+            guestName,
+            guestPhone,
+            guestEmail,
+            log.Type,
+            log.Channel,
+            log.MessageBody,
+            log.Status,
+            log.SentAt);
+}
