@@ -1,11 +1,9 @@
+const { cookieOptions, clearCookieOptions } = require('./cookieConfig');
+
 const FLASH_COOKIE = 'pgms_flash';
 
 function setFlash(res, type, message) {
-    res.cookie(FLASH_COOKIE, JSON.stringify({ type, message }), {
-        httpOnly: true,
-        sameSite: 'lax',
-        maxAge: 60 * 1000
-    });
+    res.cookie(FLASH_COOKIE, JSON.stringify({ type, message }), cookieOptions(60 * 1000));
 }
 
 function flashMiddleware(req, res, next) {
@@ -17,7 +15,7 @@ function flashMiddleware(req, res, next) {
         } catch {
             res.locals.flash = null;
         }
-        res.clearCookie(FLASH_COOKIE);
+        res.clearCookie(FLASH_COOKIE, clearCookieOptions());
     }
     res.locals.currentPath = req.path;
     next();

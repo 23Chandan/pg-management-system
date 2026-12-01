@@ -15,6 +15,7 @@ const guestRoutes = require('./routes/guestRoutes');
 const opsRoutes = require('./routes/opsRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 3000);
 
 app.set('view engine', 'ejs');

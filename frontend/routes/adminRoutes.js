@@ -3,6 +3,7 @@ const { createApiClient, extractApiError } = require('../services/apiClient');
 const {
     ADMIN_OWNER_COOKIE,
     cookieOptions,
+    clearCookieOptions,
     requireAuth,
     requireRole
 } = require('../middleware/authMiddleware');
@@ -118,7 +119,7 @@ router.post('/select-owner', (req, res) => {
         res.cookie(ADMIN_OWNER_COOKIE, String(ownerIdRaw), cookieOptions());
         setFlash(res, 'info', `Switched tenant scope to Owner #${ownerIdRaw}.`);
     } else {
-        res.clearCookie(ADMIN_OWNER_COOKIE);
+        res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
         setFlash(res, 'info', 'Switched to Platform-Wide (All Owners) view.');
     }
     return res.redirect('/admin');
