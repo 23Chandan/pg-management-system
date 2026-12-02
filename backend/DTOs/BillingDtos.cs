@@ -105,3 +105,28 @@ public record RazorpayOrderResponseDto(
     string KeyId,
     string Receipt,
     bool IsSimulated);
+
+public record CreateCashfreeOrderRequest(
+    string? ReturnUrl = null);
+
+public record CashfreeOrderResponseDto(
+    int InvoiceId,
+    string OrderId,
+    string PaymentSessionId,
+    decimal Amount,
+    string Currency,
+    string Environment,
+    bool IsSimulated);
+
+public record VerifyCashfreeOrderRequest(
+    [Required] string OrderId);
+
+public record CashfreePaymentVerificationDto(
+    string Status,
+    int InvoiceId,
+    string OrderId,
+    string OrderStatus,
+    string? PaymentId,
+    decimal Amount,
+    InvoiceStatus InvoiceStatus,
+    bool AlreadyProcessed);

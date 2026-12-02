@@ -1,0 +1,50 @@
+<!-- Printable Payment Receipt Modal -->
+<div class="modal fade" id="paymentReceiptModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header no-print">
+                <h5 class="modal-title"><i class="bi bi-receipt me-2 text-success"></i>Payment Receipt</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4" id="paymentReceiptPrintable">
+                <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+                    <div>
+                        <div class="fw-bold fs-5 text-primary" data-rcpt-property>PG Management System</div>
+                        <div class="small text-muted">Official Payment Receipt</div>
+                    </div>
+                    <div class="text-end">
+                        <div class="fw-bold small" data-rcpt-id>REC-00001</div>
+                        <span class="status-pill pill-Paid" data-rcpt-status>Paid</span>
+                    </div>
+                </div>
+
+                <table class="table table-sm table-borderless small mb-3">
+                    <tbody>
+                        <tr><td class="text-muted" style="width: 42%;">Guest Name</td><td class="fw-semibold" data-rcpt-guest>-</td></tr>
+                        <tr><td class="text-muted">Phone</td><td data-rcpt-phone>-</td></tr>
+                        <tr><td class="text-muted">PG / Room &amp; Bed</td><td class="fw-semibold" data-rcpt-room>-</td></tr>
+                        <tr><td class="text-muted">Purpose</td><td class="fw-semibold" data-rcpt-purpose>-</td></tr>
+                        <tr><td class="text-muted">Payment Mode</td><td data-rcpt-mode>-</td></tr>
+                        <tr><td class="text-muted">Transaction ID</td><td><code data-rcpt-tx>-</code></td></tr>
+                        <tr><td class="text-muted">Payment Date</td><td data-rcpt-date>-</td></tr>
+                    </tbody>
+                </table>
+
+                <div class="border-top border-bottom py-3 d-flex justify-content-between align-items-center">
+                    <span class="fw-bold text-uppercase small text-muted">Total Amount Paid</span>
+                    <span class="fs-4 fw-bold text-success">INR <span data-rcpt-amount>0.00</span></span>
+                </div>
+
+                <div class="small text-muted text-center mt-3">
+                    This is a system-generated receipt from PG Management System.
+                </div>
+            </div>
+            <div class="modal-footer no-print">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i>Print / Download PDF
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,7 +1,7 @@
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { requireAuth, requireRole } = require('../middleware/authMiddleware');
-const { setFlash } = require('../middleware/flash');
+const { setFlash, setPaymentConfirmation } = require('../middleware/flash');
 
 const router = express.Router();
 
@@ -69,17 +69,29 @@ router.post('/beds/:id/status', async (req, res) => {
 router.post('/bookings', async (req, res) => {
     const back = safeRedirectPath(req, '/manager');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+    const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
+    const cashReceived = req.body.cashReceived === 'on' || req.body.cashReceived === 'true';
 
     try {
-        await api.post('/api/bookings', {
+        const { data } = await api.post('/api/bookings', {
             bedId: Number(req.body.bedId),
             guestName: req.body.guestName,
             guestPhone: req.body.guestPhone,
+            guestEmail: req.body.guestEmail || null,
             expectedCheckInDate: req.body.expectedCheckInDate,
             tokenAmount: Number(req.body.tokenAmount || 0),
-            paymentStatus: req.body.paymentStatus || 'Pending'
+            paymentMode,
+            cashReceived,
+            paymentStatus: paymentMode === 'Cash' && cashReceived ? 'Paid' : 'Pending',
+            returnUrl
         });
-        setFlash(res, 'success', 'Advance booking created and bed locked to Reserved.');
+        if (data?.payment?.paymentMode === 'Online' && data.payment.paymentLink) {
+            setPaymentConfirmation(res, data.payment);
+            setFlash(res, 'success', 'Advance booking created! Copy or open the Cashfree Sandbox Payment Link below.');
+        } else {
+            setFlash(res, 'success', 'Advance booking created and bed locked to Reserved.');
+        }
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to create advance booking.'));
     }
@@ -147,9 +159,12 @@ router.post('/bookings/:id/check-in', async (req, res) => {
 router.post('/guests/register', async (req, res) => {
     const back = safeRedirectPath(req, '/manager');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+    const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
+    const cashReceived = req.body.cashReceived === 'on' || req.body.cashReceived === 'true';
 
     try {
-        await api.post('/api/users', {
+        const { data } = await api.post('/api/users', {
             fullName: req.body.fullName,
             email: req.body.email,
             phone: req.body.phone,
@@ -157,9 +172,18 @@ router.post('/guests/register', async (req, res) => {
             role: 'Guest',
             ownerId: req.selectedOwnerId || null,
             propertyId: req.body.propertyId ? Number(req.body.propertyId) : null,
-            dateOfBirth: req.body.dateOfBirth || null
+            dateOfBirth: req.body.dateOfBirth || null,
+            paymentMode,
+            cashReceived,
+            registrationPaymentAmount: req.body.registrationPaymentAmount ? Number(req.body.registrationPaymentAmount) : null,
+            returnUrl
         });
-        setFlash(res, 'success', `Guest account created for ${req.body.fullName}.`);
+        if (data?.payment?.paymentMode === 'Online' && data.payment.paymentLink) {
+            setPaymentConfirmation(res, data.payment);
+            setFlash(res, 'success', `Guest account created for ${req.body.fullName}! Copy or open the Cashfree Sandbox Payment Link below.`);
+        } else {
+            setFlash(res, 'success', `Guest account created for ${req.body.fullName}.`);
+        }
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to register guest account.'));
     }
@@ -170,9 +194,12 @@ router.post('/guests/register', async (req, res) => {
 router.post('/guests/check-in', async (req, res) => {
     const back = safeRedirectPath(req, '/manager');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+    const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
+    const cashReceived = req.body.cashReceived === 'on' || req.body.cashReceived === 'true';
 
     try {
-        await api.post('/api/guests/check-in', {
+        const { data } = await api.post('/api/guests/check-in', {
             bedId: Number(req.body.bedId),
             guestUserId: req.body.guestUserId ? Number(req.body.guestUserId) : null,
             fullName: req.body.fullName || null,
@@ -183,11 +210,62 @@ router.post('/guests/check-in', async (req, res) => {
             checkInDate: req.body.checkInDate || null,
             agreedMonthlyRent: req.body.agreedMonthlyRent ? Number(req.body.agreedMonthlyRent) : null,
             depositPaid: req.body.depositPaid ? Number(req.body.depositPaid) : null,
-            idProofNumber: req.body.idProofNumber || null
+            idProofNumber: req.body.idProofNumber || null,
+            paymentMode,
+            cashReceived,
+            registrationPaymentAmount: req.body.registrationPaymentAmount ? Number(req.body.registrationPaymentAmount) : null,
+            returnUrl
         });
-        setFlash(res, 'success', 'Walk-in guest checked in and bed marked Occupied.');
+        if (data?.payment?.paymentMode === 'Online' && data.payment.paymentLink) {
+            setPaymentConfirmation(res, data.payment);
+            setFlash(res, 'success', 'Guest checked in! Copy or open the Cashfree Sandbox Payment Link below.');
+        } else {
+            setFlash(res, 'success', 'Walk-in guest checked in and bed marked Occupied.');
+        }
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to complete guest check-in.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/onboarding-payments/:id/verify', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=payments');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        const { data } = await api.post(`/api/onboarding-payments/${req.params.id}/verify`);
+        if (data.resultStatus === 'paid' || data.resultStatus === 'already_paid') {
+            setFlash(
+                res,
+                'success',
+                `Cashfree payment verified as Paid (${data.payment.transactionId || data.payment.cashfreeLinkId}).`
+            );
+        } else {
+            setFlash(
+                res,
+                'warning',
+                `Cashfree payment link status is ${data.cashfreeLinkStatus || 'ACTIVE'} (still Pending).`
+            );
+        }
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to verify Cashfree payment link status.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/onboarding-payments/:id/mark-cash-paid', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=payments');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post(`/api/onboarding-payments/${req.params.id}/mark-cash-paid`, {
+            transactionId: req.body.transactionId || null
+        });
+        setFlash(res, 'success', 'Cash payment marked as Paid.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to mark cash payment as paid.'));
     }
 
     return res.redirect(back);

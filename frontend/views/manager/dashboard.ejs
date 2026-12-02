@@ -17,6 +17,7 @@
         <li class="nav-item"><a class="nav-link <%= activeTab === 'bedmap' ? 'active' : '' %>" href="/manager?tab=bedmap"><i class="bi bi-grid-3x3-gap me-1"></i>Bed Map</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'bookings' ? 'active' : '' %>" href="/manager?tab=bookings"><i class="bi bi-calendar-check me-1"></i>Bookings (<%= bookings.filter(b => b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed').length %>)</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'guests' ? 'active' : '' %>" href="/manager?tab=guests"><i class="bi bi-person-plus me-1"></i>Guest Registration (<%= guests.length %>)</a></li>
+        <li class="nav-item"><a class="nav-link <%= activeTab === 'payments' ? 'active' : '' %>" href="/manager?tab=payments"><i class="bi bi-credit-card-2-front me-1"></i>Payment Records / Receipts</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'billing' ? 'active' : '' %>" href="/manager?tab=billing"><i class="bi bi-receipt me-1"></i>Billing</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'communications' ? 'active' : '' %>" href="/manager?tab=communications"><i class="bi bi-megaphone me-1"></i>Festival Broadcast &amp; Logs</a></li>
     </ul>
@@ -45,13 +46,11 @@
                         </div>
                         <div class="col-12"><input type="text" name="guestName" class="form-control form-control-sm" placeholder="Guest Name" required /></div>
                         <div class="col-6"><input type="text" name="guestPhone" class="form-control form-control-sm" placeholder="Phone" required /></div>
+                        <div class="col-6"><input type="email" name="guestEmail" class="form-control form-control-sm" placeholder="Email (opt)" /></div>
                         <div class="col-6"><input type="date" name="expectedCheckInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" required /></div>
-                        <div class="col-6"><input type="number" step="0.01" name="tokenAmount" class="form-control form-control-sm" placeholder="Token Amount" value="3000" required /></div>
-                        <div class="col-6">
-                            <select name="paymentStatus" class="form-select form-select-sm">
-                                <option value="Paid">Paid</option>
-                                <option value="Pending">Pending</option>
-                            </select>
+                        <div class="col-6"><input type="number" step="0.01" min="0" name="tokenAmount" class="form-control form-control-sm" placeholder="Token Amount" value="3000" required /></div>
+                        <div class="col-12">
+                            <%- include('../partials/payment-mode-step', { prefix: 'mgrBooking', defaultMode: 'Cash', compact: true }) %>
                         </div>
                         <div class="col-12"><button type="submit" class="btn btn-warning btn-sm w-100" <%= availableBeds.length === 0 ? 'disabled' : '' %>>Reserve Bed</button></div>
                     </form>
@@ -127,9 +126,13 @@
                         <div class="col-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" /></div>
                         <div class="col-6"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password (opt)" /></div>
                         <div class="col-6"><input type="date" name="checkInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" /></div>
-                        <div class="col-6"><input type="number" step="0.01" name="agreedMonthlyRent" class="form-control form-control-sm" placeholder="Monthly Rent (opt)" /></div>
-                        <div class="col-6"><input type="number" step="0.01" name="depositPaid" class="form-control form-control-sm" placeholder="Deposit Paid (opt)" /></div>
-                        <div class="col-12"><input type="text" name="idProofNumber" class="form-control form-control-sm" placeholder="ID Proof Number" /></div>
+                        <div class="col-6"><input type="number" step="0.01" min="0" name="agreedMonthlyRent" class="form-control form-control-sm" placeholder="Monthly Rent (opt)" /></div>
+                        <div class="col-6"><input type="number" step="0.01" min="0" name="depositPaid" class="form-control form-control-sm" placeholder="Deposit Paid (opt)" /></div>
+                        <div class="col-6"><input type="text" name="idProofNumber" class="form-control form-control-sm" placeholder="ID Proof Number" /></div>
+                        <div class="col-6"><input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="Payment Amt (INR)" /></div>
+                        <div class="col-12">
+                            <%- include('../partials/payment-mode-step', { prefix: 'mgrWalkIn', defaultMode: 'Cash', compact: true }) %>
+                        </div>
                         <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100" <%= availBeds.length === 0 ? 'disabled' : '' %>>Complete Walk-In Check-In</button></div>
                     </form>
                 </div>
@@ -148,7 +151,11 @@
                         <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Guest Full Name" required /></div>
                         <div class="col-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
                         <div class="col-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                        <div class="col-12"><input type="password" name="password" class="form-control form-control-sm" placeholder="Portal Password (min 6)" required /></div>
+                        <div class="col-6"><input type="password" name="password" class="form-control form-control-sm" placeholder="Portal Password (min 6)" required /></div>
+                        <div class="col-6"><input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="Reg. Fee (INR)" value="1000" /></div>
+                        <div class="col-12">
+                            <%- include('../partials/payment-mode-step', { prefix: 'mgrPreReg', defaultMode: 'Cash', compact: true }) %>
+                        </div>
                         <div class="col-12"><button type="submit" class="btn btn-outline-success btn-sm w-100">Register Guest</button></div>
                     </form>
                 </div>
@@ -208,6 +215,8 @@
                 </div>
             </div>
         </div>
+    <% } else if (activeTab === 'payments') { %>
+        <%- include('../partials/payments-section', { basePath: '/manager' }) %>
     <% } else if (activeTab === 'billing') { %>
         <%- include('../partials/billing-section') %>
     <% } else if (activeTab === 'communications') { %>

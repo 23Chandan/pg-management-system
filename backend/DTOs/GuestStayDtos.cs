@@ -18,7 +18,11 @@ public record GuestCheckInRequest(
     [MaxLength(100)] string? IdProofNumber = null,
     [MaxLength(500)] string? IdProofUrl = null,
     bool MarkBookingPaymentPaid = false,
-    int? OwnerId = null);
+    int? OwnerId = null,
+    OnboardingPaymentMode PaymentMode = OnboardingPaymentMode.Cash,
+    bool CashReceived = false,
+    [Range(0, 5000000)] decimal? RegistrationPaymentAmount = null,
+    [MaxLength(500)] string? ReturnUrl = null);
 
 public record ConvertBookingCheckInRequest(
     int? GuestUserId = null,
@@ -33,7 +37,11 @@ public record ConvertBookingCheckInRequest(
     [MaxLength(100)] string? IdProofNumber = null,
     [MaxLength(500)] string? IdProofUrl = null,
     bool MarkBookingPaymentPaid = false,
-    int? OwnerId = null);
+    int? OwnerId = null,
+    OnboardingPaymentMode PaymentMode = OnboardingPaymentMode.Cash,
+    bool CashReceived = false,
+    [Range(0, 5000000)] decimal? RegistrationPaymentAmount = null,
+    [MaxLength(500)] string? ReturnUrl = null);
 
 public record GuestCheckOutRequest(
     DateOnly? CheckOutDate = null,
@@ -59,7 +67,8 @@ public record GuestStayDto(
     decimal DepositPaid,
     string? IdProofNumber,
     string? IdProofUrl,
-    bool IsActive);
+    bool IsActive,
+    OnboardingPaymentDto? Payment = null);
 
 public record GuestListItemDto(
     int Id,

@@ -18,6 +18,10 @@
                     <input type="text" name="guestPhone" class="form-control" required />
                 </div>
                 <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Email (optional)</label>
+                    <input type="email" name="guestEmail" class="form-control" placeholder="guest@example.com" />
+                </div>
+                <div class="col-md-6">
                     <label class="form-label small fw-semibold">Expected Check-In</label>
                     <input type="date" name="expectedCheckInDate" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>" required />
                 </div>
@@ -25,12 +29,8 @@
                     <label class="form-label small fw-semibold">Token Amount (INR)</label>
                     <input type="number" step="0.01" min="0" name="tokenAmount" class="form-control" value="2000" required />
                 </div>
-                <div class="col-md-6">
-                    <label class="form-label small fw-semibold">Payment Status</label>
-                    <select name="paymentStatus" class="form-select">
-                        <option value="Paid">Paid</option>
-                        <option value="Pending">Pending</option>
-                    </select>
+                <div class="col-12">
+                    <%- include('./payment-mode-step', { prefix: 'bookModal', defaultMode: 'Cash', compact: true }) %>
                 </div>
             </div>
             <div class="modal-footer">
@@ -89,9 +89,16 @@
                     <label class="form-label small fw-semibold">Deposit Paid (INR)</label>
                     <input type="number" step="0.01" min="0" name="depositPaid" class="form-control" />
                 </div>
-                <div class="col-12">
+                <div class="col-md-6">
                     <label class="form-label small fw-semibold">ID Proof Number</label>
                     <input type="text" name="idProofNumber" class="form-control" placeholder="Aadhaar / Passport / PAN" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Registration Payment Amount (INR)</label>
+                    <input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control" placeholder="Defaults to Deposit" />
+                </div>
+                <div class="col-12">
+                    <%- include('./payment-mode-step', { prefix: 'walkInModal', defaultMode: 'Cash', compact: true }) %>
                 </div>
             </div>
             <div class="modal-footer">

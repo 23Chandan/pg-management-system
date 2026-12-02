@@ -20,6 +20,9 @@ router.get('/', async (req, res) => {
     const staffRole = req.query.staffRole || '';
     const staffStatus = req.query.staffStatus || '';
     const staffSearch = req.query.staffSearch || '';
+    const payStatus = req.query.payStatus || '';
+    const payMode = req.query.payMode || '';
+    const payType = req.query.payType || '';
     const api = createApiClient(req.authToken);
 
     try {
@@ -31,7 +34,8 @@ router.get('/', async (req, res) => {
             bookingsRes,
             invoicesRes,
             communicationsRes,
-            staffRes
+            staffRes,
+            onboardingPaymentsRes
         ] = await Promise.all([
             api.get('/api/properties'),
             api.get('/api/rooms/occupancy', {
@@ -45,7 +49,15 @@ router.get('/', async (req, res) => {
             api.get('/api/bookings', { params: propertyId ? { propertyId } : {} }),
             api.get('/api/invoices', { params: propertyId ? { propertyId } : {} }),
             api.get('/api/communications', { params: propertyId ? { propertyId } : {} }),
-            api.get('/api/staff', { params: propertyId ? { propertyId } : {} })
+            api.get('/api/staff', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/onboarding-payments', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(payStatus ? { status: payStatus } : {}),
+                    ...(payMode ? { mode: payMode } : {}),
+                    ...(payType ? { type: payType } : {})
+                }
+            })
         ]);
 
         return res.render('owner/dashboard', {
@@ -59,8 +71,9 @@ router.get('/', async (req, res) => {
             invoices: invoicesRes.data,
             communications: communicationsRes.data,
             staff: staffRes.data,
-            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch },
-            returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}`
+            onboardingPayments: onboardingPaymentsRes.data,
+            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType },
+            returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to load Owner dashboard.'));
@@ -78,7 +91,8 @@ router.get('/', async (req, res) => {
             invoices: [],
             communications: [],
             staff: [],
-            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch },
+            onboardingPayments: [],
+            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType },
             returnTo: '/owner'
         });
     }

@@ -1,6 +1,7 @@
 # .NET / Visual Studio
 backend/bin/
 backend/obj/
+backend/appsettings.*.local.json
 *.user
 *.suo
 *.userosscache

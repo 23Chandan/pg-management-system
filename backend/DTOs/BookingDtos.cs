@@ -11,7 +11,11 @@ public record CreateAdvanceBookingRequest(
     [Range(0, 1000000)] decimal TokenAmount,
     AdvancePaymentStatus PaymentStatus = AdvancePaymentStatus.Pending,
     int? PropertyId = null,
-    int? OwnerId = null);
+    int? OwnerId = null,
+    OnboardingPaymentMode PaymentMode = OnboardingPaymentMode.Cash,
+    bool CashReceived = false,
+    [EmailAddress, MaxLength(200)] string? GuestEmail = null,
+    [MaxLength(500)] string? ReturnUrl = null);
 
 public record UpdateBookingPaymentRequest(
     [Required] AdvancePaymentStatus PaymentStatus,
@@ -36,4 +40,6 @@ public record AdvanceBookingDto(
     decimal TokenAmount,
     AdvancePaymentStatus PaymentStatus,
     BookingStatus BookingStatus,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    OnboardingPaymentMode PaymentMode = OnboardingPaymentMode.Cash,
+    OnboardingPaymentDto? Payment = null);

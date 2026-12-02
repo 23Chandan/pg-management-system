@@ -16,6 +16,7 @@
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=overview"><i class="bi bi-speedometer2 me-1"></i>Console</a></li>
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=owners"><i class="bi bi-people me-1"></i>Owners &amp; Team</a></li>
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=bedmap"><i class="bi bi-grid-3x3-gap me-1"></i>Bed Map</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/admin?tab=payments"><i class="bi bi-credit-card-2-front me-1"></i>Payments &amp; Receipts</a></li>
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=billing"><i class="bi bi-receipt me-1"></i>Billing</a></li>
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=communications"><i class="bi bi-megaphone me-1"></i>Broadcast</a></li>
                     <% } else if (user.role === 'PgOwner') { %>
@@ -24,12 +25,14 @@
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=team"><i class="bi bi-person-badge me-1"></i>Managers</a></li>
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=staff"><i class="bi bi-person-vcard me-1"></i>Staff</a></li>
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=bookings"><i class="bi bi-calendar-check me-1"></i>Bookings &amp; Guests</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/owner?tab=payments"><i class="bi bi-credit-card-2-front me-1"></i>Payments &amp; Receipts</a></li>
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=billing"><i class="bi bi-receipt me-1"></i>Billing</a></li>
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=communications"><i class="bi bi-megaphone me-1"></i>Broadcast</a></li>
                     <% } else if (user.role === 'PgManager') { %>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=bedmap"><i class="bi bi-grid-3x3-gap me-1"></i>Bed Map</a></li>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=bookings"><i class="bi bi-calendar-check me-1"></i>Bookings</a></li>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=guests"><i class="bi bi-person-plus me-1"></i>Guest Registration</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/manager?tab=payments"><i class="bi bi-credit-card-2-front me-1"></i>Payments &amp; Receipts</a></li>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=billing"><i class="bi bi-receipt me-1"></i>Billing</a></li>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=communications"><i class="bi bi-megaphone me-1"></i>Broadcast</a></li>
                     <% } else if (user.role === 'Guest') { %>

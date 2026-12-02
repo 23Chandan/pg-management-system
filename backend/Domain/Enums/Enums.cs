@@ -46,7 +46,8 @@ public enum PaymentMode
     Upi,
     BankTransfer,
     Card,
-    Razorpay
+    Razorpay,
+    Cashfree
 }
 
 public enum CommunicationType
@@ -84,4 +85,22 @@ public enum StaffRole
     Security,
     Maintenance,
     Other
+}
+
+public enum OnboardingPaymentType
+{
+    AdvanceBooking,
+    Registration
+}
+
+public enum OnboardingPaymentMode
+{
+    Online,
+    Cash
+}
+
+public enum OnboardingPaymentStatus
+{
+    Pending,
+    Paid
 }

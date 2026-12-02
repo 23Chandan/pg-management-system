@@ -42,6 +42,32 @@ public static class DomainMappers
                     activeBooking.BookingStatus));
     }
 
+    public static OnboardingPaymentDto ToOnboardingPaymentDto(OnboardingPayment payment) =>
+        new(
+            payment.Id,
+            payment.PgOwnerId,
+            payment.PropertyId,
+            payment.Property?.Name ?? string.Empty,
+            payment.PaymentType,
+            payment.AdvanceBookingId,
+            payment.GuestStayId,
+            payment.GuestUserId,
+            payment.GuestName,
+            payment.GuestPhone,
+            payment.GuestEmail,
+            payment.RoomNumber,
+            payment.BedLabel,
+            payment.Amount,
+            payment.PaymentMode,
+            payment.PaymentStatus,
+            payment.CashfreeLinkId,
+            payment.CashfreeCfLinkId,
+            payment.PaymentLink,
+            payment.TransactionId,
+            payment.PaidDate,
+            payment.CreatedAt,
+            payment.UpdatedAt);
+
     public static AdvanceBookingDto ToAdvanceBookingDto(AdvanceBooking booking) =>
         new(
             booking.Id,
@@ -59,9 +85,14 @@ public static class DomainMappers
             booking.TokenAmount,
             booking.PaymentStatus,
             booking.BookingStatus,
-            booking.CreatedAt);
+            booking.CreatedAt,
+            booking.PaymentMode,
+            booking.OnboardingPayment is null ? null : ToOnboardingPaymentDto(booking.OnboardingPayment));
 
     public static GuestStayDto ToGuestStayDto(GuestStay stay) =>
+        ToGuestStayDto(stay, null);
+
+    public static GuestStayDto ToGuestStayDto(GuestStay stay, OnboardingPayment? payment) =>
         new(
             stay.Id,
             stay.PgOwnerId,
@@ -82,7 +113,8 @@ public static class DomainMappers
             stay.DepositPaid,
             stay.IdProofNumber,
             stay.IdProofUrl,
-            stay.IsActive);
+            stay.IsActive,
+            payment is null ? null : ToOnboardingPaymentDto(payment));
 
     public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
         new(

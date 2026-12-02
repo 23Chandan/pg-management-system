@@ -16,18 +16,21 @@ public class WebhooksController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly IRazorpayService _razorpayService;
-    private readonly IRentCalculationService _rentService;
+    private readonly ICashfreeService _cashfreeService;
+    private readonly IOnlinePaymentRecorder _paymentRecorder;
     private readonly ILogger<WebhooksController> _logger;
 
     public WebhooksController(
         AppDbContext db,
         IRazorpayService razorpayService,
-        IRentCalculationService rentService,
+        ICashfreeService cashfreeService,
+        IOnlinePaymentRecorder paymentRecorder,
         ILogger<WebhooksController> logger)
     {
         _db = db;
         _razorpayService = razorpayService;
-        _rentService = rentService;
+        _cashfreeService = cashfreeService;
+        _paymentRecorder = paymentRecorder;
         _logger = logger;
     }
 
@@ -69,26 +72,9 @@ public class WebhooksController : ControllerBase
                 ? eventProp.GetString() ?? string.Empty
                 : string.Empty;
 
-            var (paymentId, orderId, amountPaise, method, noteInvoiceId) = ExtractPaymentFields(root);
+            var (paymentId, orderId, amountPaise, method, noteInvoiceId) = ExtractRazorpayFields(root);
 
-            RentInvoice? invoice = null;
-            if (!string.IsNullOrWhiteSpace(orderId))
-            {
-                invoice = await _db.RentInvoices
-                    .IgnoreQueryFilters()
-                    .Include(i => i.Property)
-                    .Include(i => i.Stay)
-                    .FirstOrDefaultAsync(i => i.GatewayOrderId == orderId);
-            }
-
-            if (invoice is null && noteInvoiceId.HasValue)
-            {
-                invoice = await _db.RentInvoices
-                    .IgnoreQueryFilters()
-                    .Include(i => i.Property)
-                    .Include(i => i.Stay)
-                    .FirstOrDefaultAsync(i => i.Id == noteInvoiceId.Value);
-            }
+            var invoice = await ResolveInvoiceAsync(orderId, noteInvoiceId);
 
             var isValidSignature = _razorpayService.VerifyWebhookSignature(
                 rawBody,
@@ -116,69 +102,151 @@ public class WebhooksController : ControllerBase
                 return BadRequest(new { message = "Webhook payment payload is missing payment id or valid amount." });
             }
 
-            await using var transaction = await _db.Database.BeginTransactionAsync();
-
-            var alreadyCaptured = await _db.PaymentTransactions
-                .IgnoreQueryFilters()
-                .AnyAsync(pt => pt.GatewayPaymentId == paymentId);
-
-            if (alreadyCaptured)
-            {
-                return Ok(new { status = "already_processed", paymentId, invoiceId = invoice.Id });
-            }
-
             var amountInr = Math.Round(amountPaise / 100m, 2, MidpointRounding.AwayFromZero);
-            var paymentMode = MapPaymentMode(method);
+            var result = await _paymentRecorder.RecordCapturedPaymentAsync(
+                invoice,
+                orderId,
+                paymentId,
+                amountInr,
+                MapRazorpayPaymentMode(method),
+                "Razorpay");
 
-            var paymentTx = new PaymentTransaction
+            if (result.AlreadyProcessed)
             {
-                PgOwnerId = invoice.PgOwnerId,
-                PropertyId = invoice.PropertyId,
-                InvoiceId = invoice.Id,
-                GatewayOrderId = string.IsNullOrWhiteSpace(orderId) ? invoice.GatewayOrderId : orderId,
-                GatewayPaymentId = paymentId,
-                Amount = amountInr,
-                PaymentMode = paymentMode,
-                PaidAt = DateTime.UtcNow
-            };
-
-            _db.PaymentTransactions.Add(paymentTx);
-
-            invoice.AmountPaid = Math.Round(invoice.AmountPaid + amountInr, 2);
-            invoice.Status = _rentService.ComputeInvoiceStatus(
-                invoice.TotalAmount,
-                invoice.AmountPaid,
-                invoice.DueDate,
-                _rentService.GetBillingToday());
-
-            _db.CommunicationLogs.Add(new CommunicationLog
-            {
-                PgOwnerId = invoice.PgOwnerId,
-                PropertyId = invoice.PropertyId,
-                GuestId = invoice.Stay.GuestUserId,
-                Type = CommunicationType.PaymentReceipt,
-                Channel = CommunicationChannel.InApp,
-                MessageBody = $"Online Razorpay payment ({paymentId}) of INR {amountInr:F2} captured for {invoice.BillingMonth}. Invoice status: {invoice.Status}.",
-                Status = CommunicationStatus.Sent,
-                SentAt = DateTime.UtcNow
-            });
-
-            await _db.SaveChangesAsync();
-            await transaction.CommitAsync();
+                return Ok(new { status = "already_processed", paymentId = result.PaymentId, invoiceId = result.InvoiceId });
+            }
 
             return Ok(new
             {
                 status = "captured",
-                invoiceId = invoice.Id,
-                paymentId,
-                amount = amountInr,
-                invoiceStatus = invoice.Status.ToString()
+                invoiceId = result.InvoiceId,
+                paymentId = result.PaymentId,
+                amount = result.Amount,
+                invoiceStatus = result.InvoiceStatus.ToString()
             });
         }
     }
 
+    [HttpPost("cashfree")]
+    [AllowAnonymous]
+    public async Task<IActionResult> CashfreeWebhook()
+    {
+        var timestampHeader = Request.Headers["x-webhook-timestamp"].FirstOrDefault();
+        var signatureHeader = Request.Headers["x-webhook-signature"].FirstOrDefault();
+
+        if (string.IsNullOrWhiteSpace(timestampHeader) || string.IsNullOrWhiteSpace(signatureHeader))
+        {
+            return BadRequest(new { message = "Missing x-webhook-timestamp or x-webhook-signature header." });
+        }
+
+        string rawBody;
+        using (var reader = new StreamReader(Request.Body, Encoding.UTF8))
+        {
+            rawBody = await reader.ReadToEndAsync();
+        }
+
+        if (string.IsNullOrWhiteSpace(rawBody))
+        {
+            return BadRequest(new { message = "Empty webhook payload." });
+        }
+
+        if (!_cashfreeService.VerifyWebhookSignature(rawBody, timestampHeader, signatureHeader))
+        {
+            _logger.LogWarning("Rejected Cashfree webhook due to invalid signature.");
+            return Unauthorized(new { message = "Invalid Cashfree webhook signature." });
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(rawBody);
+        }
+        catch (JsonException)
+        {
+            return BadRequest(new { message = "Invalid JSON payload." });
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            var eventType = root.TryGetProperty("type", out var typeProp)
+                ? typeProp.GetString() ?? string.Empty
+                : string.Empty;
+
+            if (!string.Equals(eventType, "PAYMENT_SUCCESS_WEBHOOK", StringComparison.OrdinalIgnoreCase))
+            {
+                return Ok(new { status = "ignored", eventType });
+            }
+
+            var (paymentId, orderId, amountInr, paymentGroup, paymentStatus, tagInvoiceId) = ExtractCashfreeFields(root);
+
+            if (!string.IsNullOrWhiteSpace(paymentStatus) &&
+                !string.Equals(paymentStatus, "SUCCESS", StringComparison.OrdinalIgnoreCase))
+            {
+                return Ok(new { status = "ignored", eventType, paymentStatus });
+            }
+
+            var invoice = await ResolveInvoiceAsync(orderId, tagInvoiceId);
+            if (invoice is null)
+            {
+                return NotFound(new { message = "Matching RentInvoice could not be resolved from Cashfree order_id or order_tags." });
+            }
+
+            if (string.IsNullOrWhiteSpace(paymentId) || amountInr <= 0m)
+            {
+                return BadRequest(new { message = "Cashfree webhook payload is missing cf_payment_id or valid payment_amount." });
+            }
+
+            var result = await _paymentRecorder.RecordCapturedPaymentAsync(
+                invoice,
+                orderId,
+                paymentId,
+                amountInr,
+                CashfreeService.MapPaymentMode(paymentGroup),
+                "Cashfree");
+
+            if (result.AlreadyProcessed)
+            {
+                return Ok(new { status = "already_processed", paymentId = result.PaymentId, invoiceId = result.InvoiceId });
+            }
+
+            return Ok(new
+            {
+                status = "captured",
+                invoiceId = result.InvoiceId,
+                paymentId = result.PaymentId,
+                amount = result.Amount,
+                invoiceStatus = result.InvoiceStatus.ToString()
+            });
+        }
+    }
+
+    private async Task<RentInvoice?> ResolveInvoiceAsync(string? orderId, int? tagInvoiceId)
+    {
+        RentInvoice? invoice = null;
+        if (!string.IsNullOrWhiteSpace(orderId))
+        {
+            invoice = await _db.RentInvoices
+                .IgnoreQueryFilters()
+                .Include(i => i.Property)
+                .Include(i => i.Stay)
+                .FirstOrDefaultAsync(i => i.GatewayOrderId == orderId);
+        }
+
+        if (invoice is null && tagInvoiceId.HasValue)
+        {
+            invoice = await _db.RentInvoices
+                .IgnoreQueryFilters()
+                .Include(i => i.Property)
+                .Include(i => i.Stay)
+                .FirstOrDefaultAsync(i => i.Id == tagInvoiceId.Value);
+        }
+
+        return invoice;
+    }
+
     private static (string? PaymentId, string? OrderId, long AmountPaise, string? Method, int? NoteInvoiceId)
-        ExtractPaymentFields(JsonElement root)
+        ExtractRazorpayFields(JsonElement root)
     {
         if (!root.TryGetProperty("payload", out var payload))
         {
@@ -198,7 +266,7 @@ public class WebhooksController : ControllerBase
             orderId = paymentEntity.TryGetProperty("order_id", out var orderIdProp) ? orderIdProp.GetString() : null;
             amountPaise = paymentEntity.TryGetProperty("amount", out var amtProp) && amtProp.TryGetInt64(out var amt) ? amt : 0;
             method = paymentEntity.TryGetProperty("method", out var methodProp) ? methodProp.GetString() : null;
-            noteInvoiceId = TryReadNoteInvoiceId(paymentEntity);
+            noteInvoiceId = TryReadInvoiceId(paymentEntity, "notes");
         }
 
         if (payload.TryGetProperty("order", out var orderWrapper) &&
@@ -209,20 +277,57 @@ public class WebhooksController : ControllerBase
             {
                 amountPaise = paidAmt;
             }
-            noteInvoiceId ??= TryReadNoteInvoiceId(orderEntity);
+            noteInvoiceId ??= TryReadInvoiceId(orderEntity, "notes");
         }
 
         return (paymentId, orderId, amountPaise, method, noteInvoiceId);
     }
 
-    private static int? TryReadNoteInvoiceId(JsonElement entity)
+    private static (string? PaymentId, string? OrderId, decimal AmountInr, string? PaymentGroup, string? PaymentStatus, int? TagInvoiceId)
+        ExtractCashfreeFields(JsonElement root)
     {
-        if (!entity.TryGetProperty("notes", out var notes) || notes.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+        {
+            return (null, null, 0m, null, null, null);
+        }
+
+        string? paymentId = null;
+        string? orderId = null;
+        decimal amountInr = 0m;
+        string? paymentGroup = null;
+        string? paymentStatus = null;
+        int? tagInvoiceId = null;
+
+        if (data.TryGetProperty("order", out var orderEl) && orderEl.ValueKind == JsonValueKind.Object)
+        {
+            orderId = orderEl.TryGetProperty("order_id", out var oidProp) ? oidProp.GetString() : null;
+            amountInr = TryReadDecimal(orderEl, "order_amount");
+            tagInvoiceId = TryReadInvoiceId(orderEl, "order_tags");
+        }
+
+        if (data.TryGetProperty("payment", out var paymentEl) && paymentEl.ValueKind == JsonValueKind.Object)
+        {
+            paymentId = TryReadStringOrNumber(paymentEl, "cf_payment_id");
+            var paidAmt = TryReadDecimal(paymentEl, "payment_amount");
+            if (paidAmt > 0m)
+            {
+                amountInr = paidAmt;
+            }
+            paymentGroup = paymentEl.TryGetProperty("payment_group", out var pgProp) ? pgProp.GetString() : null;
+            paymentStatus = paymentEl.TryGetProperty("payment_status", out var psProp) ? psProp.GetString() : null;
+        }
+
+        return (paymentId, orderId, amountInr, paymentGroup, paymentStatus, tagInvoiceId);
+    }
+
+    private static int? TryReadInvoiceId(JsonElement entity, string containerPropertyName)
+    {
+        if (!entity.TryGetProperty(containerPropertyName, out var container) || container.ValueKind != JsonValueKind.Object)
         {
             return null;
         }
 
-        if (notes.TryGetProperty("invoiceId", out var invProp))
+        if (container.TryGetProperty("invoiceId", out var invProp))
         {
             if (invProp.ValueKind == JsonValueKind.Number && invProp.TryGetInt32(out var idNum))
             {
@@ -237,7 +342,42 @@ public class WebhooksController : ControllerBase
         return null;
     }
 
-    private static PaymentMode MapPaymentMode(string? method) =>
+    private static decimal TryReadDecimal(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var prop))
+        {
+            return 0m;
+        }
+
+        if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDecimal(out var decVal))
+        {
+            return decVal;
+        }
+
+        if (prop.ValueKind == JsonValueKind.String && decimal.TryParse(prop.GetString(), out var strVal))
+        {
+            return strVal;
+        }
+
+        return 0m;
+    }
+
+    private static string? TryReadStringOrNumber(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var prop))
+        {
+            return null;
+        }
+
+        return prop.ValueKind switch
+        {
+            JsonValueKind.String => prop.GetString(),
+            JsonValueKind.Number => prop.GetRawText(),
+            _ => null
+        };
+    }
+
+    private static PaymentMode MapRazorpayPaymentMode(string? method) =>
         method?.ToLowerInvariant() switch
         {
             "upi" => PaymentMode.Upi,

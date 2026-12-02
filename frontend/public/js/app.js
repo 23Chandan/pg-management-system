@@ -22,8 +22,11 @@ document.addEventListener('DOMContentLoaded', () => {
             walkInModal.querySelector('[name="bedId"]').value = btn.getAttribute('data-bed-id') || '';
             const rentInput = walkInModal.querySelector('[name="agreedMonthlyRent"]');
             const depositInput = walkInModal.querySelector('[name="depositPaid"]');
+            const regPayInput = walkInModal.querySelector('[name="registrationPaymentAmount"]');
+            const secDep = btn.getAttribute('data-security-deposit') || '';
             if (rentInput) rentInput.value = btn.getAttribute('data-base-rent') || '';
-            if (depositInput) depositInput.value = btn.getAttribute('data-security-deposit') || '';
+            if (depositInput) depositInput.value = secDep;
+            if (regPayInput) regPayInput.value = secDep;
             const labelEl = walkInModal.querySelector('[data-bed-label]');
             if (labelEl) {
                 labelEl.textContent = btn.getAttribute('data-bed-label') || '';
@@ -136,7 +139,62 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Guest Pay Rent Online buttons
+    // Guest Pay Rent Online buttons (Cashfree)
+    document.querySelectorAll('[data-pay-cashfree-btn]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const invoiceId = btn.getAttribute('data-invoice-id');
+            const billingMonth = btn.getAttribute('data-billing-month');
+            btn.disabled = true;
+            const origText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Creating Order...';
+
+            try {
+                const resp = await fetch(`/guest/invoices/${invoiceId}/cashfree-order`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                const order = await resp.json();
+                if (!resp.ok) {
+                    alert(order.message || 'Could not initiate Cashfree payment.');
+                    return;
+                }
+
+                if (!order.isSimulated && typeof window.Cashfree === 'function') {
+                    const cashfree = window.Cashfree({
+                        mode: order.environment === 'production' ? 'production' : 'sandbox'
+                    });
+                    await cashfree.checkout({
+                        paymentSessionId: order.paymentSessionId,
+                        redirectTarget: '_self'
+                    });
+                    return;
+                }
+
+                if (!order.isSimulated) {
+                    alert('Cashfree JS SDK failed to load. Check internet connectivity and retry.');
+                    return;
+                }
+
+                const simModalEl = document.getElementById('simulatedCashfreeModal');
+                if (simModalEl) {
+                    simModalEl.querySelector('form').action = `/guest/invoices/${invoiceId}/simulate-cashfree-payment`;
+                    simModalEl.querySelector('[name="orderId"]').value = order.orderId;
+                    simModalEl.querySelector('[name="amount"]').value = order.amount;
+                    simModalEl.querySelector('[data-cf-sim-order-id]').textContent = order.orderId;
+                    simModalEl.querySelector('[data-cf-sim-amount]').textContent = `INR ${Number(order.amount).toFixed(2)}`;
+                    simModalEl.querySelector('[data-cf-sim-month]').textContent = billingMonth;
+                    new bootstrap.Modal(simModalEl).show();
+                }
+            } catch (err) {
+                alert('Network error initiating Cashfree payment.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origText;
+            }
+        });
+    });
+
+    // Guest Pay Rent Online buttons (Razorpay)
     document.querySelectorAll('[data-pay-invoice-btn]').forEach((btn) => {
         btn.addEventListener('click', async () => {
             const invoiceId = btn.getAttribute('data-invoice-id');
@@ -358,5 +416,95 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         applyStaffFilters();
+    }
+
+    // Payment Mode Step (Online vs Cash + Cash Received toggle)
+    document.querySelectorAll('[data-payment-mode-group]').forEach((group) => {
+        const cashBox = group.querySelector('[data-cash-received-box]');
+        const onlineBox = group.querySelector('[data-online-info-box]');
+        const radios = group.querySelectorAll('[data-payment-mode-radio]');
+
+        const syncMode = () => {
+            const selected = Array.from(radios).find(r => r.checked)?.value || 'Cash';
+            const isOnline = selected === 'Online';
+            if (cashBox) cashBox.classList.toggle('d-none', isOnline);
+            if (onlineBox) onlineBox.classList.toggle('d-none', !isOnline);
+        };
+
+        radios.forEach(r => r.addEventListener('change', syncMode));
+        syncMode();
+    });
+
+    // Copy Cashfree Link Buttons (both target input and inline data-copy-text)
+    const copyTextWithFeedback = async (btn, text) => {
+        if (!text) return;
+        const originalHtml = btn.innerHTML;
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Copied!';
+            setTimeout(() => {
+                btn.innerHTML = originalHtml;
+            }, 1800);
+        } catch {
+            alert('Copy failed — please copy the link manually.');
+        }
+    };
+
+    document.querySelectorAll('[data-copy-link-btn]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const targetId = btn.getAttribute('data-copy-target');
+            const input = targetId ? document.getElementById(targetId) : null;
+            if (input) {
+                input.select();
+                copyTextWithFeedback(btn, input.value);
+            }
+        });
+    });
+
+    document.querySelectorAll('[data-copy-text]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            copyTextWithFeedback(btn, btn.getAttribute('data-copy-text') || '');
+        });
+    });
+
+    // Auto-open Cashfree Payment Link Confirmation modal when present
+    const cfLinkModalEl = document.getElementById('cashfreeLinkConfirmModal');
+    if (cfLinkModalEl && window.bootstrap) {
+        new bootstrap.Modal(cfLinkModalEl).show();
+    }
+
+    // Printable Payment Receipt Modal population
+    const receiptModal = document.getElementById('paymentReceiptModal');
+    if (receiptModal) {
+        receiptModal.addEventListener('show.bs.modal', (event) => {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const setText = (selector, val) => {
+                const el = receiptModal.querySelector(selector);
+                if (el) el.textContent = val || '-';
+            };
+            setText('[data-rcpt-property]', btn.getAttribute('data-property-name') || 'PG Management System');
+            setText('[data-rcpt-id]', btn.getAttribute('data-receipt-id'));
+            setText('[data-rcpt-guest]', btn.getAttribute('data-guest-name'));
+            setText('[data-rcpt-phone]', btn.getAttribute('data-guest-phone'));
+            setText('[data-rcpt-room]', btn.getAttribute('data-room-bed'));
+            setText('[data-rcpt-purpose]', btn.getAttribute('data-purpose'));
+            setText('[data-rcpt-mode]', btn.getAttribute('data-mode'));
+            setText('[data-rcpt-tx]', btn.getAttribute('data-tx-id'));
+            setText('[data-rcpt-date]', btn.getAttribute('data-paid-date'));
+            setText('[data-rcpt-amount]', btn.getAttribute('data-amount'));
+            setText('[data-rcpt-status]', btn.getAttribute('data-status') || 'Paid');
+        });
     }
 });

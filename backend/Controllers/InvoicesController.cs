@@ -18,17 +18,23 @@ public class InvoicesController : ControllerBase
     private readonly ITenantContext _tenantContext;
     private readonly IRentCalculationService _rentService;
     private readonly IRazorpayService _razorpayService;
+    private readonly ICashfreeService _cashfreeService;
+    private readonly IOnlinePaymentRecorder _paymentRecorder;
 
     public InvoicesController(
         AppDbContext db,
         ITenantContext tenantContext,
         IRentCalculationService rentService,
-        IRazorpayService razorpayService)
+        IRazorpayService razorpayService,
+        ICashfreeService cashfreeService,
+        IOnlinePaymentRecorder paymentRecorder)
     {
         _db = db;
         _tenantContext = tenantContext;
         _rentService = rentService;
         _razorpayService = razorpayService;
+        _cashfreeService = cashfreeService;
+        _paymentRecorder = paymentRecorder;
     }
 
     [HttpGet]
@@ -432,5 +438,111 @@ public class InvoicesController : ControllerBase
             order.KeyId,
             order.Receipt,
             order.IsSimulated));
+    }
+
+    [HttpPost("{id:int}/cashfree-order")]
+    public async Task<ActionResult<CashfreeOrderResponseDto>> CreateCashfreeOrder(
+        int id,
+        [FromBody] CreateCashfreeOrderRequest? request = null)
+    {
+        var invoice = await _db.RentInvoices
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Rent invoice not found in your scope." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest &&
+            invoice.Stay.GuestUserId != _tenantContext.CurrentUserId)
+        {
+            return Forbid();
+        }
+
+        var balanceDue = Math.Round(invoice.TotalAmount - invoice.AmountPaid, 2, MidpointRounding.AwayFromZero);
+        if (balanceDue <= 0m || invoice.Status == InvoiceStatus.Paid)
+        {
+            return BadRequest(new { message = "Invoice has no remaining balance due." });
+        }
+
+        var order = await _cashfreeService.CreateOrderAsync(
+            invoice.Property,
+            invoice,
+            balanceDue,
+            request?.ReturnUrl);
+
+        invoice.GatewayOrderId = order.OrderId;
+        await _db.SaveChangesAsync();
+
+        return Ok(new CashfreeOrderResponseDto(
+            invoice.Id,
+            order.OrderId,
+            order.PaymentSessionId,
+            balanceDue,
+            "INR",
+            order.Environment,
+            order.IsSimulated));
+    }
+
+    [HttpPost("cashfree/verify")]
+    public async Task<ActionResult<CashfreePaymentVerificationDto>> VerifyCashfreeOrder(
+        [FromBody] VerifyCashfreeOrderRequest request)
+    {
+        var orderId = request.OrderId.Trim();
+        var invoice = await _db.RentInvoices
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+            .FirstOrDefaultAsync(i => i.GatewayOrderId == orderId);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Matching rent invoice not found for this Cashfree order." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest &&
+            invoice.Stay.GuestUserId != _tenantContext.CurrentUserId)
+        {
+            return Forbid();
+        }
+
+        var verification = await _cashfreeService.VerifyOrderAsync(orderId);
+        if (!verification.IsPaid)
+        {
+            return Ok(new CashfreePaymentVerificationDto(
+                "pending",
+                invoice.Id,
+                verification.OrderId,
+                verification.OrderStatus,
+                null,
+                verification.AmountPaid,
+                invoice.Status,
+                AlreadyProcessed: false));
+        }
+
+        var balanceDue = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
+        var amountToRecord = verification.AmountPaid > 0m ? verification.AmountPaid : balanceDue;
+        var paymentMode = CashfreeService.MapPaymentMode(verification.PaymentGroup);
+        var paymentId = verification.PaymentId ?? $"cf_paid_{verification.OrderId}";
+
+        var recordResult = await _paymentRecorder.RecordCapturedPaymentAsync(
+            invoice,
+            verification.OrderId,
+            paymentId,
+            amountToRecord,
+            paymentMode,
+            "Cashfree");
+
+        return Ok(new CashfreePaymentVerificationDto(
+            recordResult.AlreadyProcessed ? "already_processed" : "paid",
+            invoice.Id,
+            verification.OrderId,
+            verification.OrderStatus,
+            recordResult.PaymentId,
+            recordResult.Amount,
+            recordResult.InvoiceStatus,
+            recordResult.AlreadyProcessed));
     }
 }

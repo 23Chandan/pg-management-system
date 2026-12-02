@@ -23,6 +23,9 @@ router.get('/', async (req, res) => {
     const propertyId = req.query.propertyId ? Number(req.query.propertyId) : null;
     const bedStatus = req.query.status || '';
     const activeTab = req.query.tab || 'overview';
+    const payStatus = req.query.payStatus || '';
+    const payMode = req.query.payMode || '';
+    const payType = req.query.payType || '';
 
     const unscopedApi = createApiClient(req.authToken, null);
     const scopedApi = createApiClient(req.authToken, req.selectedOwnerId);
@@ -49,6 +52,14 @@ router.get('/', async (req, res) => {
         const communicationsPromise = scopedApi.get('/api/communications', {
             params: propertyId ? { propertyId } : {}
         });
+        const onboardingPaymentsPromise = scopedApi.get('/api/onboarding-payments', {
+            params: {
+                ...(propertyId ? { propertyId } : {}),
+                ...(payStatus ? { status: payStatus } : {}),
+                ...(payMode ? { mode: payMode } : {}),
+                ...(payType ? { type: payType } : {})
+            }
+        });
 
         const [
             ownersRes,
@@ -58,7 +69,8 @@ router.get('/', async (req, res) => {
             guestsRes,
             bookingsRes,
             invoicesRes,
-            communicationsRes
+            communicationsRes,
+            onboardingPaymentsRes
         ] = await Promise.all([
             ownersPromise,
             propertiesPromise,
@@ -67,7 +79,8 @@ router.get('/', async (req, res) => {
             guestsPromise,
             bookingsPromise,
             invoicesPromise,
-            communicationsPromise
+            communicationsPromise,
+            onboardingPaymentsPromise
         ]);
 
         const owners = ownersRes.data;
@@ -87,8 +100,9 @@ router.get('/', async (req, res) => {
             bookings: bookingsRes.data,
             invoices: invoicesRes.data,
             communications: communicationsRes.data,
-            filters: { propertyId, status: bedStatus },
-            returnTo: `/admin?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}`
+            onboardingPayments: onboardingPaymentsRes.data,
+            filters: { propertyId, status: bedStatus, payStatus, payMode, payType },
+            returnTo: `/admin?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to load SuperAdmin console.'));
@@ -107,7 +121,8 @@ router.get('/', async (req, res) => {
             bookings: [],
             invoices: [],
             communications: [],
-            filters: { propertyId, status: bedStatus },
+            onboardingPayments: [],
+            filters: { propertyId, status: bedStatus, payStatus, payMode, payType },
             returnTo: '/admin'
         });
     }
