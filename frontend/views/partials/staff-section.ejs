@@ -1,0 +1,373 @@
+<%
+    const staffList = Array.isArray(staff) ? staff : [];
+    const totalStaff = staffList.length;
+    const activeStaffList = staffList.filter(s => s.isActive);
+    const activeStaffCount = activeStaffList.length;
+    const inactiveStaffCount = totalStaff - activeStaffCount;
+    const activePayroll = activeStaffList.reduce((sum, s) => sum + Number(s.monthlySalary || 0), 0);
+
+    const roleOptions = ['Caretaker', 'Warden', 'Cook', 'Cleaner', 'Security', 'Maintenance', 'Other'];
+    const idProofTypes = ['Aadhaar', 'PAN', 'Voter ID', 'Driving License', 'Passport', 'Other'];
+
+    const formatIndianPhone = (raw) => {
+        if (!raw) return '-';
+        const digits = String(raw).replace(/\D/g, '');
+        const ten = digits.length >= 10 ? digits.slice(-10) : digits;
+        if (ten.length === 10) {
+            return `+91 ${ten.slice(0, 5)} ${ten.slice(5)}`;
+        }
+        return raw;
+    };
+
+    const formatInr = (val) => {
+        return Number(val || 0).toLocaleString('en-IN', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    };
+%>
+
+<!-- Summary KPI Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="kpi-label mb-1">Total Staff</div>
+                    <div class="kpi-value text-dark"><%= totalStaff %></div>
+                    <div class="small text-muted mt-1">Across <%= properties.length %> propert<%= properties.length === 1 ? 'y' : 'ies' %></div>
+                </div>
+                <span class="badge bg-primary-subtle text-primary p-2 rounded-3"><i class="bi bi-people-fill fs-5"></i></span>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="kpi-label mb-1">Active Staff</div>
+                    <div class="kpi-value text-success"><%= activeStaffCount %></div>
+                    <div class="small text-muted mt-1"><%= inactiveStaffCount %> inactive</div>
+                </div>
+                <span class="badge bg-success-subtle text-success p-2 rounded-3"><i class="bi bi-person-check-fill fs-5"></i></span>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="kpi-label mb-1">Total Monthly Staff Payroll</div>
+                    <div class="kpi-value text-primary">INR <%= formatInr(activePayroll) %></div>
+                    <div class="small text-muted mt-1">Active staff monthly salaries</div>
+                </div>
+                <span class="badge bg-indigo-subtle text-primary bg-primary-subtle p-2 rounded-3"><i class="bi bi-currency-rupee fs-5"></i></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Toolbar: Search, Filters & Add Staff Button -->
+<div class="panel-card p-3 mb-4">
+    <div class="row g-2 align-items-end">
+        <div class="col-lg-3 col-md-6">
+            <label class="form-label small fw-semibold mb-1" for="staffSearchInput">Search Staff</label>
+            <div class="input-group input-group-sm">
+                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                <input type="text" id="staffSearchInput" class="form-control"
+                    placeholder="Name, phone, email, or ID proof..."
+                    value="<%= filters?.staffSearch || '' %>" />
+            </div>
+        </div>
+        <div class="col-lg-2 col-md-6">
+            <label class="form-label small fw-semibold mb-1" for="staffPropertyFilter">PG / Building</label>
+            <select id="staffPropertyFilter" class="form-select form-select-sm">
+                <option value="">All Properties</option>
+                <% properties.forEach(p => { %>
+                    <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>
+                <% }) %>
+            </select>
+        </div>
+        <div class="col-lg-2 col-md-4">
+            <label class="form-label small fw-semibold mb-1" for="staffRoleFilter">Role</label>
+            <select id="staffRoleFilter" class="form-select form-select-sm">
+                <option value="">All Roles</option>
+                <% roleOptions.forEach(r => { %>
+                    <option value="<%= r %>" <%= filters?.staffRole === r ? 'selected' : '' %>><%= r %></option>
+                <% }) %>
+            </select>
+        </div>
+        <div class="col-lg-2 col-md-4">
+            <label class="form-label small fw-semibold mb-1" for="staffStatusFilter">Status</label>
+            <select id="staffStatusFilter" class="form-select form-select-sm">
+                <option value="">All Statuses</option>
+                <option value="active" <%= filters?.staffStatus === 'active' ? 'selected' : '' %>>Active</option>
+                <option value="inactive" <%= filters?.staffStatus === 'inactive' ? 'selected' : '' %>>Inactive</option>
+            </select>
+        </div>
+        <div class="col-lg-3 col-md-4 d-flex gap-2 justify-content-lg-end">
+            <button type="button" id="staffResetFiltersBtn" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
+            </button>
+            <button type="button" class="btn btn-primary btn-sm"
+                data-bs-toggle="modal" data-bs-target="#staffModal" data-mode="add"
+                <%= properties.length === 0 ? 'disabled title="Create a PG property first"' : '' %>>
+                <i class="bi bi-person-plus-fill me-1"></i>Add Staff
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Staff Table -->
+<div class="panel-card p-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0">
+            <i class="bi bi-person-vcard me-2 text-primary"></i>PG Staff Directory
+            <span class="badge bg-light text-dark border ms-1" id="staffVisibleCount"><%= staffList.length %></span>
+        </h6>
+        <% if (properties.length === 0) { %>
+            <span class="small text-warning-emphasis"><i class="bi bi-exclamation-triangle me-1"></i>Add a property in "Properties &amp; Rooms" before adding staff.</span>
+        <% } %>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Staff Member</th>
+                    <th>Mobile</th>
+                    <th>Role &amp; Shift</th>
+                    <th>Assigned PG</th>
+                    <th>Monthly Salary</th>
+                    <th>ID Proof</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody id="staffTableBody">
+                <% if (staffList.length === 0) { %>
+                    <tr id="staffServerEmptyRow">
+                        <td colspan="8" class="text-center text-muted py-4">
+                            No staff members added yet. Click <strong>Add Staff</strong> to register your first Caretaker, Warden, Cook, Cleaner, or Security member.
+                        </td>
+                    </tr>
+                <% } %>
+                <% staffList.forEach(s => {
+                    const rawTen = String(s.phone || '').replace(/\D/g, '').slice(-10);
+                %>
+                    <tr class="staff-row"
+                        data-property-id="<%= s.propertyId %>"
+                        data-role="<%= s.role %>"
+                        data-status="<%= s.isActive ? 'active' : 'inactive' %>"
+                        data-search="<%= `${s.fullName} ${s.phone} ${s.email || ''} ${s.role} ${s.propertyName} ${s.idProofType || ''} ${s.idProofNumber || ''}`.toLowerCase() %>">
+                        <td>
+                            <div class="fw-semibold text-dark"><%= s.fullName %></div>
+                            <div class="text-muted">
+                                <% if (s.email) { %><%= s.email %> · <% } %>Joined <%= s.joiningDate %>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="fw-medium text-nowrap"><%= formatIndianPhone(s.phone) %></span>
+                        </td>
+                        <td>
+                            <div><span class="badge bg-primary-subtle text-primary border border-primary-subtle"><%= s.role %></span></div>
+                            <div class="text-muted mt-1"><%= s.shiftTimings || 'Standard Shift' %></div>
+                        </td>
+                        <td><%= s.propertyName %></td>
+                        <td class="fw-semibold text-nowrap">INR <%= formatInr(s.monthlySalary) %></td>
+                        <td>
+                            <% if (s.idProofType || s.idProofNumber) { %>
+                                <div><%= s.idProofType || 'ID' %></div>
+                                <div class="text-muted"><%= s.idProofNumber || '-' %></div>
+                            <% } else { %>
+                                <span class="text-muted">-</span>
+                            <% } %>
+                        </td>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="status-pill <%= s.isActive ? 'pill-Available' : 'pill-Maintenance' %>">
+                                    <%= s.isActive ? 'Active' : 'Inactive' %>
+                                </span>
+                                <form method="POST" action="/owner/staff/<%= s.id %>/status" class="m-0">
+                                    <input type="hidden" name="isActive" value="<%= !s.isActive %>" />
+                                    <div class="form-check form-switch m-0" title="<%= s.isActive ? 'Mark Inactive' : 'Mark Active' %>">
+                                        <input class="form-check-input" type="checkbox" role="switch"
+                                            aria-label="Toggle active status for <%= s.fullName %>"
+                                            <%= s.isActive ? 'checked' : '' %>
+                                            onchange="this.form.submit()" />
+                                    </div>
+                                </form>
+                            </div>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <button type="button" class="btn btn-outline-primary btn-sm"
+                                data-bs-toggle="modal" data-bs-target="#staffModal"
+                                data-mode="edit"
+                                data-staff-id="<%= s.id %>"
+                                data-full-name="<%= s.fullName %>"
+                                data-phone="<%= rawTen %>"
+                                data-email="<%= s.email || '' %>"
+                                data-role="<%= s.role %>"
+                                data-property-id="<%= s.propertyId %>"
+                                data-shift-timings="<%= s.shiftTimings || '' %>"
+                                data-monthly-salary="<%= s.monthlySalary %>"
+                                data-joining-date="<%= s.joiningDate %>"
+                                data-id-proof-type="<%= s.idProofType || '' %>"
+                                data-id-proof-number="<%= s.idProofNumber || '' %>"
+                                data-is-active="<%= s.isActive %>">
+                                <i class="bi bi-pencil me-1"></i>Edit
+                            </button>
+                            <button type="button" class="btn btn-outline-danger btn-sm"
+                                data-bs-toggle="modal" data-bs-target="#deleteStaffModal"
+                                data-staff-id="<%= s.id %>"
+                                data-staff-name="<%= s.fullName %>">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                <% }) %>
+                <tr id="staffFilterEmptyRow" class="d-none">
+                    <td colspan="8" class="text-center text-muted py-4">
+                        No staff members match the selected search or filter criteria.
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add / Edit Staff Modal -->
+<div class="modal fade" id="staffModal" tabindex="-1" aria-labelledby="staffModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="/owner/staff" class="modal-content" id="staffForm" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="staffModalTitle">
+                    <i class="bi bi-person-plus-fill me-2 text-primary"></i>Add Staff Member
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffFullName">Full Name <span class="text-danger">*</span></label>
+                        <input type="text" id="staffFullName" name="fullName" class="form-control form-control-sm"
+                            minlength="2" maxlength="150" placeholder="e.g. Ramesh Kumar" required />
+                        <div class="invalid-feedback">Please enter the staff member's full name.</div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffPhoneInput">Mobile Number (India) <span class="text-danger">*</span></label>
+                        <div class="input-group input-group-sm has-validation">
+                            <span class="input-group-text">+91</span>
+                            <input type="tel" id="staffPhoneInput" name="phone" class="form-control"
+                                inputmode="numeric" maxlength="11" placeholder="98765 43210" required />
+                            <div class="invalid-feedback" id="staffPhoneFeedback">
+                                Enter a valid 10-digit Indian mobile number starting with 6-9.
+                            </div>
+                        </div>
+                        <div class="form-text" style="font-size: 0.72rem;">10-digit mobile number (auto-formatted as XXXXX XXXXX).</div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffEmail">Email (Optional)</label>
+                        <input type="email" id="staffEmail" name="email" class="form-control form-control-sm"
+                            maxlength="200" placeholder="staff@example.com" />
+                        <div class="invalid-feedback">Enter a valid email address.</div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffRole">Role <span class="text-danger">*</span></label>
+                        <select id="staffRole" name="role" class="form-select form-select-sm" required>
+                            <% roleOptions.forEach(r => { %>
+                                <option value="<%= r %>"><%= r %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffPropertyId">Assigned PG / Building <span class="text-danger">*</span></label>
+                        <select id="staffPropertyId" name="propertyId" class="form-select form-select-sm" required>
+                            <% properties.forEach(p => { %>
+                                <option value="<%= p.id %>"><%= p.name %> (<%= p.city %>)</option>
+                            <% }) %>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffShiftTimings">Shift / Timings</label>
+                        <input type="text" id="staffShiftTimings" name="shiftTimings" class="form-control form-control-sm"
+                            list="staffShiftSuggestions" maxlength="100" placeholder="e.g. Morning (6 AM - 2 PM)" />
+                        <datalist id="staffShiftSuggestions">
+                            <option value="Morning (6 AM - 2 PM)"></option>
+                            <option value="Day (8 AM - 8 PM)"></option>
+                            <option value="Evening (2 PM - 10 PM)"></option>
+                            <option value="Night (10 PM - 6 AM)"></option>
+                            <option value="Full Time (Live-in)"></option>
+                        </datalist>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffMonthlySalary">Monthly Salary (INR) <span class="text-danger">*</span></label>
+                        <input type="number" id="staffMonthlySalary" name="monthlySalary" class="form-control form-control-sm"
+                            min="0" max="10000000" step="0.01" placeholder="e.g. 15000" required />
+                        <div class="invalid-feedback">Please enter a valid monthly salary (0 or more).</div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffJoiningDate">Joining Date <span class="text-danger">*</span></label>
+                        <input type="date" id="staffJoiningDate" name="joiningDate" class="form-control form-control-sm" required />
+                        <div class="invalid-feedback">Please select a joining date.</div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffIdProofType">ID Proof Type</label>
+                        <select id="staffIdProofType" name="idProofType" class="form-select form-select-sm">
+                            <option value="">-- Select ID Proof --</option>
+                            <% idProofTypes.forEach(t => { %>
+                                <option value="<%= t %>"><%= t %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="staffIdProofNumber">ID Proof Number</label>
+                        <input type="text" id="staffIdProofNumber" name="idProofNumber" class="form-control form-control-sm"
+                            maxlength="100" placeholder="e.g. XXXX-XXXX-1234" />
+                    </div>
+
+                    <div class="col-12">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="staffIsActive" name="isActive" checked />
+                            <label class="form-check-label small fw-semibold" for="staffIsActive">Active Staff Member</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="staffSubmitBtn">Save Staff Member</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Remove Staff Confirmation Modal -->
+<div class="modal fade" id="deleteStaffModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <form method="POST" action="/owner/staff/0/delete" class="modal-content" id="deleteStaffForm">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold text-danger">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>Remove Staff Member
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small">
+                Are you sure you want to remove <strong id="deleteStaffName">this staff member</strong>? This action archives their record.
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+            </div>
+        </form>
+    </div>
+</div>

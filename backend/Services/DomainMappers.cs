@@ -150,4 +150,24 @@ public static class DomainMappers
             log.MessageBody,
             log.Status,
             log.SentAt);
+
+    public static StaffDto ToStaffDto(Staff staff) =>
+        new(
+            staff.Id,
+            staff.PgOwnerId,
+            staff.PropertyId,
+            staff.Property.Name,
+            staff.FullName,
+            staff.Phone,
+            staff.Email,
+            staff.Role,
+            staff.ShiftTimings,
+            staff.MonthlySalary,
+            staff.JoiningDate,
+            staff.IdProofType,
+            staff.IdProofNumber,
+            staff.IsActive,
+            staff.IsActive ? "Active" : "Inactive",
+            staff.CreatedAt,
+            staff.UpdatedAt);
 }

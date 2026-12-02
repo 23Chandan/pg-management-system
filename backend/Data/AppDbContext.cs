@@ -31,6 +31,7 @@ public class AppDbContext : DbContext
     public DbSet<RentInvoice> RentInvoices => Set<RentInvoice>();
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
     public DbSet<CommunicationLog> CommunicationLogs => Set<CommunicationLog>();
+    public DbSet<Staff> StaffMembers => Set<Staff>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -46,6 +47,7 @@ public class AppDbContext : DbContext
         ConfigureRentInvoice(modelBuilder);
         ConfigurePaymentTransaction(modelBuilder);
         ConfigureCommunicationLog(modelBuilder);
+        ConfigureStaff(modelBuilder);
 
         ApplyTenantQueryFilters(modelBuilder);
     }
@@ -66,6 +68,13 @@ public class AppDbContext : DbContext
         ConfigureTenantFilter<RentInvoice>(modelBuilder);
         ConfigureTenantFilter<PaymentTransaction>(modelBuilder);
         ConfigureTenantFilter<CommunicationLog>(modelBuilder);
+
+        modelBuilder.Entity<Staff>().HasQueryFilter(e =>
+            !e.IsDeleted &&
+            IsAuthenticated &&
+            (IsSuperAdminUnscoped ||
+             (e.PgOwnerId == EffectiveOwnerIdValue &&
+              (!RestrictByProperties || AllowedPropertyIdsList.Contains(e.PropertyId)))));
     }
 
     private void ConfigureTenantFilter<TEntity>(ModelBuilder modelBuilder)
@@ -357,6 +366,36 @@ public class AppDbContext : DbContext
             entity.HasOne(c => c.Guest)
                 .WithMany(u => u.CommunicationLogs)
                 .HasForeignKey(c => c.GuestId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureStaff(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Staff>(entity =>
+        {
+            entity.ToTable("Staff");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.FullName).HasMaxLength(150).IsRequired();
+            entity.Property(s => s.Phone).HasMaxLength(20).IsRequired();
+            entity.Property(s => s.Email).HasMaxLength(200);
+            entity.Property(s => s.Role).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(s => s.ShiftTimings).HasMaxLength(100);
+            entity.Property(s => s.MonthlySalary).HasPrecision(12, 2);
+            entity.Property(s => s.IdProofType).HasMaxLength(50);
+            entity.Property(s => s.IdProofNumber).HasMaxLength(100);
+
+            entity.HasIndex(s => new { s.PgOwnerId, s.PropertyId });
+            entity.HasIndex(s => new { s.PgOwnerId, s.IsDeleted, s.IsActive });
+
+            entity.HasOne(s => s.PgOwner)
+                .WithMany()
+                .HasForeignKey(s => s.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(s => s.Property)
+                .WithMany(p => p.StaffMembers)
+                .HasForeignKey(s => s.PropertyId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }

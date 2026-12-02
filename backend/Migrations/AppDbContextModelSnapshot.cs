@@ -477,6 +477,84 @@ namespace PgManagement.Api.Migrations
                     b.ToTable("Rooms");
                 });
 
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.Staff", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("IdProofNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("IdProofType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly>("JoiningDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("MonthlySalary")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ShiftTimings")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("PgOwnerId", "PropertyId");
+
+                    b.HasIndex("PgOwnerId", "IsDeleted", "IsActive");
+
+                    b.ToTable("Staff", (string)null);
+                });
+
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.User", b =>
                 {
                     b.Property<int>("Id")
@@ -764,6 +842,25 @@ namespace PgManagement.Api.Migrations
                     b.Navigation("Property");
                 });
 
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.Staff", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany("StaffMembers")
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+                });
+
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.User", b =>
                 {
                     b.HasOne("PgManagement.Api.Domain.Entities.User", "ParentOwner")
@@ -810,6 +907,8 @@ namespace PgManagement.Api.Migrations
                     b.Navigation("RentInvoices");
 
                     b.Navigation("Rooms");
+
+                    b.Navigation("StaffMembers");
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.RentInvoice", b =>

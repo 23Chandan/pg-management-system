@@ -74,3 +74,14 @@ public enum CommunicationStatus
     Sent,
     Failed
 }
+
+public enum StaffRole
+{
+    Caretaker,
+    Warden,
+    Cook,
+    Cleaner,
+    Security,
+    Maintenance,
+    Other
+}

@@ -22,4 +22,5 @@ public class PgProperty
     public ICollection<RentInvoice> RentInvoices { get; set; } = new List<RentInvoice>();
     public ICollection<PaymentTransaction> PaymentTransactions { get; set; } = new List<PaymentTransaction>();
     public ICollection<CommunicationLog> CommunicationLogs { get; set; } = new List<CommunicationLog>();
+    public ICollection<Staff> StaffMembers { get; set; } = new List<Staff>();
 }

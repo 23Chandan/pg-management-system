@@ -195,4 +195,168 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     });
+
+    // Staff Management: Indian 10-digit mobile formatter & validator
+    const formatTenDigitIndianMobile = (raw) => {
+        let digits = String(raw || '').replace(/\D/g, '');
+        if (digits.length === 12 && digits.startsWith('91')) {
+            digits = digits.slice(2);
+        } else if (digits.length === 11 && digits.startsWith('0')) {
+            digits = digits.slice(1);
+        }
+        digits = digits.slice(0, 10);
+        return digits.length > 5 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : digits;
+    };
+
+    const isValidIndianMobile = (raw) => {
+        const digits = String(raw || '').replace(/\D/g, '');
+        return /^[6-9]\d{9}$/.test(digits);
+    };
+
+    const staffPhoneInput = document.getElementById('staffPhoneInput');
+    if (staffPhoneInput) {
+        const syncPhoneValidity = () => {
+            staffPhoneInput.value = formatTenDigitIndianMobile(staffPhoneInput.value);
+            const digits = staffPhoneInput.value.replace(/\D/g, '');
+            if (digits.length === 0) {
+                staffPhoneInput.setCustomValidity('Mobile number is required.');
+            } else if (!isValidIndianMobile(digits)) {
+                staffPhoneInput.setCustomValidity('Enter a valid 10-digit Indian mobile number starting with 6-9.');
+            } else {
+                staffPhoneInput.setCustomValidity('');
+            }
+        };
+        staffPhoneInput.addEventListener('input', syncPhoneValidity);
+        staffPhoneInput.addEventListener('blur', syncPhoneValidity);
+    }
+
+    // Staff Add / Edit Modal
+    const staffModal = document.getElementById('staffModal');
+    const staffForm = document.getElementById('staffForm');
+    if (staffModal && staffForm) {
+        staffModal.addEventListener('show.bs.modal', (event) => {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const mode = btn.getAttribute('data-mode') || 'add';
+            const titleEl = document.getElementById('staffModalTitle');
+            const submitBtn = document.getElementById('staffSubmitBtn');
+
+            staffForm.classList.remove('was-validated');
+            if (staffPhoneInput) staffPhoneInput.setCustomValidity('');
+
+            if (mode === 'edit') {
+                const staffId = btn.getAttribute('data-staff-id');
+                staffForm.action = `/owner/staff/${staffId}`;
+                if (titleEl) titleEl.innerHTML = '<i class="bi bi-pencil-square me-2 text-primary"></i>Edit Staff Member';
+                if (submitBtn) submitBtn.textContent = 'Update Staff Member';
+
+                staffForm.querySelector('[name="fullName"]').value = btn.getAttribute('data-full-name') || '';
+                if (staffPhoneInput) {
+                    staffPhoneInput.value = formatTenDigitIndianMobile(btn.getAttribute('data-phone') || '');
+                }
+                staffForm.querySelector('[name="email"]').value = btn.getAttribute('data-email') || '';
+                staffForm.querySelector('[name="role"]').value = btn.getAttribute('data-role') || 'Caretaker';
+                staffForm.querySelector('[name="propertyId"]').value = btn.getAttribute('data-property-id') || '';
+                staffForm.querySelector('[name="shiftTimings"]').value = btn.getAttribute('data-shift-timings') || '';
+                staffForm.querySelector('[name="monthlySalary"]').value = btn.getAttribute('data-monthly-salary') || '';
+                staffForm.querySelector('[name="joiningDate"]').value = btn.getAttribute('data-joining-date') || '';
+                staffForm.querySelector('[name="idProofType"]').value = btn.getAttribute('data-id-proof-type') || '';
+                staffForm.querySelector('[name="idProofNumber"]').value = btn.getAttribute('data-id-proof-number') || '';
+                staffForm.querySelector('[name="isActive"]').checked = btn.getAttribute('data-is-active') === 'true';
+            } else {
+                staffForm.action = '/owner/staff';
+                if (titleEl) titleEl.innerHTML = '<i class="bi bi-person-plus-fill me-2 text-primary"></i>Add Staff Member';
+                if (submitBtn) submitBtn.textContent = 'Save Staff Member';
+                staffForm.reset();
+                staffForm.querySelector('[name="joiningDate"]').value = new Date().toISOString().slice(0, 10);
+                staffForm.querySelector('[name="isActive"]').checked = true;
+            }
+        });
+
+        staffForm.addEventListener('submit', (e) => {
+            if (staffPhoneInput) {
+                staffPhoneInput.value = formatTenDigitIndianMobile(staffPhoneInput.value);
+                if (!isValidIndianMobile(staffPhoneInput.value)) {
+                    staffPhoneInput.setCustomValidity('Enter a valid 10-digit Indian mobile number starting with 6-9.');
+                } else {
+                    staffPhoneInput.setCustomValidity('');
+                }
+            }
+            if (!staffForm.checkValidity()) {
+                e.preventDefault();
+                e.stopPropagation();
+                staffForm.classList.add('was-validated');
+                return;
+            }
+            if (staffPhoneInput) {
+                staffPhoneInput.value = staffPhoneInput.value.replace(/\D/g, '');
+            }
+        });
+    }
+
+    // Staff Remove Confirmation Modal
+    const deleteStaffModal = document.getElementById('deleteStaffModal');
+    if (deleteStaffModal) {
+        deleteStaffModal.addEventListener('show.bs.modal', (event) => {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const staffId = btn.getAttribute('data-staff-id');
+            const staffName = btn.getAttribute('data-staff-name') || 'this staff member';
+            const form = document.getElementById('deleteStaffForm');
+            const nameEl = document.getElementById('deleteStaffName');
+            if (form) form.action = `/owner/staff/${staffId}/delete`;
+            if (nameEl) nameEl.textContent = staffName;
+        });
+    }
+
+    // Staff Directory Live Search & Filters
+    const staffSearchInput = document.getElementById('staffSearchInput');
+    const staffPropertyFilter = document.getElementById('staffPropertyFilter');
+    const staffRoleFilter = document.getElementById('staffRoleFilter');
+    const staffStatusFilter = document.getElementById('staffStatusFilter');
+    const staffResetBtn = document.getElementById('staffResetFiltersBtn');
+    const staffRows = document.querySelectorAll('#staffTableBody tr.staff-row');
+    const staffVisibleCount = document.getElementById('staffVisibleCount');
+    const staffFilterEmptyRow = document.getElementById('staffFilterEmptyRow');
+
+    if (staffRows.length > 0) {
+        const applyStaffFilters = () => {
+            const query = (staffSearchInput?.value || '').trim().toLowerCase();
+            const propId = staffPropertyFilter?.value || '';
+            const role = staffRoleFilter?.value || '';
+            const status = staffStatusFilter?.value || '';
+
+            let visible = 0;
+            staffRows.forEach((row) => {
+                const matchSearch = !query || (row.getAttribute('data-search') || '').includes(query);
+                const matchProp = !propId || row.getAttribute('data-property-id') === propId;
+                const matchRole = !role || row.getAttribute('data-role') === role;
+                const matchStatus = !status || row.getAttribute('data-status') === status;
+
+                const show = matchSearch && matchProp && matchRole && matchStatus;
+                row.classList.toggle('d-none', !show);
+                if (show) visible += 1;
+            });
+
+            if (staffVisibleCount) staffVisibleCount.textContent = String(visible);
+            if (staffFilterEmptyRow) staffFilterEmptyRow.classList.toggle('d-none', visible > 0);
+        };
+
+        [staffSearchInput, staffPropertyFilter, staffRoleFilter, staffStatusFilter].forEach((el) => {
+            if (!el) return;
+            el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', applyStaffFilters);
+        });
+
+        if (staffResetBtn) {
+            staffResetBtn.addEventListener('click', () => {
+                if (staffSearchInput) staffSearchInput.value = '';
+                if (staffPropertyFilter) staffPropertyFilter.value = '';
+                if (staffRoleFilter) staffRoleFilter.value = '';
+                if (staffStatusFilter) staffStatusFilter.value = '';
+                applyStaffFilters();
+            });
+        }
+
+        applyStaffFilters();
+    }
 });

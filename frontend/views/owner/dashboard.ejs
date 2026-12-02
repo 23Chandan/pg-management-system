@@ -15,6 +15,7 @@
         <li class="nav-item"><a class="nav-link <%= activeTab === 'bedmap' ? 'active' : '' %>" href="/owner?tab=bedmap">Bed Map</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'properties' ? 'active' : '' %>" href="/owner?tab=properties">Properties &amp; Rooms</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'team' ? 'active' : '' %>" href="/owner?tab=team">Managers</a></li>
+        <li class="nav-item"><a class="nav-link <%= activeTab === 'staff' ? 'active' : '' %>" href="/owner?tab=staff">Staff</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'bookings' ? 'active' : '' %>" href="/owner?tab=bookings">Bookings &amp; Guests</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'billing' ? 'active' : '' %>" href="/owner?tab=billing">Billing</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'communications' ? 'active' : '' %>" href="/owner?tab=communications">Festival Broadcast &amp; Logs</a></li>
@@ -213,6 +214,8 @@
                 </div>
             </div>
         </div>
+    <% } else if (activeTab === 'staff') { %>
+        <%- include('../partials/staff-section') %>
     <% } else if (activeTab === 'billing') { %>
         <%- include('../partials/billing-section') %>
     <% } else if (activeTab === 'communications') { %>

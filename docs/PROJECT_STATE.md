@@ -1,7 +1,7 @@
 # Project State
 
-**Last Updated:** 2026-12-01  
-**Current Phase:** Cloud Deployment Prep — Render (Docker + PostgreSQL) & Production Express BFF (Completed)
+**Last Updated:** 2026-12-02  
+**Current Phase:** PG Staff Management & Multi-Environment Setup (Completed)
 
 ## Stack & Configuration
 - **Backend:** ASP.NET Core Web API (`net10.0`) at `backend/PgManagement.Api.csproj` (`http://localhost:5086` locally; `http://+:8080` in `backend/Dockerfile`)
@@ -40,6 +40,10 @@
 - **PostgreSQL Provider & Migration:** Replaced `Microsoft.EntityFrameworkCore.SqlServer` with `Npgsql.EntityFrameworkCore.PostgreSQL` (`10.0.*` / `10.0.4`), updated `backend/Program.cs` to use `UseNpgsql` (with `DATABASE_URL` URI-to-Npgsql connection string parsing), updated `backend/appsettings.json`, removed old SQL Server migrations, and generated a fresh PostgreSQL `20261201180633_InitialCreate` migration.
 - **Containerization:** Added multi-stage `backend/Dockerfile` (`mcr.microsoft.com/dotnet/sdk:10.0` build -> `mcr.microsoft.com/dotnet/aspnet:10.0` runtime) listening on `http://+:8080` and exposing port `8080`, plus `backend/.dockerignore`.
 - **CORS & Production BFF Cookies:** Updated `backend/Program.cs` CORS to include origins from `FRONTEND_URL`. Enabled `app.set('trust proxy', 1)` in `frontend/server.js` and centralized cookie attributes in `frontend/middleware/cookieConfig.js` (honoring `COOKIE_SECURE`, `COOKIE_SAMESITE`, and `NODE_ENV=production` defaults for both `res.cookie` and `res.clearCookie` across auth and flash cookies).
+
+### PG Staff Management (2026-12-02)
+- **Database & API:** Added `Staff` entity (`ITenantEntity`), `StaffRole` enum, `20261202055346_AddStaffManagement` PostgreSQL migration, and `StaffController` (`GET/POST/PUT/PATCH status/DELETE`) protected by `SuperAdmin,PgOwner` roles with Indian 10-digit mobile validation.
+- **Owner UI:** Added **Staff** navigation/tab in PG Owner dashboard (`frontend/views/partials/staff-section.ejs`, `frontend/routes/ownerRoutes.js`, `frontend/public/js/app.js`) with KPI summary cards (Total Staff, Active Staff, Total Monthly Staff Payroll), search/role/status filters, Add/Edit modal with Indian mobile auto-formatting, and quick Active/Inactive toggle.
 
 ---
 
