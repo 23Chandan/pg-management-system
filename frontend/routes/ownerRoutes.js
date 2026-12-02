@@ -17,6 +17,12 @@ router.get('/', async (req, res) => {
     const propertyId = req.query.propertyId ? Number(req.query.propertyId) : null;
     const bedStatus = req.query.status || '';
     const activeTab = req.query.tab || 'bedmap';
+    const staffRole = req.query.staffRole || '';
+    const staffStatus = req.query.staffStatus || '';
+    const staffSearch = req.query.staffSearch || '';
+    const payStatus = req.query.payStatus || '';
+    const payMode = req.query.payMode || '';
+    const payType = req.query.payType || '';
     const api = createApiClient(req.authToken);
 
     try {
@@ -27,7 +33,9 @@ router.get('/', async (req, res) => {
             guestsRes,
             bookingsRes,
             invoicesRes,
-            communicationsRes
+            communicationsRes,
+            staffRes,
+            onboardingPaymentsRes
         ] = await Promise.all([
             api.get('/api/properties'),
             api.get('/api/rooms/occupancy', {
@@ -40,7 +48,16 @@ router.get('/', async (req, res) => {
             api.get('/api/guests', { params: propertyId ? { propertyId } : {} }),
             api.get('/api/bookings', { params: propertyId ? { propertyId } : {} }),
             api.get('/api/invoices', { params: propertyId ? { propertyId } : {} }),
-            api.get('/api/communications', { params: propertyId ? { propertyId } : {} })
+            api.get('/api/communications', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/staff', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/onboarding-payments', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(payStatus ? { status: payStatus } : {}),
+                    ...(payMode ? { mode: payMode } : {}),
+                    ...(payType ? { type: payType } : {})
+                }
+            })
         ]);
 
         return res.render('owner/dashboard', {
@@ -53,8 +70,10 @@ router.get('/', async (req, res) => {
             bookings: bookingsRes.data,
             invoices: invoicesRes.data,
             communications: communicationsRes.data,
-            filters: { propertyId, status: bedStatus },
-            returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}`
+            staff: staffRes.data,
+            onboardingPayments: onboardingPaymentsRes.data,
+            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType },
+            returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to load Owner dashboard.'));
@@ -71,10 +90,16 @@ router.get('/', async (req, res) => {
             bookings: [],
             invoices: [],
             communications: [],
-            filters: { propertyId, status: bedStatus },
+            staff: [],
+            onboardingPayments: [],
+            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType },
             returnTo: '/owner'
         });
     }
+});
+
+router.get('/staff', (req, res) => {
+    return res.redirect('/owner?tab=staff');
 });
 
 router.post('/properties', async (req, res) => {
@@ -137,6 +162,74 @@ router.post('/users/:id/status', async (req, res) => {
         setFlash(res, 'danger', extractApiError(err, 'Failed to update account status.'));
     }
     return res.redirect('/owner?tab=team');
+});
+
+function buildStaffPayload(body) {
+    const email = body.email && String(body.email).trim() ? String(body.email).trim() : null;
+    const shiftTimings = body.shiftTimings && String(body.shiftTimings).trim() ? String(body.shiftTimings).trim() : null;
+    const idProofType = body.idProofType && String(body.idProofType).trim() ? String(body.idProofType).trim() : null;
+    const idProofNumber = body.idProofNumber && String(body.idProofNumber).trim() ? String(body.idProofNumber).trim() : null;
+
+    return {
+        propertyId: Number(body.propertyId),
+        fullName: String(body.fullName || '').trim(),
+        phone: String(body.phone || '').trim(),
+        email,
+        role: body.role,
+        shiftTimings,
+        monthlySalary: Number(body.monthlySalary || 0),
+        joiningDate: body.joiningDate,
+        idProofType,
+        idProofNumber,
+        isActive: body.isActive === 'on' || body.isActive === 'true'
+    };
+}
+
+router.post('/staff', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        const payload = buildStaffPayload(req.body);
+        await api.post('/api/staff', payload);
+        setFlash(res, 'success', `Staff member "${payload.fullName}" added.`);
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to add staff member.'));
+    }
+    return res.redirect('/owner?tab=staff');
+});
+
+router.post('/staff/:id', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        const payload = buildStaffPayload(req.body);
+        await api.put(`/api/staff/${req.params.id}`, payload);
+        setFlash(res, 'success', `Staff member "${payload.fullName}" updated.`);
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to update staff member.'));
+    }
+    return res.redirect('/owner?tab=staff');
+});
+
+router.post('/staff/:id/status', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        const isActive = req.body.isActive === 'true';
+        await api.patch(`/api/staff/${req.params.id}/status`, { isActive });
+        setFlash(res, 'success', `Staff member marked as ${isActive ? 'Active' : 'Inactive'}.`);
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to update staff status.'));
+    }
+    return res.redirect('/owner?tab=staff');
+});
+
+router.post('/staff/:id/delete', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        await api.delete(`/api/staff/${req.params.id}`);
+        setFlash(res, 'info', 'Staff member removed.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to remove staff member.'));
+    }
+    return res.redirect('/owner?tab=staff');
 });
 
 module.exports = router;

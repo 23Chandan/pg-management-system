@@ -12,6 +12,7 @@ public class AdvanceBooking : ITenantEntity
     public string GuestPhone { get; set; } = string.Empty;
     public DateOnly ExpectedCheckInDate { get; set; }
     public decimal TokenAmount { get; set; }
+    public OnboardingPaymentMode PaymentMode { get; set; } = OnboardingPaymentMode.Cash;
     public AdvancePaymentStatus PaymentStatus { get; set; } = AdvancePaymentStatus.Pending;
     public BookingStatus BookingStatus { get; set; } = BookingStatus.Pending;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -20,4 +21,5 @@ public class AdvanceBooking : ITenantEntity
     public User PgOwner { get; set; } = null!;
     public PgProperty Property { get; set; } = null!;
     public Bed Bed { get; set; } = null!;
+    public OnboardingPayment? OnboardingPayment { get; set; }
 }

@@ -21,3 +21,17 @@ public class RazorpayOptions
     public string WebhookSecret { get; set; } = string.Empty;
     public bool AllowSimulatedOrders { get; set; } = true;
 }
+
+public class CashfreeOptions
+{
+    public const string SectionName = "Cashfree";
+
+    public string AppId { get; set; } = string.Empty;
+    public string SecretKey { get; set; } = string.Empty;
+    public string Environment { get; set; } = "SANDBOX";
+    public string ApiVersion { get; set; } = "2023-08-01";
+    public string ReturnUrl { get; set; } = "http://localhost:3000/guest/payments/cashfree/return?order_id={order_id}";
+    public string LinkReturnUrl { get; set; } = "http://localhost:3000/payments/cashfree-link/return?link_id={link_id}";
+    public string WebhookSecret { get; set; } = string.Empty;
+    public bool AllowSimulatedOrders { get; set; } = true;
+}

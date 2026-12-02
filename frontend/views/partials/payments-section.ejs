@@ -1,0 +1,199 @@
+<%
+    const payList = Array.isArray(onboardingPayments) ? onboardingPayments : [];
+    const paidCount = payList.filter(p => p.paymentStatus === 'Paid').length;
+    const paidTotal = payList.filter(p => p.paymentStatus === 'Paid').reduce((s, p) => s + Number(p.amount || 0), 0);
+    const pendingOnlineCount = payList.filter(p => p.paymentMode === 'Online' && p.paymentStatus === 'Pending').length;
+    const pendingCashCount = payList.filter(p => p.paymentMode === 'Cash' && p.paymentStatus === 'Pending').length;
+    const formatType = (t) => t === 'AdvanceBooking' ? 'Advance Booking' : 'Registration';
+%>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="kpi-card">
+            <div class="kpi-label">Total Records</div>
+            <div class="kpi-value"><%= payList.length %></div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="kpi-card">
+            <div class="kpi-label text-success">Paid Collected (<%= paidCount %>)</div>
+            <div class="kpi-value text-success">INR <%= paidTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="kpi-card">
+            <div class="kpi-label text-primary">Online Pending</div>
+            <div class="kpi-value text-primary"><%= pendingOnlineCount %></div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="kpi-card">
+            <div class="kpi-label text-warning">Cash Pending</div>
+            <div class="kpi-value text-warning"><%= pendingCashCount %></div>
+        </div>
+    </div>
+</div>
+
+<!-- Filter Bar -->
+<form method="GET" action="<%= basePath %>" class="panel-card p-3 mb-4">
+    <input type="hidden" name="tab" value="payments" />
+    <div class="row g-2 align-items-end">
+        <% if (properties && properties.length > 0) { %>
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label small fw-semibold mb-1">Property</label>
+                <select name="propertyId" class="form-select form-select-sm">
+                    <option value="">All Accessible Properties</option>
+                    <% properties.forEach(prop => { %>
+                        <option value="<%= prop.id %>" <%= filters.propertyId === prop.id ? 'selected' : '' %>><%= prop.name %></option>
+                    <% }) %>
+                </select>
+            </div>
+        <% } %>
+        <div class="col-sm-4 col-lg-2">
+            <label class="form-label small fw-semibold mb-1">Status</label>
+            <select name="payStatus" class="form-select form-select-sm">
+                <option value="">All</option>
+                <option value="Paid" <%= filters.payStatus === 'Paid' ? 'selected' : '' %>>Paid</option>
+                <option value="Pending" <%= filters.payStatus === 'Pending' ? 'selected' : '' %>>Pending</option>
+            </select>
+        </div>
+        <div class="col-sm-4 col-lg-2">
+            <label class="form-label small fw-semibold mb-1">Mode</label>
+            <select name="payMode" class="form-select form-select-sm">
+                <option value="">All</option>
+                <option value="Online" <%= filters.payMode === 'Online' ? 'selected' : '' %>>Online</option>
+                <option value="Cash" <%= filters.payMode === 'Cash' ? 'selected' : '' %>>Cash</option>
+            </select>
+        </div>
+        <div class="col-sm-4 col-lg-3">
+            <label class="form-label small fw-semibold mb-1">Payment Type</label>
+            <select name="payType" class="form-select form-select-sm">
+                <option value="">All</option>
+                <option value="AdvanceBooking" <%= filters.payType === 'AdvanceBooking' ? 'selected' : '' %>>Advance Booking</option>
+                <option value="Registration" <%= filters.payType === 'Registration' ? 'selected' : '' %>>Registration</option>
+            </select>
+        </div>
+        <div class="col-lg-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm flex-fill"><i class="bi bi-funnel me-1"></i>Filter</button>
+            <a href="<%= basePath %>?tab=payments" class="btn btn-outline-secondary btn-sm">Reset</a>
+        </div>
+    </div>
+</form>
+
+<div class="panel-card overflow-hidden">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Payment Records &amp; Receipts (<%= payList.length %>)</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Guest</th>
+                    <th>Room / Bed</th>
+                    <th>Type</th>
+                    <th>Amount</th>
+                    <th>Mode</th>
+                    <th>Status</th>
+                    <th>Reference / Link ID</th>
+                    <th>Date</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% if (payList.length === 0) { %>
+                    <tr><td colspan="9" class="text-center text-muted py-4">No booking or registration payment records match the selected filters.</td></tr>
+                <% } else { %>
+                    <% payList.forEach(p => { %>
+                        <%
+                            const displayDate = p.paidDate ? new Date(p.paidDate).toLocaleString() : new Date(p.createdAt).toLocaleString();
+                            const refText = p.transactionId || p.cashfreeLinkId || (p.paymentMode === 'Cash' ? 'Cash Entry' : '-');
+                        %>
+                        <tr>
+                            <td>
+                                <div class="fw-semibold"><%= p.guestName %></div>
+                                <div class="text-muted"><%= p.guestPhone %><% if (p.guestEmail) { %> · <%= p.guestEmail %><% } %></div>
+                            </td>
+                            <td>
+                                <div class="fw-semibold"><%= p.propertyName %></div>
+                                <div class="text-muted"><%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Pre-Registration' %></div>
+                            </td>
+                            <td>
+                                <span class="badge <%= p.paymentType === 'AdvanceBooking' ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : 'bg-info-subtle text-info-emphasis border border-info-subtle' %>">
+                                    <%= formatType(p.paymentType) %>
+                                </span>
+                            </td>
+                            <td class="fw-bold">INR <%= Number(p.amount).toFixed(2) %></td>
+                            <td>
+                                <span class="badge <%= p.paymentMode === 'Online' ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary' %>">
+                                    <i class="bi <%= p.paymentMode === 'Online' ? 'bi-lightning-fill' : 'bi-cash' %> me-1"></i><%= p.paymentMode %>
+                                </span>
+                            </td>
+                            <td><span class="status-pill pill-<%= p.paymentStatus %>"><%= p.paymentStatus %></span></td>
+                            <td>
+                                <code class="small"><%= refText %></code>
+                                <% if (p.paymentMode === 'Online' && p.cashfreeLinkId && p.transactionId) { %>
+                                    <div class="text-muted" style="font-size: 0.7rem;">Link: <%= p.cashfreeLinkId %></div>
+                                <% } %>
+                            </td>
+                            <td>
+                                <div><%= displayDate %></div>
+                                <% if (p.paidDate) { %>
+                                    <div class="text-success" style="font-size: 0.7rem;">Paid</div>
+                                <% } else { %>
+                                    <div class="text-muted" style="font-size: 0.7rem;">Created</div>
+                                <% } %>
+                            </td>
+                            <td class="text-end">
+                                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                    <% if (p.paymentMode === 'Online' && p.paymentStatus === 'Pending') { %>
+                                        <% if (p.paymentLink) { %>
+                                            <button type="button" class="btn btn-outline-primary btn-sm"
+                                                data-copy-text="<%= p.paymentLink %>">
+                                                <i class="bi bi-clipboard me-1"></i>Copy Link
+                                            </button>
+                                            <a href="<%= p.paymentLink %>" target="_blank" rel="noopener noreferrer"
+                                                class="btn btn-outline-secondary btn-sm" title="Open Cashfree Payment Link">
+                                                <i class="bi bi-box-arrow-up-right"></i>
+                                            </a>
+                                        <% } %>
+                                        <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/verify" class="m-0">
+                                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                            <button type="submit" class="btn btn-primary btn-sm">
+                                                <i class="bi bi-arrow-clockwise me-1"></i>Verify Status
+                                            </button>
+                                        </form>
+                                    <% } else if (p.paymentMode === 'Cash' && p.paymentStatus === 'Pending') { %>
+                                        <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/mark-cash-paid" class="m-0">
+                                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                            <button type="submit" class="btn btn-success btn-sm">
+                                                <i class="bi bi-check2-circle me-1"></i>Mark Cash Paid
+                                            </button>
+                                        </form>
+                                    <% } else if (p.paymentStatus === 'Paid') { %>
+                                        <button type="button" class="btn btn-outline-success btn-sm"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#paymentReceiptModal"
+                                            data-receipt-id="REC-<%= String(p.id).padStart(5, '0') %>"
+                                            data-guest-name="<%= p.guestName %>"
+                                            data-guest-phone="<%= p.guestPhone %>"
+                                            data-guest-email="<%= p.guestEmail || '' %>"
+                                            data-property-name="<%= p.propertyName %>"
+                                            data-room-bed="<%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Unassigned' %>"
+                                            data-purpose="<%= formatType(p.paymentType) %>"
+                                            data-amount="<%= Number(p.amount).toFixed(2) %>"
+                                            data-mode="<%= p.paymentMode %>"
+                                            data-tx-id="<%= p.transactionId || (p.paymentMode === 'Cash' ? 'Cash Payment' : p.cashfreeLinkId || '-') %>"
+                                            data-paid-date="<%= p.paidDate ? new Date(p.paidDate).toLocaleString() : new Date(p.createdAt).toLocaleString() %>"
+                                            data-status="<%= p.paymentStatus %>">
+                                            <i class="bi bi-printer me-1"></i>View Receipt
+                                        </button>
+                                    <% } %>
+                                </div>
+                            </td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>

@@ -37,6 +37,7 @@
         <li class="nav-item"><a class="nav-link <%= activeTab === 'owners' ? 'active' : '' %>" href="/admin?tab=owners">Owners &amp; Managers</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'properties' ? 'active' : '' %>" href="/admin?tab=properties">Properties &amp; Rooms</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'bedmap' ? 'active' : '' %>" href="/admin?tab=bedmap">Bed Map</a></li>
+        <li class="nav-item"><a class="nav-link <%= activeTab === 'payments' ? 'active' : '' %>" href="/admin?tab=payments">Payment Records / Receipts</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'billing' ? 'active' : '' %>" href="/admin?tab=billing">Billing</a></li>
         <li class="nav-item"><a class="nav-link <%= activeTab === 'communications' ? 'active' : '' %>" href="/admin?tab=communications">Festival Broadcast &amp; Logs</a></li>
     </ul>
@@ -216,6 +217,8 @@
         </div>
     <% } else if (activeTab === 'bedmap') { %>
         <%- include('../partials/occupancy-grid', { basePath: '/admin', tabName: 'bedmap' }) %>
+    <% } else if (activeTab === 'payments') { %>
+        <%- include('../partials/payments-section', { basePath: '/admin' }) %>
     <% } else if (activeTab === 'billing') { %>
         <%- include('../partials/billing-section') %>
     <% } else if (activeTab === 'communications') { %>

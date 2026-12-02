@@ -31,6 +31,8 @@ public class AppDbContext : DbContext
     public DbSet<RentInvoice> RentInvoices => Set<RentInvoice>();
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
     public DbSet<CommunicationLog> CommunicationLogs => Set<CommunicationLog>();
+    public DbSet<Staff> StaffMembers => Set<Staff>();
+    public DbSet<OnboardingPayment> OnboardingPayments => Set<OnboardingPayment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -46,6 +48,8 @@ public class AppDbContext : DbContext
         ConfigureRentInvoice(modelBuilder);
         ConfigurePaymentTransaction(modelBuilder);
         ConfigureCommunicationLog(modelBuilder);
+        ConfigureStaff(modelBuilder);
+        ConfigureOnboardingPayment(modelBuilder);
 
         ApplyTenantQueryFilters(modelBuilder);
     }
@@ -66,6 +70,14 @@ public class AppDbContext : DbContext
         ConfigureTenantFilter<RentInvoice>(modelBuilder);
         ConfigureTenantFilter<PaymentTransaction>(modelBuilder);
         ConfigureTenantFilter<CommunicationLog>(modelBuilder);
+        ConfigureTenantFilter<OnboardingPayment>(modelBuilder);
+
+        modelBuilder.Entity<Staff>().HasQueryFilter(e =>
+            !e.IsDeleted &&
+            IsAuthenticated &&
+            (IsSuperAdminUnscoped ||
+             (e.PgOwnerId == EffectiveOwnerIdValue &&
+              (!RestrictByProperties || AllowedPropertyIdsList.Contains(e.PropertyId)))));
     }
 
     private void ConfigureTenantFilter<TEntity>(ModelBuilder modelBuilder)
@@ -210,6 +222,7 @@ public class AppDbContext : DbContext
             entity.Property(a => a.GuestName).HasMaxLength(150).IsRequired();
             entity.Property(a => a.GuestPhone).HasMaxLength(20).IsRequired();
             entity.Property(a => a.TokenAmount).HasPrecision(12, 2);
+            entity.Property(a => a.PaymentMode).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(a => a.PaymentStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(a => a.BookingStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
 
@@ -357,6 +370,89 @@ public class AppDbContext : DbContext
             entity.HasOne(c => c.Guest)
                 .WithMany(u => u.CommunicationLogs)
                 .HasForeignKey(c => c.GuestId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureStaff(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Staff>(entity =>
+        {
+            entity.ToTable("Staff");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.FullName).HasMaxLength(150).IsRequired();
+            entity.Property(s => s.Phone).HasMaxLength(20).IsRequired();
+            entity.Property(s => s.Email).HasMaxLength(200);
+            entity.Property(s => s.Role).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(s => s.ShiftTimings).HasMaxLength(100);
+            entity.Property(s => s.MonthlySalary).HasPrecision(12, 2);
+            entity.Property(s => s.IdProofType).HasMaxLength(50);
+            entity.Property(s => s.IdProofNumber).HasMaxLength(100);
+
+            entity.HasIndex(s => new { s.PgOwnerId, s.PropertyId });
+            entity.HasIndex(s => new { s.PgOwnerId, s.IsDeleted, s.IsActive });
+
+            entity.HasOne(s => s.PgOwner)
+                .WithMany()
+                .HasForeignKey(s => s.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(s => s.Property)
+                .WithMany(p => p.StaffMembers)
+                .HasForeignKey(s => s.PropertyId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureOnboardingPayment(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<OnboardingPayment>(entity =>
+        {
+            entity.ToTable("OnboardingPayments");
+            entity.HasKey(op => op.Id);
+            entity.Property(op => op.PaymentType).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(op => op.GuestName).HasMaxLength(150).IsRequired();
+            entity.Property(op => op.GuestPhone).HasMaxLength(20).IsRequired();
+            entity.Property(op => op.GuestEmail).HasMaxLength(200);
+            entity.Property(op => op.RoomNumber).HasMaxLength(30);
+            entity.Property(op => op.BedLabel).HasMaxLength(30);
+            entity.Property(op => op.Amount).HasPrecision(12, 2);
+            entity.Property(op => op.PaymentMode).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(op => op.PaymentStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(op => op.CashfreeLinkId).HasMaxLength(100);
+            entity.Property(op => op.CashfreeCfLinkId).HasMaxLength(100);
+            entity.Property(op => op.PaymentLink).HasMaxLength(500);
+            entity.Property(op => op.TransactionId).HasMaxLength(150);
+
+            entity.HasIndex(op => new { op.PgOwnerId, op.PropertyId });
+            entity.HasIndex(op => op.CashfreeLinkId);
+            entity.HasIndex(op => op.GuestUserId);
+            entity.HasIndex(op => op.AdvanceBookingId).IsUnique();
+            entity.HasIndex(op => op.GuestStayId);
+
+            entity.HasOne(op => op.PgOwner)
+                .WithMany()
+                .HasForeignKey(op => op.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(op => op.Property)
+                .WithMany()
+                .HasForeignKey(op => op.PropertyId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(op => op.AdvanceBooking)
+                .WithOne(ab => ab.OnboardingPayment)
+                .HasForeignKey<OnboardingPayment>(op => op.AdvanceBookingId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(op => op.GuestStay)
+                .WithMany()
+                .HasForeignKey(op => op.GuestStayId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(op => op.GuestUser)
+                .WithMany()
+                .HasForeignKey(op => op.GuestUserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }

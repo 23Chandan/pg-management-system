@@ -1,5 +1,11 @@
 # Changelog
 
+## [Staff Management] - 2026-12-02
+### Added
+- Added `Staff` entity (`backend/Domain/Entities/Staff.cs`), `StaffRole` enum, `StaffDtos`, `Staff` DbSet/configuration with multi-tenant and soft-delete query filters in `AppDbContext`, and EF Core migration `20261202055346_AddStaffManagement`.
+- Implemented `StaffController` (`GET /api/staff`, `GET /api/staff/{id}`, `POST /api/staff`, `PUT /api/staff/{id}`, `PATCH /api/staff/{id}/status`, `DELETE /api/staff/{id}`) with `SuperAdmin,PgOwner` authorization and 10-digit Indian mobile validation/normalization.
+- Added PG Owner Staff Management UI (`frontend/views/partials/staff-section.ejs`, navbar & owner dashboard tab, `ownerRoutes.js` BFF endpoints, and `app.js` modal/filtering/Indian mobile formatter).
+
 ## [Phase 5] - 2026-12-01
 ### Added
 - Extended `CommunicationType` in `backend/Domain/Enums/Enums.cs` with `BirthdayWish` and `FestivalBroadcast`.

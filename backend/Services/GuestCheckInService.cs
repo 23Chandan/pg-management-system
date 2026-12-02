@@ -21,11 +21,16 @@ public class GuestCheckInService : IGuestCheckInService
 {
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
+    private readonly IOnboardingPaymentService _paymentService;
 
-    public GuestCheckInService(AppDbContext db, ITenantContext tenantContext)
+    public GuestCheckInService(
+        AppDbContext db,
+        ITenantContext tenantContext,
+        IOnboardingPaymentService paymentService)
     {
         _db = db;
         _tenantContext = tenantContext;
+        _paymentService = paymentService;
     }
 
     public async Task<CheckInResult> CheckInAsync(GuestCheckInRequest request)
@@ -182,13 +187,77 @@ public class GuestCheckInService : IGuestCheckInService
 
         _db.GuestStays.Add(stay);
         await _db.SaveChangesAsync();
+
+        OnboardingPayment? createdOrLinkedPayment = null;
+
+        if (booking is not null)
+        {
+            createdOrLinkedPayment = await _db.OnboardingPayments
+                .Include(op => op.Property)
+                .FirstOrDefaultAsync(op => op.AdvanceBookingId == booking.Id);
+
+            if (createdOrLinkedPayment is not null)
+            {
+                createdOrLinkedPayment.GuestUserId = guestUser.Id;
+                createdOrLinkedPayment.GuestStayId = stay.Id;
+                createdOrLinkedPayment.GuestEmail ??= guestUser.Email;
+                if (request.MarkBookingPaymentPaid &&
+                    createdOrLinkedPayment.PaymentMode == OnboardingPaymentMode.Cash &&
+                    createdOrLinkedPayment.PaymentStatus == OnboardingPaymentStatus.Pending)
+                {
+                    createdOrLinkedPayment.PaymentStatus = OnboardingPaymentStatus.Paid;
+                    createdOrLinkedPayment.PaidDate ??= DateTime.UtcNow;
+                }
+                createdOrLinkedPayment.UpdatedAt = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
+        }
+        else
+        {
+            var paymentAmount = request.RegistrationPaymentAmount ?? stay.DepositPaid;
+            if (request.PaymentMode == OnboardingPaymentMode.Online && paymentAmount <= 0m)
+            {
+                return CheckInResult.Fail(StatusCodes.Status400BadRequest,
+                    "Registration payment amount must be greater than zero for Online (Cashfree) payment.");
+            }
+
+            if (request.PaymentMode == OnboardingPaymentMode.Online ||
+                paymentAmount > 0m ||
+                request.CashReceived ||
+                request.RegistrationPaymentAmount.HasValue)
+            {
+                try
+                {
+                    createdOrLinkedPayment = await _paymentService.CreatePaymentAsync(
+                        bed.Property,
+                        OnboardingPaymentType.Registration,
+                        advanceBookingId: null,
+                        guestStayId: stay.Id,
+                        guestUserId: guestUser.Id,
+                        guestUser.FullName,
+                        guestUser.Phone,
+                        guestUser.Email,
+                        bed.Room.RoomNumber,
+                        bed.BedLabel,
+                        paymentAmount,
+                        request.PaymentMode,
+                        request.CashReceived,
+                        request.ReturnUrl);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return CheckInResult.Fail(StatusCodes.Status400BadRequest, ex.Message);
+                }
+            }
+        }
+
         await transaction.CommitAsync();
 
         stay.Property = bed.Property;
         stay.Bed = bed;
         stay.GuestUser = guestUser;
 
-        return CheckInResult.Ok(DomainMappers.ToGuestStayDto(stay));
+        return CheckInResult.Ok(DomainMappers.ToGuestStayDto(stay, createdOrLinkedPayment));
     }
 
     private async Task<(User? User, int ErrorStatus, string? ErrorMessage)> ResolveOrCreateGuestUserAsync(

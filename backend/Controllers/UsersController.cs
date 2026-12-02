@@ -16,11 +16,16 @@ public class UsersController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
+    private readonly IOnboardingPaymentService _paymentService;
 
-    public UsersController(AppDbContext db, ITenantContext tenantContext)
+    public UsersController(
+        AppDbContext db,
+        ITenantContext tenantContext,
+        IOnboardingPaymentService paymentService)
     {
         _db = db;
         _tenantContext = tenantContext;
+        _paymentService = paymentService;
     }
 
     [HttpGet]
@@ -385,17 +390,35 @@ public class UsersController : ControllerBase
             }
         }
 
+        PgProperty? scopedProperty = null;
         if (scopedPropertyId.HasValue)
         {
-            var propertyValid = await _db.PgProperties
+            scopedProperty = await _db.PgProperties
                 .IgnoreQueryFilters()
-                .AnyAsync(p => p.Id == scopedPropertyId.Value && p.OwnerId == ownerId.Value);
+                .FirstOrDefaultAsync(p => p.Id == scopedPropertyId.Value && p.OwnerId == ownerId.Value);
 
-            if (!propertyValid)
+            if (scopedProperty is null)
             {
                 return BadRequest(new { message = "Specified PropertyId does not exist or does not belong to the target owner." });
             }
         }
+
+        var registrationAmount = request.RegistrationPaymentAmount ?? 0m;
+        var shouldCreatePayment = request.PaymentMode == OnboardingPaymentMode.Online ||
+                                  registrationAmount > 0m ||
+                                  request.CashReceived;
+
+        if (request.PaymentMode == OnboardingPaymentMode.Online && registrationAmount <= 0m)
+        {
+            return BadRequest(new { message = "Registration payment amount must be greater than zero for Online (Cashfree) payment." });
+        }
+
+        if (shouldCreatePayment && scopedProperty is null)
+        {
+            return BadRequest(new { message = "PropertyId is required when recording a guest registration payment." });
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
 
         var guest = new User
         {
@@ -414,7 +437,36 @@ public class UsersController : ControllerBase
         _db.Users.Add(guest);
         await _db.SaveChangesAsync();
 
-        return CreatedAtAction(nameof(GetUser), new { id = guest.Id }, MapToResponse(guest));
+        OnboardingPayment? createdPayment = null;
+        if (shouldCreatePayment && scopedProperty is not null)
+        {
+            try
+            {
+                createdPayment = await _paymentService.CreatePaymentAsync(
+                    scopedProperty,
+                    OnboardingPaymentType.Registration,
+                    advanceBookingId: null,
+                    guestStayId: null,
+                    guestUserId: guest.Id,
+                    guest.FullName,
+                    guest.Phone,
+                    guest.Email,
+                    roomNumber: null,
+                    bedLabel: null,
+                    registrationAmount,
+                    request.PaymentMode,
+                    request.CashReceived,
+                    request.ReturnUrl);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        await transaction.CommitAsync();
+
+        return CreatedAtAction(nameof(GetUser), new { id = guest.Id }, MapToResponse(guest, createdPayment));
     }
 
     private int? ResolveTargetOwnerId(int? requestOwnerId)
@@ -460,7 +512,7 @@ public class UsersController : ControllerBase
         return false;
     }
 
-    private static UserResponse MapToResponse(User user) =>
+    private static UserResponse MapToResponse(User user, OnboardingPayment? payment = null) =>
         new(
             Id: user.Id,
             FullName: user.FullName,
@@ -472,5 +524,6 @@ public class UsersController : ControllerBase
             AssignedPropertyIds: user.ManagerAssignments.Select(ma => ma.PropertyId).ToList(),
             DateOfBirth: user.DateOfBirth,
             IsActive: user.IsActive,
-            CreatedAt: user.CreatedAt);
+            CreatedAt: user.CreatedAt,
+            Payment: payment is null ? null : DomainMappers.ToOnboardingPaymentDto(payment));
 }

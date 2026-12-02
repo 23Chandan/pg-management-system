@@ -1,0 +1,270 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using PgManagement.Api.Data;
+using PgManagement.Api.Domain.Entities;
+using PgManagement.Api.Domain.Enums;
+using PgManagement.Api.DTOs;
+using PgManagement.Api.Services;
+
+namespace PgManagement.Api.Controllers;
+
+[ApiController]
+[Route("api/onboarding-payments")]
+[Authorize]
+public class OnboardingPaymentsController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly ITenantContext _tenantContext;
+    private readonly IOnboardingPaymentService _paymentService;
+
+    public OnboardingPaymentsController(
+        AppDbContext db,
+        ITenantContext tenantContext,
+        IOnboardingPaymentService paymentService)
+    {
+        _db = db;
+        _tenantContext = tenantContext;
+        _paymentService = paymentService;
+    }
+
+    [HttpGet]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<List<OnboardingPaymentDto>>> GetPayments(
+        [FromQuery] int? propertyId = null,
+        [FromQuery] OnboardingPaymentStatus? status = null,
+        [FromQuery] OnboardingPaymentMode? mode = null,
+        [FromQuery] OnboardingPaymentType? type = null)
+    {
+        if (propertyId.HasValue &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(propertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var query = _db.OnboardingPayments
+            .AsNoTracking()
+            .Include(op => op.Property)
+            .AsQueryable();
+
+        if (propertyId.HasValue)
+        {
+            query = query.Where(op => op.PropertyId == propertyId.Value);
+        }
+
+        if (status.HasValue)
+        {
+            query = query.Where(op => op.PaymentStatus == status.Value);
+        }
+
+        if (mode.HasValue)
+        {
+            query = query.Where(op => op.PaymentMode == mode.Value);
+        }
+
+        if (type.HasValue)
+        {
+            query = query.Where(op => op.PaymentType == type.Value);
+        }
+
+        var payments = await query
+            .OrderByDescending(op => op.CreatedAt)
+            .ToListAsync();
+
+        return Ok(payments.Select(DomainMappers.ToOnboardingPaymentDto).ToList());
+    }
+
+    [HttpGet("my")]
+    [Authorize(Roles = "Guest")]
+    public async Task<ActionResult<List<OnboardingPaymentDto>>> GetMyPayments()
+    {
+        var guestUserId = _tenantContext.CurrentUserId!.Value;
+        var guestUser = await _db.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == guestUserId);
+
+        if (guestUser is null)
+        {
+            return Unauthorized();
+        }
+
+        var normalizedGuestDigits = NormalizeLastTenDigits(guestUser.Phone);
+        var guestEmailLower = guestUser.Email.Trim().ToLowerInvariant();
+
+        var candidates = await _db.OnboardingPayments
+            .AsNoTracking()
+            .Include(op => op.Property)
+            .OrderByDescending(op => op.CreatedAt)
+            .ToListAsync();
+
+        var matched = candidates
+            .Where(op =>
+                op.GuestUserId == guestUserId ||
+                (!string.IsNullOrWhiteSpace(op.GuestEmail) &&
+                 string.Equals(op.GuestEmail.Trim(), guestEmailLower, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(normalizedGuestDigits) &&
+                 NormalizeLastTenDigits(op.GuestPhone) == normalizedGuestDigits))
+            .Select(DomainMappers.ToOnboardingPaymentDto)
+            .ToList();
+
+        return Ok(matched);
+    }
+
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<OnboardingPaymentDto>> GetPayment(int id)
+    {
+        var payment = await _db.OnboardingPayments
+            .AsNoTracking()
+            .Include(op => op.Property)
+            .FirstOrDefaultAsync(op => op.Id == id);
+
+        if (payment is null)
+        {
+            return NotFound(new { message = "Payment record not found in your scope." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest && !await IsOwnedByCurrentGuestAsync(payment))
+        {
+            return Forbid();
+        }
+
+        return Ok(DomainMappers.ToOnboardingPaymentDto(payment));
+    }
+
+    [HttpPost("{id:int}/verify")]
+    public async Task<ActionResult<OnboardingPaymentVerifyResultDto>> VerifyPaymentStatus(int id)
+    {
+        var payment = await _db.OnboardingPayments
+            .Include(op => op.Property)
+            .FirstOrDefaultAsync(op => op.Id == id);
+
+        if (payment is null)
+        {
+            return NotFound(new { message = "Payment record not found in your scope." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest && !await IsOwnedByCurrentGuestAsync(payment))
+        {
+            return Forbid();
+        }
+
+        try
+        {
+            var outcome = await _paymentService.VerifyCashfreeLinkAsync(payment);
+            return Ok(new OnboardingPaymentVerifyResultDto(
+                outcome.ResultStatus,
+                outcome.CashfreeLinkStatus,
+                DomainMappers.ToOnboardingPaymentDto(outcome.Payment)));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("{id:int}/mark-cash-paid")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<OnboardingPaymentDto>> MarkCashPaid(
+        int id,
+        [FromBody] MarkOnboardingCashPaidRequest? request = null)
+    {
+        var payment = await _db.OnboardingPayments
+            .Include(op => op.Property)
+            .FirstOrDefaultAsync(op => op.Id == id);
+
+        if (payment is null)
+        {
+            return NotFound(new { message = "Payment record not found in your scope." });
+        }
+
+        if (payment.PaymentStatus == OnboardingPaymentStatus.Paid)
+        {
+            return Ok(DomainMappers.ToOnboardingPaymentDto(payment));
+        }
+
+        try
+        {
+            var updated = await _paymentService.MarkCashPaidAsync(payment, request?.TransactionId);
+            return Ok(DomainMappers.ToOnboardingPaymentDto(updated));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("cashfree/sync-return")]
+    [AllowAnonymous]
+    public async Task<ActionResult<OnboardingPaymentVerifyResultDto>> SyncCashfreeReturn(
+        [FromBody] SyncCashfreeReturnRequest request)
+    {
+        var linkId = request.LinkId.Trim();
+        var payment = await _db.OnboardingPayments
+            .IgnoreQueryFilters()
+            .Include(op => op.Property)
+            .FirstOrDefaultAsync(op => op.CashfreeLinkId == linkId);
+
+        if (payment is null)
+        {
+            return NotFound(new { message = "Matching payment record not found for this Cashfree link ID." });
+        }
+
+        try
+        {
+            var outcome = await _paymentService.VerifyCashfreeLinkAsync(payment);
+            return Ok(new OnboardingPaymentVerifyResultDto(
+                outcome.ResultStatus,
+                outcome.CashfreeLinkStatus,
+                DomainMappers.ToOnboardingPaymentDto(outcome.Payment)));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    private async Task<bool> IsOwnedByCurrentGuestAsync(OnboardingPayment payment)
+    {
+        var guestUserId = _tenantContext.CurrentUserId;
+        if (!guestUserId.HasValue)
+        {
+            return false;
+        }
+
+        if (payment.GuestUserId == guestUserId.Value)
+        {
+            return true;
+        }
+
+        var guestUser = await _db.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == guestUserId.Value);
+
+        if (guestUser is null)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(payment.GuestEmail) &&
+            string.Equals(payment.GuestEmail.Trim(), guestUser.Email.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var guestDigits = NormalizeLastTenDigits(guestUser.Phone);
+        return !string.IsNullOrEmpty(guestDigits) &&
+               NormalizeLastTenDigits(payment.GuestPhone) == guestDigits;
+    }
+
+    private static string NormalizeLastTenDigits(string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone))
+        {
+            return string.Empty;
+        }
+
+        var digits = new string(phone.Where(char.IsDigit).ToArray());
+        return digits.Length >= 10 ? digits[^10..] : digits;
+    }
+}

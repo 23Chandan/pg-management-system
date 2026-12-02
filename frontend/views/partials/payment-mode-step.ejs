@@ -1,0 +1,42 @@
+<%
+    const idPrefix = typeof prefix !== 'undefined' ? prefix : 'payMode';
+    const isCompact = typeof compact !== 'undefined' && compact;
+    const selectedDefault = typeof defaultMode !== 'undefined' ? defaultMode : 'Cash';
+%>
+<div class="border rounded-3 p-<%= isCompact ? '2' : '3' %> bg-light-subtle" data-payment-mode-group>
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="small fw-bold text-dark"><i class="bi bi-credit-card-2-front me-1 text-primary"></i>Payment Mode</span>
+        <span class="badge bg-primary-subtle text-primary" style="font-size: 0.68rem;">Step Before Submit</span>
+    </div>
+    <div class="row g-2">
+        <div class="col-6">
+            <input type="radio" class="btn-check" name="paymentMode" id="<%= idPrefix %>_Online" value="Online"
+                autocomplete="off" <%= selectedDefault === 'Online' ? 'checked' : '' %> data-payment-mode-radio />
+            <label class="btn btn-outline-primary btn-sm w-100 text-start py-2" for="<%= idPrefix %>_Online">
+                <div class="fw-semibold"><i class="bi bi-lightning-fill me-1"></i>Online</div>
+                <div class="opacity-75" style="font-size: 0.7rem;">Cashfree Sandbox Link</div>
+            </label>
+        </div>
+        <div class="col-6">
+            <input type="radio" class="btn-check" name="paymentMode" id="<%= idPrefix %>_Cash" value="Cash"
+                autocomplete="off" <%= selectedDefault === 'Cash' ? 'checked' : '' %> data-payment-mode-radio />
+            <label class="btn btn-outline-success btn-sm w-100 text-start py-2" for="<%= idPrefix %>_Cash">
+                <div class="fw-semibold"><i class="bi bi-cash-stack me-1"></i>Cash</div>
+                <div class="opacity-75" style="font-size: 0.7rem;">Record Cash Payment</div>
+            </label>
+        </div>
+    </div>
+
+    <div class="mt-2 pt-2 border-top <%= selectedDefault === 'Online' ? 'd-none' : '' %>" data-cash-received-box>
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" name="cashReceived" id="<%= idPrefix %>_CashReceived" />
+            <label class="form-check-label small fw-semibold" for="<%= idPrefix %>_CashReceived">
+                Cash Received? <span class="text-muted fw-normal">(Mark Paid immediately, else Pending)</span>
+            </label>
+        </div>
+    </div>
+
+    <div class="mt-2 pt-2 border-top small text-primary <%= selectedDefault === 'Online' ? '' : 'd-none' %>" data-online-info-box>
+        <i class="bi bi-link-45deg me-1"></i>A Cashfree Sandbox Payment Link will be generated so you can copy/open it to complete payment.
+    </div>
+</div>

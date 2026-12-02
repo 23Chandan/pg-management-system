@@ -12,7 +12,11 @@ public record CreateUserRequest(
     int? OwnerId = null,
     int? PropertyId = null,
     List<int>? PropertyIds = null,
-    DateOnly? DateOfBirth = null);
+    DateOnly? DateOfBirth = null,
+    OnboardingPaymentMode PaymentMode = OnboardingPaymentMode.Cash,
+    bool CashReceived = false,
+    [Range(0, 5000000)] decimal? RegistrationPaymentAmount = null,
+    [MaxLength(500)] string? ReturnUrl = null);
 
 public record AssignManagerPropertiesRequest(
     [Required] List<int> PropertyIds);
@@ -31,4 +35,5 @@ public record UserResponse(
     List<int> AssignedPropertyIds,
     DateOnly? DateOfBirth,
     bool IsActive,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    OnboardingPaymentDto? Payment = null);

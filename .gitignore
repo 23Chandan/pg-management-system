@@ -1,6 +1,7 @@
 # .NET / Visual Studio
 backend/bin/
 backend/obj/
+backend/appsettings.*.local.json
 *.user
 *.suo
 *.userosscache
@@ -12,6 +13,7 @@ backend/obj/
 # Node / Express Frontend
 frontend/node_modules/
 frontend/.env
+frontend/.env*.local
 npm-debug.log*
 yarn-debug.log*
 

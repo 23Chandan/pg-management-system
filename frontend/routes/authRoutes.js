@@ -55,4 +55,61 @@ router.post('/logout', (req, res) => {
     return res.redirect('/login');
 });
 
+router.get('/payments/cashfree-link/return', async (req, res) => {
+    const linkId = String(req.query.link_id || req.query.linkId || '').trim();
+    if (!linkId) {
+        if (req.user) {
+            setFlash(res, 'danger', 'Cashfree return callback is missing link_id.');
+            return res.redirect(getDashboardPathForRole(req.user.role));
+        }
+        return res.status(400).render('payment-return', {
+            title: 'Payment Status',
+            error: 'Missing Cashfree payment link ID.',
+            result: null
+        });
+    }
+
+    try {
+        const api = createApiClient();
+        const { data } = await api.post('/api/onboarding-payments/cashfree/sync-return', { linkId });
+
+        if (req.user) {
+            if (data.resultStatus === 'paid' || data.resultStatus === 'already_paid') {
+                setFlash(
+                    res,
+                    'success',
+                    `Cashfree payment verified as Paid (${data.payment.transactionId || linkId}).`
+                );
+            } else {
+                setFlash(
+                    res,
+                    'warning',
+                    `Cashfree payment link ${linkId} status is ${data.cashfreeLinkStatus || 'ACTIVE'}.`
+                );
+            }
+            const target = req.user.role === 'Guest'
+                ? '/guest'
+                : `${getDashboardPathForRole(req.user.role)}?tab=payments`;
+            return res.redirect(target);
+        }
+
+        return res.render('payment-return', {
+            title: 'Cashfree Payment Verification',
+            error: null,
+            result: data
+        });
+    } catch (err) {
+        const msg = extractApiError(err, 'Unable to verify Cashfree payment status.');
+        if (req.user) {
+            setFlash(res, 'danger', msg);
+            return res.redirect(getDashboardPathForRole(req.user.role));
+        }
+        return res.status(400).render('payment-return', {
+            title: 'Cashfree Payment Verification',
+            error: msg,
+            result: null
+        });
+    }
+});
+
 module.exports = router;

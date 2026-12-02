@@ -10,6 +10,11 @@ using PgManagement.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Configuration.AddJsonFile(
+    $"appsettings.{builder.Environment.EnvironmentName}.local.json",
+    optional: true,
+    reloadOnChange: true);
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -20,11 +25,13 @@ builder.Services.AddOpenApi();
 
 builder.Services.Configure<BillingOptions>(builder.Configuration.GetSection(BillingOptions.SectionName));
 builder.Services.Configure<RazorpayOptions>(builder.Configuration.GetSection(RazorpayOptions.SectionName));
+builder.Services.Configure<CashfreeOptions>(builder.Configuration.GetSection(CashfreeOptions.SectionName));
 builder.Services.Configure<WhatsAppOptions>(builder.Configuration.GetSection(WhatsAppOptions.SectionName));
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
 builder.Services.Configure<NotificationWorkerOptions>(builder.Configuration.GetSection(NotificationWorkerOptions.SectionName));
 
 builder.Services.AddHttpClient("Razorpay");
+builder.Services.AddHttpClient("Cashfree");
 builder.Services.AddHttpClient("MetaWhatsApp");
 
 builder.Services.AddScoped<TenantContextService>();
@@ -33,6 +40,9 @@ builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddScoped<IGuestCheckInService, GuestCheckInService>();
 builder.Services.AddScoped<IRentCalculationService, RentCalculationService>();
 builder.Services.AddScoped<IRazorpayService, RazorpayService>();
+builder.Services.AddScoped<ICashfreeService, CashfreeService>();
+builder.Services.AddScoped<IOnboardingPaymentService, OnboardingPaymentService>();
+builder.Services.AddScoped<IOnlinePaymentRecorder, OnlinePaymentRecorder>();
 builder.Services.AddScoped<IWhatsAppService, MetaWhatsAppService>();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 builder.Services.AddScoped<ICommunicationService, CommunicationService>();

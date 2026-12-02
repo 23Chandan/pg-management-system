@@ -1,0 +1,39 @@
+<%- include('partials/head') %>
+<%- include('partials/navbar') %>
+
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8 col-lg-6">
+            <div class="panel-card p-4 p-md-5 shadow-sm text-center">
+                <% if (error) { %>
+                    <div class="text-danger mb-3"><i class="bi bi-exclamation-triangle-fill fs-1"></i></div>
+                    <h4 class="fw-bold mb-2">Verification Issue</h4>
+                    <p class="text-muted mb-4"><%= error %></p>
+                <% } else if (result && result.payment) { %>
+                    <% const isPaid = result.payment.paymentStatus === 'Paid'; %>
+                    <div class="<%= isPaid ? 'text-success' : 'text-warning' %> mb-3">
+                        <i class="bi <%= isPaid ? 'bi-check-circle-fill' : 'bi-hourglass-split' %> fs-1"></i>
+                    </div>
+                    <h4 class="fw-bold mb-1">
+                        <%= isPaid ? 'Payment Confirmed!' : 'Payment Pending' %>
+                    </h4>
+                    <p class="text-muted small mb-4">
+                        Cashfree Link Status: <strong><%= result.cashfreeLinkStatus %></strong>
+                    </p>
+
+                    <div class="bg-light rounded p-3 text-start small mb-4">
+                        <div class="d-flex justify-content-between mb-1"><span class="text-muted">Guest:</span><strong><%= result.payment.guestName %></strong></div>
+                        <div class="d-flex justify-content-between mb-1"><span class="text-muted">Purpose:</span><strong><%= result.payment.paymentType === 'AdvanceBooking' ? 'Advance Booking' : 'Registration' %></strong></div>
+                        <div class="d-flex justify-content-between mb-1"><span class="text-muted">Amount:</span><strong>INR <%= Number(result.payment.amount).toFixed(2) %></strong></div>
+                        <div class="d-flex justify-content-between mb-1"><span class="text-muted">Status:</span><span class="status-pill pill-<%= result.payment.paymentStatus %>"><%= result.payment.paymentStatus %></span></div>
+                        <div class="d-flex justify-content-between"><span class="text-muted">Reference:</span><code><%= result.payment.transactionId || result.payment.cashfreeLinkId %></code></div>
+                    </div>
+                <% } %>
+
+                <a href="/login" class="btn btn-primary"><i class="bi bi-box-arrow-in-right me-1"></i>Go to Portal Login</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<%- include('partials/footer') %>

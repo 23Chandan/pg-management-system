@@ -17,15 +17,18 @@ public class BookingsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IGuestCheckInService _checkInService;
+    private readonly IOnboardingPaymentService _paymentService;
 
     public BookingsController(
         AppDbContext db,
         ITenantContext tenantContext,
-        IGuestCheckInService checkInService)
+        IGuestCheckInService checkInService,
+        IOnboardingPaymentService paymentService)
     {
         _db = db;
         _tenantContext = tenantContext;
         _checkInService = checkInService;
+        _paymentService = paymentService;
     }
 
     [HttpGet]
@@ -47,6 +50,7 @@ public class BookingsController : ControllerBase
             .Include(ab => ab.Property)
             .Include(ab => ab.Bed)
                 .ThenInclude(b => b.Room)
+            .Include(ab => ab.OnboardingPayment)
             .AsQueryable();
 
         if (propertyId.HasValue)
@@ -85,6 +89,7 @@ public class BookingsController : ControllerBase
             .Include(ab => ab.Property)
             .Include(ab => ab.Bed)
                 .ThenInclude(b => b.Room)
+            .Include(ab => ab.OnboardingPayment)
             .FirstOrDefaultAsync(ab => ab.Id == id);
 
         if (booking is null)
@@ -143,7 +148,16 @@ public class BookingsController : ControllerBase
             return Conflict(new { message = $"Bed '{bed.BedLabel}' already has an active advance booking." });
         }
 
+        if (request.PaymentMode == OnboardingPaymentMode.Online && request.TokenAmount <= 0m)
+        {
+            return BadRequest(new { message = "Token amount must be greater than zero for Online (Cashfree) payment." });
+        }
+
         bed.Status = BedStatus.Reserved;
+
+        var effectivePaymentStatus = request.PaymentMode == OnboardingPaymentMode.Online
+            ? AdvancePaymentStatus.Pending
+            : (request.CashReceived ? AdvancePaymentStatus.Paid : request.PaymentStatus);
 
         var booking = new AdvanceBooking
         {
@@ -154,8 +168,9 @@ public class BookingsController : ControllerBase
             GuestPhone = request.GuestPhone.Trim(),
             ExpectedCheckInDate = request.ExpectedCheckInDate,
             TokenAmount = request.TokenAmount,
-            PaymentStatus = request.PaymentStatus,
-            BookingStatus = request.PaymentStatus == AdvancePaymentStatus.Paid
+            PaymentMode = request.PaymentMode,
+            PaymentStatus = effectivePaymentStatus,
+            BookingStatus = effectivePaymentStatus == AdvancePaymentStatus.Paid
                 ? BookingStatus.Confirmed
                 : BookingStatus.Pending,
             CreatedAt = DateTime.UtcNow
@@ -163,10 +178,36 @@ public class BookingsController : ControllerBase
 
         _db.AdvanceBookings.Add(booking);
         await _db.SaveChangesAsync();
+
+        OnboardingPayment payment;
+        try
+        {
+            payment = await _paymentService.CreatePaymentAsync(
+                bed.Property,
+                OnboardingPaymentType.AdvanceBooking,
+                booking.Id,
+                guestStayId: null,
+                guestUserId: null,
+                booking.GuestName,
+                booking.GuestPhone,
+                request.GuestEmail,
+                bed.Room.RoomNumber,
+                bed.BedLabel,
+                booking.TokenAmount,
+                request.PaymentMode,
+                request.CashReceived,
+                request.ReturnUrl);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+
         await transaction.CommitAsync();
 
         booking.Property = bed.Property;
         booking.Bed = bed;
+        booking.OnboardingPayment = payment;
 
         return CreatedAtAction(nameof(GetBooking), new { id = booking.Id }, DomainMappers.ToAdvanceBookingDto(booking));
     }
@@ -180,6 +221,7 @@ public class BookingsController : ControllerBase
             .Include(ab => ab.Property)
             .Include(ab => ab.Bed)
                 .ThenInclude(b => b.Room)
+            .Include(ab => ab.OnboardingPayment)
             .FirstOrDefaultAsync(ab => ab.Id == id);
 
         if (booking is null)
@@ -207,6 +249,14 @@ public class BookingsController : ControllerBase
             booking.BookingStatus = BookingStatus.Confirmed;
         }
 
+        if (request.PaymentStatus == AdvancePaymentStatus.Paid &&
+            booking.OnboardingPayment is { PaymentStatus: OnboardingPaymentStatus.Pending } op)
+        {
+            op.PaymentStatus = OnboardingPaymentStatus.Paid;
+            op.PaidDate ??= DateTime.UtcNow;
+            op.UpdatedAt = DateTime.UtcNow;
+        }
+
         await _db.SaveChangesAsync();
 
         return Ok(DomainMappers.ToAdvanceBookingDto(booking));
@@ -223,6 +273,7 @@ public class BookingsController : ControllerBase
             .Include(ab => ab.Property)
             .Include(ab => ab.Bed)
                 .ThenInclude(b => b.Room)
+            .Include(ab => ab.OnboardingPayment)
             .FirstOrDefaultAsync(ab => ab.Id == id);
 
         if (booking is null)
