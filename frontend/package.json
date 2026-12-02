@@ -4,6 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "start": "node server.js",
+    "start:dev": "node server.js --env=development",
+    "start:qa": "node server.js --env=qa",
+    "start:prod": "node server.js --env=production",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

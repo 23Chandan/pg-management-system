@@ -1,6 +1,26 @@
-require('dotenv').config();
-
+const fs = require('fs');
 const path = require('path');
+const dotenv = require('dotenv');
+
+const envArg = process.argv.find((arg) => arg.startsWith('--env='));
+const rawEnv = (envArg
+    ? envArg.slice('--env='.length)
+    : (process.env.APP_ENV || process.env.NODE_ENV || 'development')
+).trim().toLowerCase();
+const envAliases = { dev: 'development', prod: 'production' };
+const activeEnv = envAliases[rawEnv] || rawEnv || 'development';
+
+if (!process.env.NODE_ENV || envArg) {
+    process.env.NODE_ENV = activeEnv;
+}
+
+for (const fileName of [`.env.${activeEnv}.local`, `.env.${activeEnv}`, '.env']) {
+    const envPath = path.join(__dirname, fileName);
+    if (fs.existsSync(envPath)) {
+        dotenv.config({ path: envPath });
+    }
+}
+
 const express = require('express');
 const cookieParser = require('cookie-parser');
 
@@ -54,5 +74,5 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-    console.log(`PG Management Frontend BFF listening on http://localhost:${PORT}`);
+    console.log(`PG Management Frontend BFF [${activeEnv}] listening on http://localhost:${PORT}`);
 });
