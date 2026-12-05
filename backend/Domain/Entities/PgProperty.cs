@@ -4,6 +4,7 @@ public class PgProperty
 {
     public int Id { get; set; }
     public int OwnerId { get; set; }
+    public string PropertyCode { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;
     public string City { get; set; } = string.Empty;
@@ -23,4 +24,10 @@ public class PgProperty
     public ICollection<PaymentTransaction> PaymentTransactions { get; set; } = new List<PaymentTransaction>();
     public ICollection<CommunicationLog> CommunicationLogs { get; set; } = new List<CommunicationLog>();
     public ICollection<Staff> StaffMembers { get; set; } = new List<Staff>();
+    public ICollection<PropertyExpense> PropertyExpenses { get; set; } = new List<PropertyExpense>();
+    public ICollection<StaffSalaryPayment> StaffSalaryPayments { get; set; } = new List<StaffSalaryPayment>();
+    public ICollection<ElectricityReading> ElectricityReadings { get; set; } = new List<ElectricityReading>();
+    public ICollection<MaintenanceComplaint> MaintenanceComplaints { get; set; } = new List<MaintenanceComplaint>();
+    public ICollection<FoodMenu> FoodMenus { get; set; } = new List<FoodMenu>();
+    public ICollection<PropertyNotice> PropertyNotices { get; set; } = new List<PropertyNotice>();
 }

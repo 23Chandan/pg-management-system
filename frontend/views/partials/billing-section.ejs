@@ -1,4 +1,12 @@
 <div class="row g-4 mb-4">
+<%
+    const normalizeBillingWaPhone = (raw) => {
+        let digits = String(raw || '').replace(/\D/g, '');
+        if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+        if (digits.length === 10) return `91${digits}`;
+        return digits;
+    };
+%>
     <div class="col-12 col-lg-6">
         <div class="panel-card p-3 h-100">
             <h6 class="fw-bold mb-3"><i class="bi bi-calendar2-range me-2 text-primary"></i>Monthly Billing &amp; Late Fees</h6>
@@ -107,6 +115,23 @@
                                         data-balance-due="<%= inv.balanceDue %>">
                                         Pay
                                     </button>
+                                    <form method="POST" action="/ops/invoices/<%= inv.id %>/send-reminder" class="d-inline">
+                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                        <button type="submit" class="btn btn-outline-success btn-sm" title="Send WhatsApp Rent Reminder">
+                                            <i class="bi bi-whatsapp me-1"></i>Send WhatsApp Reminder
+                                        </button>
+                                    </form>
+                                    <%
+                                        const invWaDigits = normalizeBillingWaPhone(inv.guestPhone);
+                                        const invWaMsg = `Hello ${inv.guestName}, friendly reminder: your rent of INR ${Number(inv.balanceDue).toFixed(2)} for ${inv.billingMonth} (${inv.propertyName}, Bed ${inv.bedLabel}) is due on ${inv.dueDate}.`;
+                                    %>
+                                    <% if (invWaDigits) { %>
+                                        <a href="https://wa.me/<%= invWaDigits %>?text=<%= encodeURIComponent(invWaMsg) %>"
+                                            target="_blank" rel="noopener noreferrer"
+                                            class="btn btn-light border btn-sm" title="Open in WhatsApp (wa.me)">
+                                            <i class="bi bi-box-arrow-up-right text-success"></i> wa.me
+                                        </a>
+                                    <% } %>
                                 <% } else { %>
                                     <span class="text-muted">Settled</span>
                                 <% } %>

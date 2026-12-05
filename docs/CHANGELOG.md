@@ -1,5 +1,17 @@
 # Changelog
 
+## [Room Facilities & Two-Mode Guest Onboarding] - 2026-12-05
+### Added & Changed
+- **Room Schema & Form Fixes:** Added `IsAc` and `HasAttachedBathroom` to `Room`, made `Room.SecurityDeposit` nullable (`decimal?`), and created/applied EF Core migration `20261205063626_RoomFacilitiesAndTwoModeOnboarding`. Extracted `frontend/views/partials/add-room-card.ejs` with explicit `<label>` elements above every input, Sharing Type -> Bed Count JS auto-sync, AC & Attached Bathroom checkboxes, and removed the deposit field from room creation.
+- **Two-Mode Guest Onboarding:** Added `GuestOnboardingInvite` entity, extended `GuestStay` with KYC/emergency fields (`Gender`, `PermanentAddress`, `OccupationOrCollege`, `EmergencyContactName`, `EmergencyContactPhone`, `IdProofType`, `InitialPaymentOption`), implemented `GuestOnboardingService` + `OnboardingInvitesController` (`/api/onboarding-invites/manual`, `/invite`, `/resend`, `/cancel`) and `PublicController` (`/api/public/onboard/{token}`, `/api/public/pay/{invoiceId}`).
+- **Frontend Onboarding & Direct Pay UI:** Added `frontend/views/partials/onboarding-wizard.ejs` (`tab=onboarding`), `frontend/views/public/onboard-guest.ejs` (`/onboard/:token`), and `frontend/views/public/pay-invoice.ejs` (`/pay/:invoiceId`), integrating WhatsApp invite + payment link notifications and Cashfree Payment Link verification.
+
+## [Phase 6] - 2026-12-05
+### Added
+- **Entities & Migration (`20261205054517_Phase6CommercialOperations`):** Added `PropertyExpense`, `StaffSalaryPayment`, `ElectricityReading`, `MaintenanceComplaint`, `FoodMenu`, and `PropertyNotice` with multi-tenant `ITenantEntity` query filters in `AppDbContext`; extended `PgProperty` (`PropertyCode`), `GuestStay` (`StayStatus`, nullable `BedId`, checkout notice & deposit settlement fields), and `PaymentTransaction` (`ProofScreenshotUrl`, `ApprovalStatus`, review metadata).
+- **Backend Controllers & Services:** Added `ExpensesController` (expenses & profit ledger), `ElectricityController` (room meter readings & automatic `RentInvoice.ElectricityCharges` splitting), `ComplaintsController`, `FoodMenusController`, `NoticesController`, and anonymous `PublicController` (`/api/public/pgs`, `/api/public/join/{propertyCode}`); extended `StaffController` (salary payouts), `GuestsController` (notice, deposit settlement, QR onboarding approval/rejection), `InvoicesController` (offline UPI proof submission & approval), `PropertiesController` (`PropertyCode` generation), and `RentCalculationService` (auto-applying room electricity readings on invoice generation).
+- **Frontend BFF & UI:** Added `frontend/routes/publicRoutes.js` (`/find-pg` directory & `/join/:propertyCode` QR self-onboarding), `frontend/views/public/find-pg.ejs`, `frontend/views/public/join-pg.ejs`, `frontend/views/partials/operations-section.ejs`, `frontend/views/partials/community-section.ejs`, and wired Phase 6 workflows into `opsRoutes.js`, `ownerRoutes.js`, `managerRoutes.js`, `adminRoutes.js`, `guestRoutes.js`, `staff-section.ejs`, `ops-modals.ejs`, `guest/dashboard.ejs`, and `app.js`.
+
 ## [Staff Management] - 2026-12-02
 ### Added
 - Added `Staff` entity (`backend/Domain/Entities/Staff.cs`), `StaffRole` enum, `StaffDtos`, `Staff` DbSet/configuration with multi-tenant and soft-delete query filters in `AppDbContext`, and EF Core migration `20261202055346_AddStaffManagement`.

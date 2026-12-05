@@ -20,6 +20,7 @@ public class InvoicesController : ControllerBase
     private readonly IRazorpayService _razorpayService;
     private readonly ICashfreeService _cashfreeService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
+    private readonly IWhatsAppService _whatsAppService;
 
     public InvoicesController(
         AppDbContext db,
@@ -27,7 +28,8 @@ public class InvoicesController : ControllerBase
         IRentCalculationService rentService,
         IRazorpayService razorpayService,
         ICashfreeService cashfreeService,
-        IOnlinePaymentRecorder paymentRecorder)
+        IOnlinePaymentRecorder paymentRecorder,
+        IWhatsAppService whatsAppService)
     {
         _db = db;
         _tenantContext = tenantContext;
@@ -35,6 +37,7 @@ public class InvoicesController : ControllerBase
         _razorpayService = razorpayService;
         _cashfreeService = cashfreeService;
         _paymentRecorder = paymentRecorder;
+        _whatsAppService = whatsAppService;
     }
 
     [HttpGet]
@@ -394,7 +397,96 @@ public class InvoicesController : ControllerBase
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
 
+        try
+        {
+            var guestPhone = invoice.Stay?.GuestUser?.Phone;
+            if (!string.IsNullOrWhiteSpace(guestPhone))
+            {
+                var waMsg =
+                    $"Hello {invoice.Stay!.GuestUser.FullName},\n" +
+                    $"Rent Payment Confirmed for {invoice.BillingMonth}!\n" +
+                    $"Reference: {payment.GatewayPaymentId ?? "Manual"}\n" +
+                    $"Amount Paid: ₹{payment.Amount:F2}\n" +
+                    $"Mode: {payment.PaymentMode}\n" +
+                    $"Invoice Status: {invoice.Status}";
+
+                var waRes = await _whatsAppService.SendTextMessageAsync(guestPhone, waMsg);
+                _db.CommunicationLogs.Add(new CommunicationLog
+                {
+                    PgOwnerId = invoice.PgOwnerId,
+                    PropertyId = invoice.PropertyId,
+                    GuestId = invoice.Stay.GuestUserId,
+                    Type = CommunicationType.PaymentReceipt,
+                    Channel = CommunicationChannel.WhatsApp,
+                    MessageBody = waMsg,
+                    Status = waRes.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    SentAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync();
+            }
+        }
+        catch
+        {
+            // Never fail manual payment recording if WhatsApp dispatch fails.
+        }
+
         return Ok(DomainMappers.ToRentInvoiceDto(invoice));
+    }
+
+    [HttpPost("{id:int}/send-reminder")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<WhatsAppDispatchResponseDto>> SendRentReminder(int id)
+    {
+        var invoice = await _db.RentInvoices
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Rent invoice not found in your scope." });
+        }
+
+        var balanceDue = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
+        if (invoice.Status == InvoiceStatus.Paid || balanceDue <= 0m)
+        {
+            return BadRequest(new { message = "Rent invoice is already paid." });
+        }
+
+        var guest = invoice.Stay.GuestUser;
+        var message =
+            $"Hello {guest.FullName},\n" +
+            $"Friendly reminder: your rent of ₹{balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {invoice.Stay.Bed?.BedLabel ?? "Unassigned"}) is due on {invoice.DueDate:yyyy-MM-dd} (Status: {invoice.Status}).\n" +
+            $"Please log in to the PGMS Guest Portal to pay online.";
+
+        var result = await _whatsAppService.SendTextMessageAsync(guest.Phone, message);
+
+        _db.CommunicationLogs.Add(new CommunicationLog
+        {
+            PgOwnerId = invoice.PgOwnerId,
+            PropertyId = invoice.PropertyId,
+            GuestId = guest.Id,
+            Type = CommunicationType.RentReminder,
+            Channel = CommunicationChannel.WhatsApp,
+            MessageBody = message,
+            Status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+            SentAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(new WhatsAppDispatchResponseDto(
+            result.Success,
+            result.Simulated,
+            result.NormalizedPhone,
+            result.HttpStatusCode,
+            result.ExternalId,
+            result.UsedTemplateFallback,
+            result.MetaErrorCode,
+            result.ErrorMessage,
+            message));
     }
 
     [HttpPost("{id:int}/razorpay-order")]
@@ -544,5 +636,218 @@ public class InvoicesController : ControllerBase
             recordResult.Amount,
             recordResult.InvoiceStatus,
             recordResult.AlreadyProcessed));
+    }
+
+    [HttpPost("{id:int}/upi-proof")]
+    public async Task<ActionResult<PaymentTransactionDto>> SubmitUpiProof(
+        int id,
+        [FromBody] SubmitUpiProofRequest request)
+    {
+        var invoice = await _db.RentInvoices
+            .Include(i => i.Stay)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Rent invoice not found in your scope." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest &&
+            invoice.Stay.GuestUserId != _tenantContext.CurrentUserId)
+        {
+            return Forbid();
+        }
+
+        if (invoice.Status == InvoiceStatus.Paid || invoice.AmountPaid >= invoice.TotalAmount)
+        {
+            return BadRequest(new { message = "Invoice is already fully paid." });
+        }
+
+        var remaining = Math.Round(invoice.TotalAmount - invoice.AmountPaid, 2);
+        if (request.Amount > remaining)
+        {
+            return BadRequest(new { message = $"Submitted amount ({request.Amount}) exceeds remaining balance ({remaining})." });
+        }
+
+        var payment = new PaymentTransaction
+        {
+            PgOwnerId = invoice.PgOwnerId,
+            PropertyId = invoice.PropertyId,
+            InvoiceId = invoice.Id,
+            GatewayPaymentId = request.UtrReference.Trim(),
+            Amount = Math.Round(request.Amount, 2),
+            PaymentMode = PaymentMode.Upi,
+            PaidAt = DateTime.UtcNow,
+            ProofScreenshotUrl = request.ProofScreenshotUrl.Trim(),
+            ApprovalStatus = PaymentApprovalStatus.PendingApproval
+        };
+
+        _db.PaymentTransactions.Add(payment);
+        await _db.SaveChangesAsync();
+
+        return Ok(DomainMappers.ToPaymentTransactionDto(payment));
+    }
+
+    [HttpGet("pending-approvals")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<List<PendingPaymentApprovalDto>>> GetPendingApprovals([FromQuery] int? propertyId = null)
+    {
+        if (propertyId.HasValue &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(propertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var query = _db.PaymentTransactions
+            .AsNoTracking()
+            .Include(pt => pt.Property)
+            .Include(pt => pt.Invoice)
+                .ThenInclude(i => i.Stay)
+                    .ThenInclude(s => s.GuestUser)
+            .Include(pt => pt.Invoice)
+                .ThenInclude(i => i.Stay)
+                    .ThenInclude(s => s.Bed)
+                        .ThenInclude(b => b!.Room)
+            .Where(pt => pt.ApprovalStatus == PaymentApprovalStatus.PendingApproval);
+
+        if (propertyId.HasValue)
+        {
+            query = query.Where(pt => pt.PropertyId == propertyId.Value);
+        }
+
+        var pending = await query
+            .OrderByDescending(pt => pt.PaidAt)
+            .ToListAsync();
+
+        var result = pending.Select(pt => new PendingPaymentApprovalDto(
+            pt.Id,
+            pt.PropertyId,
+            pt.Property.Name,
+            pt.InvoiceId,
+            pt.Invoice.BillingMonth,
+            pt.Invoice.Stay.GuestUserId,
+            pt.Invoice.Stay.GuestUser.FullName,
+            pt.Invoice.Stay.GuestUser.Phone,
+            pt.Invoice.Stay.Bed?.Room.RoomNumber ?? "-",
+            pt.Invoice.Stay.Bed?.BedLabel ?? "Unassigned",
+            pt.Amount,
+            pt.GatewayPaymentId,
+            pt.ProofScreenshotUrl,
+            pt.ApprovalStatus,
+            pt.PaidAt)).ToList();
+
+        return Ok(result);
+    }
+
+    [HttpPost("payments/{paymentId:int}/approve")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<RentInvoiceDto>> ApprovePaymentProof(int paymentId)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        var payment = await _db.PaymentTransactions
+            .Include(pt => pt.Invoice)
+                .ThenInclude(i => i.Property)
+            .Include(pt => pt.Invoice)
+                .ThenInclude(i => i.Stay)
+                    .ThenInclude(s => s.GuestUser)
+            .Include(pt => pt.Invoice)
+                .ThenInclude(i => i.Stay)
+                    .ThenInclude(s => s.Bed)
+                        .ThenInclude(b => b!.Room)
+            .Include(pt => pt.Invoice)
+                .ThenInclude(i => i.PaymentTransactions)
+            .FirstOrDefaultAsync(pt => pt.Id == paymentId);
+
+        if (payment is null)
+        {
+            return NotFound(new { message = "Payment transaction not found in your scope." });
+        }
+
+        if (payment.ApprovalStatus != PaymentApprovalStatus.PendingApproval)
+        {
+            return BadRequest(new { message = $"Payment is already {payment.ApprovalStatus}." });
+        }
+
+        var invoice = payment.Invoice;
+        var remaining = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
+        if (payment.Amount > remaining)
+        {
+            return BadRequest(new { message = $"Payment amount ({payment.Amount}) exceeds current remaining balance ({remaining})." });
+        }
+
+        payment.ApprovalStatus = PaymentApprovalStatus.Approved;
+        payment.ReviewedByUserId = _tenantContext.CurrentUserId;
+        payment.ReviewedAt = DateTime.UtcNow;
+
+        invoice.AmountPaid = Math.Round(invoice.AmountPaid + payment.Amount, 2);
+        invoice.Status = _rentService.ComputeInvoiceStatus(
+            invoice.TotalAmount,
+            invoice.AmountPaid,
+            invoice.DueDate,
+            _rentService.GetBillingToday());
+
+        _db.CommunicationLogs.Add(new CommunicationLog
+        {
+            PgOwnerId = invoice.PgOwnerId,
+            PropertyId = invoice.PropertyId,
+            GuestId = invoice.Stay.GuestUserId,
+            Type = CommunicationType.PaymentReceipt,
+            Channel = CommunicationChannel.InApp,
+            MessageBody = $"UPI proof payment ({payment.GatewayPaymentId ?? "UPI"}) of INR {payment.Amount:F2} approved for {invoice.BillingMonth}. Invoice status: {invoice.Status}.",
+            Status = CommunicationStatus.Sent,
+            SentAt = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(DomainMappers.ToRentInvoiceDto(invoice));
+    }
+
+    [HttpPost("payments/{paymentId:int}/reject")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<PaymentTransactionDto>> RejectPaymentProof(
+        int paymentId,
+        [FromBody] RejectUpiProofRequest? request = null)
+    {
+        var payment = await _db.PaymentTransactions
+            .Include(pt => pt.Invoice)
+                .ThenInclude(i => i.Stay)
+            .FirstOrDefaultAsync(pt => pt.Id == paymentId);
+
+        if (payment is null)
+        {
+            return NotFound(new { message = "Payment transaction not found in your scope." });
+        }
+
+        if (payment.ApprovalStatus != PaymentApprovalStatus.PendingApproval)
+        {
+            return BadRequest(new { message = $"Payment is already {payment.ApprovalStatus}." });
+        }
+
+        payment.ApprovalStatus = PaymentApprovalStatus.Rejected;
+        payment.RejectionReason = string.IsNullOrWhiteSpace(request?.RejectionReason)
+            ? "Rejected by property management"
+            : request.RejectionReason.Trim();
+        payment.ReviewedByUserId = _tenantContext.CurrentUserId;
+        payment.ReviewedAt = DateTime.UtcNow;
+
+        _db.CommunicationLogs.Add(new CommunicationLog
+        {
+            PgOwnerId = payment.PgOwnerId,
+            PropertyId = payment.PropertyId,
+            GuestId = payment.Invoice.Stay.GuestUserId,
+            Type = CommunicationType.Notice,
+            Channel = CommunicationChannel.InApp,
+            MessageBody = $"UPI payment proof ({payment.GatewayPaymentId ?? "UPI"}) of INR {payment.Amount:F2} for {payment.Invoice.BillingMonth} was rejected. Reason: {payment.RejectionReason}",
+            Status = CommunicationStatus.Sent,
+            SentAt = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync();
+
+        return Ok(DomainMappers.ToPaymentTransactionDto(payment));
     }
 }

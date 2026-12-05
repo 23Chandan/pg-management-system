@@ -1,0 +1,70 @@
+<div class="pro-card p-4">
+    <h6 class="fw-bold mb-3"><i class="bi bi-door-open me-2 text-success"></i>Add Room &amp; Beds</h6>
+    <form method="POST" action="/ops/rooms" class="row g-3" data-add-room-form>
+        <input type="hidden" name="returnTo" value="<%= returnToPath %>" />
+        <div class="col-12">
+            <label class="form-label small fw-semibold mb-1" for="addRoomPropertyId">Select PG Property <span class="text-danger">*</span></label>
+            <select id="addRoomPropertyId" name="propertyId" class="form-select form-select-sm" required>
+                <% if (!properties || properties.length === 0) { %>
+                    <option value="">Create a property first</option>
+                <% } else { %>
+                    <% properties.forEach(p => { %>
+                        <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>>
+                            <%= p.name %><%= p.ownerName ? ` (${p.ownerName})` : '' %>
+                        </option>
+                    <% }) %>
+                <% } %>
+            </select>
+        </div>
+
+        <div class="col-6">
+            <label class="form-label small fw-semibold mb-1" for="addRoomNumber">Room Number <span class="text-danger">*</span></label>
+            <input id="addRoomNumber" type="text" name="roomNumber" class="form-control form-control-sm" placeholder="e.g. 101" required />
+        </div>
+
+        <div class="col-6">
+            <label class="form-label small fw-semibold mb-1" for="addRoomFloor">Floor <span class="text-danger">*</span></label>
+            <input id="addRoomFloor" type="number" name="floor" class="form-control form-control-sm" value="1" required />
+        </div>
+
+        <div class="col-12">
+            <label class="form-label small fw-semibold mb-1" for="addRoomSharingType">Sharing Type <span class="text-danger">*</span></label>
+            <select id="addRoomSharingType" name="sharingType" class="form-select form-select-sm" data-sharing-select required>
+                <option value="Single" data-beds="1">1 Sharing (Single)</option>
+                <option value="Double" data-beds="2" selected>2 Sharing (Double)</option>
+                <option value="Triple" data-beds="3">3 Sharing (Triple)</option>
+                <option value="Four-Sharing" data-beds="4">4 Sharing</option>
+            </select>
+        </div>
+
+        <div class="col-6">
+            <label class="form-label small fw-semibold mb-1" for="addRoomBaseRent">Monthly Rent per Bed (&#8377;) <span class="text-danger">*</span></label>
+            <input id="addRoomBaseRent" type="number" step="0.01" min="0" name="baseRent" class="form-control form-control-sm" value="9500" required />
+        </div>
+
+        <div class="col-6">
+            <label class="form-label small fw-semibold mb-1" for="addRoomBedCount">Number of Beds <span class="text-danger">*</span></label>
+            <input id="addRoomBedCount" type="number" name="bedCount" min="1" max="12" class="form-control form-control-sm" value="2" data-bed-count-input required />
+        </div>
+
+        <div class="col-12">
+            <label class="form-label small fw-semibold mb-2 d-block">Room Facilities</label>
+            <div class="d-flex flex-wrap gap-3 p-2 border rounded-3 bg-light-subtle">
+                <div class="form-check m-0">
+                    <input class="form-check-input" type="checkbox" name="isAc" id="addRoomIsAc" />
+                    <label class="form-check-label small fw-medium" for="addRoomIsAc">AC Room</label>
+                </div>
+                <div class="form-check m-0">
+                    <input class="form-check-input" type="checkbox" name="hasAttachedBathroom" id="addRoomAttachedBath" />
+                    <label class="form-check-label small fw-medium" for="addRoomAttachedBath">Attached Bathroom</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12">
+            <button type="submit" class="btn btn-success btn-sm w-100 fw-semibold" <%= !properties || properties.length === 0 ? 'disabled' : '' %>>
+                <i class="bi bi-plus-circle me-1"></i>Add Room &amp; Beds
+            </button>
+        </div>
+    </form>
+</div>

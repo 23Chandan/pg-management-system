@@ -205,6 +205,12 @@ public class BookingsController : ControllerBase
 
         await transaction.CommitAsync();
 
+        if (payment.PaymentMode == OnboardingPaymentMode.Online &&
+            !string.IsNullOrWhiteSpace(payment.PaymentLink))
+        {
+            await _paymentService.TrySendPaymentLinkWhatsAppAsync(payment);
+        }
+
         booking.Property = bed.Property;
         booking.Bed = bed;
         booking.OnboardingPayment = payment;
@@ -249,15 +255,22 @@ public class BookingsController : ControllerBase
             booking.BookingStatus = BookingStatus.Confirmed;
         }
 
+        var sendReceipt = false;
         if (request.PaymentStatus == AdvancePaymentStatus.Paid &&
             booking.OnboardingPayment is { PaymentStatus: OnboardingPaymentStatus.Pending } op)
         {
             op.PaymentStatus = OnboardingPaymentStatus.Paid;
             op.PaidDate ??= DateTime.UtcNow;
             op.UpdatedAt = DateTime.UtcNow;
+            sendReceipt = true;
         }
 
         await _db.SaveChangesAsync();
+
+        if (sendReceipt && booking.OnboardingPayment is not null)
+        {
+            await _paymentService.TrySendPaymentReceiptWhatsAppAsync(booking.OnboardingPayment);
+        }
 
         return Ok(DomainMappers.ToAdvanceBookingDto(booking));
     }

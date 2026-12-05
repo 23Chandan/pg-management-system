@@ -1,11 +1,16 @@
 <nav class="navbar navbar-expand-lg bg-white border-bottom sticky-top">
     <div class="container-fluid px-3 px-lg-4">
         <a class="navbar-brand d-flex align-items-center gap-2 fw-bold text-dark" href="/">
-            <span class="navbar-brand-badge"><i class="bi bi-buildings"></i></span>
-            <span>PGMS</span>
+            <span class="pgms-brand-mark" style="width:32px;height:32px;font-size:0.85rem;"><i data-lucide="building-2" style="width:16px;height:16px;"></i></span>
+            <span>PGMS <span class="text-primary">Pro</span></span>
         </a>
 
-        <% if (user) { %>
+        <% if (!user) { %>
+            <div class="ms-auto d-flex align-items-center gap-2">
+                <a class="btn btn-outline-primary btn-sm" href="/find-pg"><i class="bi bi-search me-1"></i>Find a PG</a>
+                <a class="btn btn-primary btn-sm" href="/login"><i class="bi bi-box-arrow-in-right me-1"></i>Sign In</a>
+            </div>
+        <% } else { %>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar">
                 <span class="navbar-toggler-icon"></span>
             </button>
@@ -18,6 +23,8 @@
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=bedmap"><i class="bi bi-grid-3x3-gap me-1"></i>Bed Map</a></li>
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=payments"><i class="bi bi-credit-card-2-front me-1"></i>Payments &amp; Receipts</a></li>
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=billing"><i class="bi bi-receipt me-1"></i>Billing</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/admin?tab=operations"><i class="bi bi-graph-up-arrow me-1"></i>Profit &amp; Expenses</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/admin?tab=community"><i class="bi bi-tools me-1"></i>Ops &amp; Approvals</a></li>
                         <li class="nav-item"><a class="nav-link" href="/admin?tab=communications"><i class="bi bi-megaphone me-1"></i>Broadcast</a></li>
                     <% } else if (user.role === 'PgOwner') { %>
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=bedmap"><i class="bi bi-grid-3x3-gap me-1"></i>Bed Map</a></li>
@@ -27,6 +34,8 @@
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=bookings"><i class="bi bi-calendar-check me-1"></i>Bookings &amp; Guests</a></li>
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=payments"><i class="bi bi-credit-card-2-front me-1"></i>Payments &amp; Receipts</a></li>
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=billing"><i class="bi bi-receipt me-1"></i>Billing</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/owner?tab=operations"><i class="bi bi-graph-up-arrow me-1"></i>Profit &amp; Expenses</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/owner?tab=community"><i class="bi bi-tools me-1"></i>Ops &amp; Approvals</a></li>
                         <li class="nav-item"><a class="nav-link" href="/owner?tab=communications"><i class="bi bi-megaphone me-1"></i>Broadcast</a></li>
                     <% } else if (user.role === 'PgManager') { %>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=bedmap"><i class="bi bi-grid-3x3-gap me-1"></i>Bed Map</a></li>
@@ -34,9 +43,12 @@
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=guests"><i class="bi bi-person-plus me-1"></i>Guest Registration</a></li>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=payments"><i class="bi bi-credit-card-2-front me-1"></i>Payments &amp; Receipts</a></li>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=billing"><i class="bi bi-receipt me-1"></i>Billing</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/manager?tab=operations"><i class="bi bi-graph-up-arrow me-1"></i>Profit &amp; Expenses</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/manager?tab=community"><i class="bi bi-tools me-1"></i>Ops &amp; Approvals</a></li>
                         <li class="nav-item"><a class="nav-link" href="/manager?tab=communications"><i class="bi bi-megaphone me-1"></i>Broadcast</a></li>
                     <% } else if (user.role === 'Guest') { %>
                         <li class="nav-item"><a class="nav-link" href="/guest"><i class="bi bi-house-door me-1"></i>My Stay &amp; Rent</a></li>
+                        <li class="nav-item"><a class="nav-link" href="/find-pg"><i class="bi bi-search me-1"></i>Find PG</a></li>
                     <% } %>
                 </ul>
 

@@ -1,0 +1,113 @@
+<%- include('../partials/head') %>
+<%- include('../partials/navbar') %>
+
+<div class="container py-4 py-md-5">
+    <%- include('../partials/alerts') %>
+
+    <div class="login-hero p-4 p-md-5 mb-4 shadow-sm">
+        <div class="row align-items-center g-3">
+            <div class="col-lg-8">
+                <span class="badge bg-white text-primary mb-2 px-3 py-2">PGMS Public Directory</span>
+                <h2 class="fw-bold mb-2">Find Verified PG &amp; Co-Living Spaces</h2>
+                <p class="opacity-75 mb-0">Browse properties with live available beds, sharing options, starting rents, weekly food menus, and instant QR self-onboarding.</p>
+            </div>
+            <div class="col-lg-4 text-lg-end">
+                <a href="/login" class="btn btn-light fw-semibold"><i class="bi bi-box-arrow-in-right me-1"></i>Resident / Staff Login</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search Filters -->
+    <div class="panel-card p-3 mb-4">
+        <form method="GET" action="/find-pg" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">City</label>
+                <input type="text" name="city" class="form-control form-control-sm" placeholder="e.g. Bengaluru" value="<%= filters?.city || '' %>" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Sharing Type</label>
+                <select name="sharing" class="form-select form-select-sm">
+                    <option value="">All Sharing Types</option>
+                    <option value="Single" <%= filters?.sharing === 'Single' ? 'selected' : '' %>>Single</option>
+                    <option value="Double" <%= filters?.sharing === 'Double' ? 'selected' : '' %>>Double</option>
+                    <option value="Triple" <%= filters?.sharing === 'Triple' ? 'selected' : '' %>>Triple</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <div class="form-check mb-1">
+                    <input class="form-check-input" type="checkbox" name="availableOnly" value="true" id="availOnlyCheck" <%= filters?.availableOnly ? 'checked' : '' %> />
+                    <label class="form-check-label small fw-semibold" for="availOnlyCheck">Only with available beds</label>
+                </div>
+            </div>
+            <div class="col-md-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-sm w-100">Search</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Property Cards -->
+    <div class="row g-4">
+        <% if (!listings || listings.length === 0) { %>
+            <div class="col-12">
+                <div class="panel-card p-5 text-center text-muted">
+                    <i class="bi bi-buildings fs-1 d-block mb-2"></i>
+                    No PG properties match your search criteria right now.
+                </div>
+            </div>
+        <% } else { %>
+            <% listings.forEach((pg, idx) => { %>
+                <div class="col-md-6 col-lg-4">
+                    <div class="panel-card p-4 h-100 d-flex flex-column justify-content-between">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                <div>
+                                    <h5 class="fw-bold mb-0"><%= pg.name %></h5>
+                                    <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i><%= pg.address %>, <%= pg.city %></div>
+                                </div>
+                                <span class="badge <%= pg.availableBeds > 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary' %>">
+                                    <%= pg.availableBeds %> Bed<%= pg.availableBeds === 1 ? '' : 's' %> Free
+                                </span>
+                            </div>
+
+                            <div class="mb-3">
+                                <% if (pg.startingRent != null) { %>
+                                    <div class="fs-5 fw-bold text-primary">From INR <%= Number(pg.startingRent).toLocaleString('en-IN') %><span class="fs-6 fw-normal text-muted">/mo</span></div>
+                                <% } else { %>
+                                    <div class="small text-muted">Rooms being configured</div>
+                                <% } %>
+                            </div>
+
+                            <% if (pg.sharingOptions && pg.sharingOptions.length > 0) { %>
+                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                    <% pg.sharingOptions.forEach(opt => { %>
+                                        <span class="badge bg-light text-dark border">
+                                            <%= opt.sharingType %>: INR <%= Number(opt.startingRent).toLocaleString('en-IN') %> (<%= opt.availableBeds %> avail)
+                                        </span>
+                                    <% }) %>
+                                </div>
+                            <% } %>
+
+                            <% if (pg.foodMenuPreview && pg.foodMenuPreview.length > 0) { %>
+                                <div class="border rounded p-2 bg-light-subtle mb-3 small">
+                                    <div class="fw-semibold mb-1"><i class="bi bi-egg-fried me-1 text-success"></i>Food Menu Preview</div>
+                                    <% pg.foodMenuPreview.slice(0, 3).forEach(m => { %>
+                                        <div class="text-truncate"><strong><%= m.dayOfWeek.slice(0, 3) %>:</strong> <%= m.breakfast %> · <%= m.lunch %> · <%= m.dinner %></div>
+                                    <% }) %>
+                                </div>
+                            <% } %>
+                        </div>
+
+                        <div class="pt-2 border-top d-flex justify-content-between align-items-center gap-2">
+                            <code class="small"><%= pg.propertyCode %></code>
+                            <a href="/join/<%= encodeURIComponent(pg.propertyCode) %>" class="btn btn-primary btn-sm">
+                                <i class="bi bi-qr-code-scan me-1"></i>Self-Onboard / Apply
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            <% }) %>
+        <% } %>
+    </div>
+</div>
+
+<%- include('../partials/footer') %>

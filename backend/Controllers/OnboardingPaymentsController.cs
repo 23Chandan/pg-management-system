@@ -194,6 +194,93 @@ public class OnboardingPaymentsController : ControllerBase
         }
     }
 
+    [HttpPost("{id:int}/send-reminder")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<WhatsAppDispatchResponseDto>> SendReminder(
+        int id,
+        [FromBody] SendOnboardingPaymentReminderRequest? request = null)
+    {
+        var payment = await _db.OnboardingPayments
+            .Include(op => op.Property)
+            .FirstOrDefaultAsync(op => op.Id == id);
+
+        if (payment is null)
+        {
+            return NotFound(new { message = "Payment record not found in your scope." });
+        }
+
+        if (payment.PaymentStatus == OnboardingPaymentStatus.Paid)
+        {
+            return BadRequest(new { message = "This payment is already marked Paid." });
+        }
+
+        var result = await _paymentService.SendPaymentReminderAsync(
+            payment,
+            request?.AllowTemplateFallback,
+            request?.TemplateName,
+            request?.LanguageCode,
+            request?.ReturnUrl);
+
+        return Ok(result);
+    }
+
+    [HttpPost("send-due-reminders")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<PendingPaymentRemindersBatchResultDto>> SendDueReminders(
+        [FromBody] SendDueOnboardingRemindersRequest? request = null)
+    {
+        if (request?.PropertyId is not null &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(request.PropertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var result = await _paymentService.SendPendingDueRemindersAsync(
+            request?.PropertyId,
+            request?.Mode,
+            request?.Type,
+            request?.AllowTemplateFallback);
+
+        return Ok(result);
+    }
+
+    [HttpPost("sync-pending")]
+    public async Task<ActionResult<SyncPendingOnboardingPaymentsResultDto>> SyncPendingPayments(
+        [FromQuery] int? propertyId = null)
+    {
+        if (propertyId.HasValue &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(propertyId.Value))
+        {
+            return Forbid();
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest)
+        {
+            var guestUserId = _tenantContext.CurrentUserId!.Value;
+            var guestUser = await _db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == guestUserId);
+
+            if (guestUser is null)
+            {
+                return Unauthorized();
+            }
+
+            var guestResult = await _paymentService.SyncPendingOnlinePaymentsAsync(
+                propertyId: null,
+                guestUserId: guestUserId,
+                guestPhone: guestUser.Phone,
+                guestEmail: guestUser.Email);
+
+            return Ok(guestResult);
+        }
+
+        var result = await _paymentService.SyncPendingOnlinePaymentsAsync(propertyId);
+        return Ok(result);
+    }
+
     [HttpPost("cashfree/sync-return")]
     [AllowAnonymous]
     public async Task<ActionResult<OnboardingPaymentVerifyResultDto>> SyncCashfreeReturn(

@@ -168,9 +168,10 @@ public class GuestCheckInService : IGuestCheckInService
             CheckInDate = request.CheckInDate ?? DateOnly.FromDateTime(DateTime.UtcNow),
             CheckOutDate = null,
             AgreedMonthlyRent = request.AgreedMonthlyRent ?? bed.Room.BaseRent,
-            DepositPaid = request.DepositPaid ?? (booking is not null ? booking.TokenAmount : bed.Room.SecurityDeposit),
+            DepositPaid = request.DepositPaid ?? (booking is not null ? booking.TokenAmount : (bed.Room.SecurityDeposit ?? 0m)),
             IdProofNumber = request.IdProofNumber?.Trim(),
             IdProofUrl = request.IdProofUrl?.Trim(),
+            StayStatus = GuestStayStatus.Active,
             IsActive = true
         };
 
@@ -252,6 +253,13 @@ public class GuestCheckInService : IGuestCheckInService
         }
 
         await transaction.CommitAsync();
+
+        if (booking is null &&
+            createdOrLinkedPayment is { PaymentMode: OnboardingPaymentMode.Online } regPay &&
+            !string.IsNullOrWhiteSpace(regPay.PaymentLink))
+        {
+            await _paymentService.TrySendPaymentLinkWhatsAppAsync(regPay);
+        }
 
         stay.Property = bed.Property;
         stay.Bed = bed;

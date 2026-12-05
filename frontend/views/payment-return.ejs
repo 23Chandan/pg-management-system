@@ -3,35 +3,105 @@
 
 <div class="container py-5">
     <div class="row justify-content-center">
-        <div class="col-md-8 col-lg-6">
-            <div class="panel-card p-4 p-md-5 shadow-sm text-center">
-                <% if (error) { %>
+        <div class="col-md-9 col-lg-7">
+            <% if (error) { %>
+                <div class="panel-card p-4 p-md-5 shadow-sm text-center">
                     <div class="text-danger mb-3"><i class="bi bi-exclamation-triangle-fill fs-1"></i></div>
                     <h4 class="fw-bold mb-2">Verification Issue</h4>
                     <p class="text-muted mb-4"><%= error %></p>
-                <% } else if (result && result.payment) { %>
-                    <% const isPaid = result.payment.paymentStatus === 'Paid'; %>
-                    <div class="<%= isPaid ? 'text-success' : 'text-warning' %> mb-3">
-                        <i class="bi <%= isPaid ? 'bi-check-circle-fill' : 'bi-hourglass-split' %> fs-1"></i>
-                    </div>
-                    <h4 class="fw-bold mb-1">
-                        <%= isPaid ? 'Payment Confirmed!' : 'Payment Pending' %>
-                    </h4>
-                    <p class="text-muted small mb-4">
-                        Cashfree Link Status: <strong><%= result.cashfreeLinkStatus %></strong>
-                    </p>
+                    <a href="/login" class="btn btn-primary"><i class="bi bi-box-arrow-in-right me-1"></i>Go to Portal Login</a>
+                </div>
+            <% } else if (result && result.payment) { %>
+                <%
+                    const p = result.payment;
+                    const isPaid = p.paymentStatus === 'Paid';
+                    const purposeLabel = p.paymentType === 'AdvanceBooking' ? 'Advance Booking' : 'New Guest Registration';
+                    const receiptId = `REC-${String(p.id).padStart(5, '0')}`;
+                    const txRef = p.transactionId || p.cashfreeLinkId || '-';
+                    const paidDateText = p.paidDate ? new Date(p.paidDate).toLocaleString() : new Date(p.createdAt).toLocaleString();
+                    const roomBedText = p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Portal Registration';
+                %>
+                <% if (isPaid) { %>
+                    <div class="panel-card p-4 p-md-5 shadow-sm">
+                        <div class="text-center mb-4 no-print">
+                            <div class="text-success mb-2"><i class="bi bi-check-circle-fill fs-1"></i></div>
+                            <h3 class="fw-bold text-success mb-1">Payment Successful!</h3>
+                            <p class="text-muted small mb-0">
+                                Your payment has been verified with Cashfree Sandbox and synced across all dashboards.
+                            </p>
+                        </div>
 
-                    <div class="bg-light rounded p-3 text-start small mb-4">
-                        <div class="d-flex justify-content-between mb-1"><span class="text-muted">Guest:</span><strong><%= result.payment.guestName %></strong></div>
-                        <div class="d-flex justify-content-between mb-1"><span class="text-muted">Purpose:</span><strong><%= result.payment.paymentType === 'AdvanceBooking' ? 'Advance Booking' : 'Registration' %></strong></div>
-                        <div class="d-flex justify-content-between mb-1"><span class="text-muted">Amount:</span><strong>INR <%= Number(result.payment.amount).toFixed(2) %></strong></div>
-                        <div class="d-flex justify-content-between mb-1"><span class="text-muted">Status:</span><span class="status-pill pill-<%= result.payment.paymentStatus %>"><%= result.payment.paymentStatus %></span></div>
-                        <div class="d-flex justify-content-between"><span class="text-muted">Reference:</span><code><%= result.payment.transactionId || result.payment.cashfreeLinkId %></code></div>
+                        <div class="border rounded-3 p-4 bg-white mb-4" id="standaloneReceiptPrintable">
+                            <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+                                <div>
+                                    <div class="fw-bold fs-5 text-primary"><%= p.propertyName || 'PG Management System' %></div>
+                                    <div class="small text-muted">Official Payment Receipt</div>
+                                </div>
+                                <div class="text-end">
+                                    <div class="fw-bold small"><%= receiptId %></div>
+                                    <span class="status-pill pill-Paid">Payment Successful</span>
+                                </div>
+                            </div>
+
+                            <table class="table table-sm table-borderless small mb-3">
+                                <tbody>
+                                    <tr><td class="text-muted" style="width: 42%;">Guest Name</td><td class="fw-semibold"><%= p.guestName %></td></tr>
+                                    <tr><td class="text-muted">Phone</td><td><%= p.guestPhone %></td></tr>
+                                    <tr><td class="text-muted">PG / Room &amp; Bed</td><td class="fw-semibold"><%= roomBedText %></td></tr>
+                                    <tr><td class="text-muted">Purpose</td><td class="fw-semibold"><%= purposeLabel %></td></tr>
+                                    <tr><td class="text-muted">Payment Mode</td><td><%= p.paymentMode %></td></tr>
+                                    <tr><td class="text-muted">Transaction ID</td><td><code><%= txRef %></code></td></tr>
+                                    <tr><td class="text-muted">Payment Date</td><td><%= paidDateText %></td></tr>
+                                </tbody>
+                            </table>
+
+                            <div class="border-top border-bottom py-3 d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-uppercase small text-muted">Total Amount Paid</span>
+                                <span class="fs-4 fw-bold text-success">INR <%= Number(p.amount).toFixed(2) %></span>
+                            </div>
+
+                            <div class="small text-muted text-center mt-3">
+                                This is a system-generated receipt from PG Management System.
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 justify-content-center no-print">
+                            <button type="button" class="btn btn-primary" onclick="window.print()">
+                                <i class="bi bi-printer me-1"></i>Print / Download Receipt (PDF)
+                            </button>
+                            <a href="/login" class="btn btn-outline-secondary">
+                                <i class="bi bi-box-arrow-in-right me-1"></i>Go to Portal Login
+                            </a>
+                        </div>
+                    </div>
+                <% } else { %>
+                    <div class="panel-card p-4 p-md-5 shadow-sm text-center">
+                        <div class="text-warning mb-3"><i class="bi bi-hourglass-split fs-1"></i></div>
+                        <h4 class="fw-bold mb-1">Payment Pending</h4>
+                        <p class="text-muted small mb-4">Cashfree Link Status: <strong><%= result.cashfreeLinkStatus %></strong></p>
+
+                        <div class="bg-light rounded p-3 text-start small mb-4">
+                            <div class="d-flex justify-content-between mb-1"><span class="text-muted">Guest:</span><strong><%= p.guestName %></strong></div>
+                            <div class="d-flex justify-content-between mb-1"><span class="text-muted">Purpose:</span><strong><%= purposeLabel %></strong></div>
+                            <div class="d-flex justify-content-between mb-1"><span class="text-muted">Amount:</span><strong>INR <%= Number(p.amount).toFixed(2) %></strong></div>
+                            <div class="d-flex justify-content-between mb-1"><span class="text-muted">Status:</span><span class="status-pill pill-<%= p.paymentStatus %>"><%= p.paymentStatus %></span></div>
+                            <div class="d-flex justify-content-between"><span class="text-muted">Link ID:</span><code><%= p.cashfreeLinkId %></code></div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 justify-content-center">
+                            <a href="/payments/cashfree-link/return?link_id=<%= encodeURIComponent(p.cashfreeLinkId || (typeof linkId !== 'undefined' ? linkId : '')) %>" class="btn btn-success">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Refresh / Verify Payment Status
+                            </a>
+                            <% if (p.paymentLink) { %>
+                                <a href="<%= p.paymentLink %>" class="btn btn-outline-primary">
+                                    <i class="bi bi-credit-card me-1"></i>Complete Payment
+                                </a>
+                            <% } %>
+                            <a href="/login" class="btn btn-outline-secondary">Go to Login</a>
+                        </div>
                     </div>
                 <% } %>
-
-                <a href="/login" class="btn btn-primary"><i class="bi bi-box-arrow-in-right me-1"></i>Go to Portal Login</a>
-            </div>
+            <% } %>
         </div>
     </div>
 </div>

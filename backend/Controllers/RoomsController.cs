@@ -64,6 +64,17 @@ public class RoomsController : ControllerBase
             .ThenBy(r => r.RoomNumber)
             .ToListAsync();
 
+        var bedIds = rooms.SelectMany(r => r.Beds).Select(b => b.Id).ToList();
+        var pendingInvites = bedIds.Count == 0
+            ? new Dictionary<int, GuestOnboardingInvite>()
+            : (await _db.GuestOnboardingInvites
+                .AsNoTracking()
+                .Where(i => bedIds.Contains(i.BedId) && i.OnboardingStatus == GuestOnboardingStatus.PendingSelfRegistration)
+                .OrderByDescending(i => i.CreatedAt)
+                .ToListAsync())
+                .GroupBy(i => i.BedId)
+                .ToDictionary(g => g.Key, g => g.First());
+
         var roomDtos = new List<RoomMatrixDto>();
         foreach (var room in rooms)
         {
@@ -76,7 +87,7 @@ public class RoomsController : ControllerBase
                 continue;
             }
 
-            var bedDtos = filteredBeds.Select(DomainMappers.ToBedMatrixDto).ToList();
+            var bedDtos = filteredBeds.Select(b => DomainMappers.ToBedMatrixDto(b, pendingInvites.GetValueOrDefault(b.Id))).ToList();
 
             roomDtos.Add(new RoomMatrixDto(
                 room.Id,
@@ -88,6 +99,8 @@ public class RoomsController : ControllerBase
                 room.SharingType,
                 room.BaseRent,
                 room.SecurityDeposit,
+                room.IsAc,
+                room.HasAttachedBathroom,
                 bedDtos.Count,
                 bedDtos.Count(b => b.Status == BedStatus.Available),
                 bedDtos.Count(b => b.Status == BedStatus.Reserved),
@@ -136,7 +149,19 @@ public class RoomsController : ControllerBase
             return NotFound(new { message = "Room not found in your scope." });
         }
 
-        var bedDtos = room.Beds.OrderBy(b => b.BedLabel).Select(DomainMappers.ToBedMatrixDto).ToList();
+        var roomBedIds = room.Beds.Select(b => b.Id).ToList();
+        var pendingInvites = roomBedIds.Count == 0
+            ? new Dictionary<int, GuestOnboardingInvite>()
+            : (await _db.GuestOnboardingInvites
+                .AsNoTracking()
+                .Where(i => roomBedIds.Contains(i.BedId) && i.OnboardingStatus == GuestOnboardingStatus.PendingSelfRegistration)
+                .OrderByDescending(i => i.CreatedAt)
+                .ToListAsync())
+                .GroupBy(i => i.BedId)
+                .ToDictionary(g => g.Key, g => g.First());
+
+        var bedDtos = room.Beds.OrderBy(b => b.BedLabel)
+            .Select(b => DomainMappers.ToBedMatrixDto(b, pendingInvites.GetValueOrDefault(b.Id))).ToList();
 
         return Ok(new RoomMatrixDto(
             room.Id,
@@ -148,6 +173,8 @@ public class RoomsController : ControllerBase
             room.SharingType,
             room.BaseRent,
             room.SecurityDeposit,
+            room.IsAc,
+            room.HasAttachedBathroom,
             bedDtos.Count,
             bedDtos.Count(b => b.Status == BedStatus.Available),
             bedDtos.Count(b => b.Status == BedStatus.Reserved),
@@ -203,7 +230,9 @@ public class RoomsController : ControllerBase
             Floor = request.Floor,
             SharingType = request.SharingType.Trim(),
             BaseRent = request.BaseRent,
-            SecurityDeposit = request.SecurityDeposit
+            SecurityDeposit = request.SecurityDeposit,
+            IsAc = request.IsAc,
+            HasAttachedBathroom = request.HasAttachedBathroom
         };
 
         _db.Rooms.Add(room);
@@ -239,6 +268,8 @@ public class RoomsController : ControllerBase
             room.SharingType,
             room.BaseRent,
             room.SecurityDeposit,
+            room.IsAc,
+            room.HasAttachedBathroom,
             bedDtos.Count,
             bedDtos.Count,
             0, 0, 0,
@@ -277,6 +308,8 @@ public class RoomsController : ControllerBase
         room.SharingType = request.SharingType.Trim();
         room.BaseRent = request.BaseRent;
         room.SecurityDeposit = request.SecurityDeposit;
+        room.IsAc = request.IsAc;
+        room.HasAttachedBathroom = request.HasAttachedBathroom;
 
         await _db.SaveChangesAsync();
 

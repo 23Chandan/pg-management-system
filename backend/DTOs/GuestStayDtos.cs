@@ -45,18 +45,31 @@ public record ConvertBookingCheckInRequest(
 
 public record GuestCheckOutRequest(
     DateOnly? CheckOutDate = null,
-    bool MarkBedMaintenance = false);
+    bool MarkBedMaintenance = false,
+    [Range(0, 5000000)] decimal? DepositRefundedAmount = null,
+    [Range(0, 5000000)] decimal? DamageDeductionAmount = null,
+    [MaxLength(1000)] string? CheckoutNotes = null);
+
+public record GiveNoticeRequest(
+    [Required] DateOnly ExpectedCheckoutDate,
+    DateOnly? NoticeGivenDate = null);
+
+public record ApproveOnboardingRequest(
+    [Required] int BedId,
+    DateOnly? CheckInDate = null,
+    [Range(0, 1000000)] decimal? AgreedMonthlyRent = null,
+    [Range(0, 5000000)] decimal? DepositPaid = null);
 
 public record GuestStayDto(
     int Id,
     int PgOwnerId,
     int PropertyId,
     string PropertyName,
-    int RoomId,
+    int? RoomId,
     string RoomNumber,
-    int BedId,
+    int? BedId,
     string BedLabel,
-    BedStatus BedStatus,
+    BedStatus? BedStatus,
     int GuestUserId,
     string GuestName,
     string GuestEmail,
@@ -68,6 +81,12 @@ public record GuestStayDto(
     string? IdProofNumber,
     string? IdProofUrl,
     bool IsActive,
+    GuestStayStatus StayStatus,
+    DateOnly? NoticeGivenDate,
+    DateOnly? ExpectedCheckoutDate,
+    decimal? DepositRefundedAmount,
+    decimal? DamageDeductionAmount,
+    string? CheckoutNotes,
     OnboardingPaymentDto? Payment = null);
 
 public record GuestListItemDto(

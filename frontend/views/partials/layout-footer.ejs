@@ -1,0 +1,140 @@
+        </main>
+    </div>
+</div>
+
+<%
+    const footerRole = user ? user.role : '';
+    const footerTab = typeof activeTab !== 'undefined' && activeTab ? activeTab : 'overview';
+    const footerPropList = typeof properties !== 'undefined' && Array.isArray(properties) ? properties : [];
+    const footerReturnTo = typeof returnTo !== 'undefined' ? returnTo : '/';
+%>
+
+<!-- Mobile Bottom Navigation Bar (< 768px) -->
+<% if (user) { %>
+<nav class="pgms-mobile-bottom-nav" aria-label="Mobile Navigation">
+    <% if (footerRole === 'SuperAdmin') { %>
+        <a href="/admin?tab=overview" class="pgms-mobile-bottom-item <%= footerTab === 'overview' ? 'active' : '' %>">
+            <i data-lucide="layout-dashboard" style="width:18px;height:18px;"></i><span>Console</span>
+        </a>
+        <a href="/admin?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' ? 'active' : '' %>">
+            <i data-lucide="grid-3x3" style="width:18px;height:18px;"></i><span>Beds</span>
+        </a>
+        <a href="/admin?tab=owners" class="pgms-mobile-bottom-item <%= footerTab === 'owners' ? 'active' : '' %>">
+            <i data-lucide="users" style="width:18px;height:18px;"></i><span>Owners</span>
+        </a>
+        <a href="/admin?tab=operations" class="pgms-mobile-bottom-item <%= footerTab === 'operations' ? 'active' : '' %>">
+            <i data-lucide="trending-up" style="width:18px;height:18px;"></i><span>Ledger</span>
+        </a>
+        <a href="/admin?tab=community" class="pgms-mobile-bottom-item <%= footerTab === 'community' ? 'active' : '' %>">
+            <i data-lucide="wrench" style="width:18px;height:18px;"></i><span>Ops</span>
+        </a>
+    <% } else if (footerRole === 'PgOwner') { %>
+        <a href="/owner?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' ? 'active' : '' %>">
+            <i data-lucide="layout-dashboard" style="width:18px;height:18px;"></i><span>Dashboard</span>
+        </a>
+        <a href="/owner?tab=bookings" class="pgms-mobile-bottom-item <%= footerTab === 'bookings' ? 'active' : '' %>">
+            <i data-lucide="calendar-check" style="width:18px;height:18px;"></i><span>Guests</span>
+        </a>
+        <a href="/owner?tab=billing" class="pgms-mobile-bottom-item <%= footerTab === 'billing' ? 'active' : '' %>">
+            <i data-lucide="receipt" style="width:18px;height:18px;"></i><span>Billing</span>
+        </a>
+        <a href="/owner?tab=operations" class="pgms-mobile-bottom-item <%= footerTab === 'operations' ? 'active' : '' %>">
+            <i data-lucide="trending-up" style="width:18px;height:18px;"></i><span>Profit</span>
+        </a>
+        <a href="/owner?tab=community" class="pgms-mobile-bottom-item <%= footerTab === 'community' ? 'active' : '' %>">
+            <i data-lucide="wrench" style="width:18px;height:18px;"></i><span>Ops</span>
+        </a>
+    <% } else if (footerRole === 'PgManager') { %>
+        <a href="/manager?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' ? 'active' : '' %>">
+            <i data-lucide="grid-3x3" style="width:18px;height:18px;"></i><span>Beds</span>
+        </a>
+        <a href="/manager?tab=bookings" class="pgms-mobile-bottom-item <%= footerTab === 'bookings' ? 'active' : '' %>">
+            <i data-lucide="calendar-check" style="width:18px;height:18px;"></i><span>Bookings</span>
+        </a>
+        <a href="/manager?tab=guests" class="pgms-mobile-bottom-item <%= footerTab === 'guests' ? 'active' : '' %>">
+            <i data-lucide="user-plus" style="width:18px;height:18px;"></i><span>Check-In</span>
+        </a>
+        <a href="/manager?tab=billing" class="pgms-mobile-bottom-item <%= footerTab === 'billing' ? 'active' : '' %>">
+            <i data-lucide="receipt" style="width:18px;height:18px;"></i><span>Rent</span>
+        </a>
+        <a href="/manager?tab=community" class="pgms-mobile-bottom-item <%= footerTab === 'community' ? 'active' : '' %>">
+            <i data-lucide="wrench" style="width:18px;height:18px;"></i><span>Ops</span>
+        </a>
+    <% } else if (footerRole === 'Guest') { %>
+        <a href="/guest#pg-id-card" class="pgms-mobile-bottom-item active">
+            <i data-lucide="id-card" style="width:18px;height:18px;"></i><span>PG ID</span>
+        </a>
+        <a href="/guest#rent-invoices" class="pgms-mobile-bottom-item">
+            <i data-lucide="credit-card" style="width:18px;height:18px;"></i><span>Pay Rent</span>
+        </a>
+        <a href="/guest#food-menu" class="pgms-mobile-bottom-item">
+            <i data-lucide="utensils" style="width:18px;height:18px;"></i><span>Menu</span>
+        </a>
+        <a href="/guest#notices-complaints" class="pgms-mobile-bottom-item">
+            <i data-lucide="bell" style="width:18px;height:18px;"></i><span>Notices</span>
+        </a>
+    <% } %>
+</nav>
+<% } %>
+
+<% if (footerRole === 'SuperAdmin' || footerRole === 'PgOwner' || footerRole === 'PgManager') { %>
+<!-- Quick "+ Add Guest" Modal (Header CTA) -->
+<div class="modal fade" id="quickAddGuestModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/ops/guests/register" class="modal-content">
+            <input type="hidden" name="returnTo" value="<%= footerReturnTo %>" />
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-person-plus me-2 text-primary"></i>Quick Register Guest</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">PG Property</label>
+                    <select name="propertyId" class="form-select form-select-sm" required>
+                        <% if (footerPropList.length === 0) { %>
+                            <option value="">No properties in scope</option>
+                        <% } else { %>
+                            <% footerPropList.forEach(p => { %>
+                                <option value="<%= p.id %>"><%= p.name %> (<%= p.city %>)</option>
+                            <% }) %>
+                        <% } %>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Guest Full Name</label>
+                    <input type="text" name="fullName" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Email</label>
+                    <input type="email" name="email" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Phone</label>
+                    <input type="text" name="phone" class="form-control form-control-sm" placeholder="+919876543210" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Portal Password</label>
+                    <input type="password" name="password" minlength="6" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Date of Birth</label>
+                    <input type="date" name="dateOfBirth" class="form-control form-control-sm" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Registration Fee (INR)</label>
+                    <input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" value="0" />
+                </div>
+                <div class="col-12">
+                    <%- include('./payment-mode-step', { prefix: 'quickAddGuest', defaultMode: 'Cash', compact: true }) %>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm" <%= footerPropList.length === 0 ? 'disabled' : '' %>>Register Guest</button>
+            </div>
+        </form>
+    </div>
+</div>
+<% } %>
+
+<%- include('./footer') %>

@@ -1,8 +1,10 @@
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { requireAuth, requireRole } = require('../middleware/authMiddleware');
-const { setFlash } = require('../middleware/flash');
+const { setFlash, setPaidReceipt } = require('../middleware/flash');
 
 const router = express.Router();
 
@@ -12,15 +14,21 @@ router.get('/', async (req, res) => {
     const api = createApiClient(req.authToken);
 
     try {
-        const [staysRes, invoicesRes, onboardingPaymentsRes] = await Promise.all([
+        const [staysRes, invoicesRes, onboardingPaymentsRes, complaintsRes, menusRes, noticesRes] = await Promise.all([
             api.get('/api/guests/my-stay'),
             api.get('/api/invoices'),
-            api.get('/api/onboarding-payments/my')
+            api.get('/api/onboarding-payments/my'),
+            api.get('/api/complaints').catch(() => ({ data: [] })),
+            api.get('/api/food-menus').catch(() => ({ data: [] })),
+            api.get('/api/notices').catch(() => ({ data: [] }))
         ]);
 
         const stays = staysRes.data || [];
         const invoices = invoicesRes.data || [];
         const onboardingPayments = onboardingPaymentsRes.data || [];
+        const complaints = complaintsRes.data || [];
+        const foodMenus = menusRes.data || [];
+        const notices = noticesRes.data || [];
         const activeStay = stays.find(s => s.isActive) || stays[0] || null;
         const totalDue = invoices.reduce((sum, inv) => sum + Number(inv.balanceDue || 0), 0);
         const totalPaid = invoices.reduce((sum, inv) => sum + Number(inv.amountPaid || 0), 0);
@@ -35,6 +43,9 @@ router.get('/', async (req, res) => {
             invoices,
             payments,
             onboardingPayments,
+            complaints,
+            foodMenus,
+            notices,
             totals: {
                 totalDue,
                 totalPaid,
@@ -50,6 +61,9 @@ router.get('/', async (req, res) => {
             invoices: [],
             payments: [],
             onboardingPayments: [],
+            complaints: [],
+            foodMenus: [],
+            notices: [],
             totals: { totalDue: 0, totalPaid: 0, unpaidCount: 0 }
         });
     }
@@ -222,10 +236,11 @@ router.post('/onboarding-payments/:id/verify', async (req, res) => {
     try {
         const { data } = await api.post(`/api/onboarding-payments/${req.params.id}/verify`);
         if (data.resultStatus === 'paid' || data.resultStatus === 'already_paid') {
+            setPaidReceipt(res, data.payment);
             setFlash(
                 res,
                 'success',
-                `Payment verified as Paid (${data.payment.transactionId || data.payment.cashfreeLinkId}).`
+                `Payment Successful! (${data.payment.transactionId || data.payment.cashfreeLinkId}).`
             );
         } else {
             setFlash(
@@ -238,6 +253,98 @@ router.post('/onboarding-payments/:id/verify', async (req, res) => {
         setFlash(res, 'danger', extractApiError(err, 'Unable to verify Cashfree payment status.'));
     }
 
+    return res.redirect('/guest');
+});
+
+router.post('/onboarding-payments/sync-pending', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        const { data } = await api.post('/api/onboarding-payments/sync-pending');
+        if (data.newlyPaidCount > 0 && data.newlyPaidPayments?.length > 0) {
+            const first = data.newlyPaidPayments[0];
+            setPaidReceipt(res, first);
+            setFlash(
+                res,
+                'success',
+                `Payment Successful! Your payment of INR ${Number(first.amount).toFixed(2)} is confirmed.`
+            );
+        }
+    return res.json(data);
+    } catch (err) {
+        return res.status(err.response?.status || 400).json({ message: extractApiError(err) });
+    }
+});
+
+router.post('/invoices/:id/upi-proof', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    let proofScreenshotUrl = String(req.body.proofScreenshotUrl || '').trim();
+    const base64Data = String(req.body.proofImageBase64 || '').trim();
+
+    try {
+        if (base64Data) {
+            const match = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(base64Data);
+            if (!match) {
+                setFlash(res, 'danger', 'Uploaded proof must be a valid PNG, JPG, WEBP, or GIF image.');
+                return res.redirect('/guest');
+            }
+            const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+            const buffer = Buffer.from(match[2], 'base64');
+            if (buffer.length > 3 * 1024 * 1024) {
+                setFlash(res, 'danger', 'Receipt screenshot must be smaller than 3 MB.');
+                return res.redirect('/guest');
+            }
+            const uploadsDir = path.join(__dirname, '..', 'public', 'uploads', 'proofs');
+            fs.mkdirSync(uploadsDir, { recursive: true });
+            const filename = `upi-proof-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+            fs.writeFileSync(path.join(uploadsDir, filename), buffer);
+            proofScreenshotUrl = `/uploads/proofs/${filename}`;
+        }
+
+        if (!proofScreenshotUrl) {
+            setFlash(res, 'danger', 'Please upload a UPI receipt screenshot or provide a screenshot URL.');
+            return res.redirect('/guest');
+        }
+
+        await api.post(`/api/invoices/${req.params.id}/upi-proof`, {
+            amount: Number(req.body.amount),
+            utrReference: req.body.utrReference,
+            proofScreenshotUrl
+        });
+        setFlash(res, 'success', 'UPI payment proof submitted! Awaiting Owner/Manager approval.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to submit UPI payment proof.'));
+    }
+
+    return res.redirect('/guest');
+});
+
+router.post('/stays/:stayId/give-notice', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        await api.post(`/api/guests/stays/${req.params.stayId}/give-notice`, {
+            expectedCheckoutDate: req.body.expectedCheckoutDate,
+            noticeGivenDate: req.body.noticeGivenDate || null
+        });
+        setFlash(res, 'success', `Checkout notice recorded for ${req.body.expectedCheckoutDate}.`);
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to submit checkout notice.'));
+    }
+    return res.redirect('/guest');
+});
+
+router.post('/complaints', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        await api.post('/api/complaints', {
+            guestStayId: req.body.guestStayId ? Number(req.body.guestStayId) : null,
+            title: req.body.title,
+            description: req.body.description,
+            category: req.body.category
+        });
+        setFlash(res, 'success', 'Maintenance complaint submitted! PG staff will review it shortly.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to submit complaint.'));
+    }
     return res.redirect('/guest');
 });
 

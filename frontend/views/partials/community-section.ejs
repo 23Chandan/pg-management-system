@@ -1,0 +1,318 @@
+<%
+    const pendingStays = Array.isArray(pendingVerifications) ? pendingVerifications : [];
+    const pendingUpiList = Array.isArray(pendingApprovals) ? pendingApprovals : [];
+    const complaintList = Array.isArray(complaints) ? complaints : [];
+    const menuList = Array.isArray(foodMenus) ? foodMenus : [];
+    const noticeList = Array.isArray(notices) ? notices : [];
+    const availableBeds = occupancy && Array.isArray(occupancy.rooms)
+        ? occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Available').map(b => ({
+            ...b,
+            roomNumber: r.roomNumber,
+            propertyName: r.propertyName,
+            baseRent: r.baseRent,
+            securityDeposit: r.securityDeposit
+        })))
+        : [];
+    const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const complaintCategories = ['Plumbing', 'Electrical', 'WiFi', 'Housekeeping', 'Furniture', 'Appliance', 'Other'];
+%>
+
+<!-- 1. Pending QR Self-Onboarding Verifications -->
+<div class="panel-card p-3 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0">
+            <i class="bi bi-qr-code-scan me-2 text-primary"></i>Pending QR Self-Onboarding Requests
+            <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><%= pendingStays.length %></span>
+        </h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr><th>Guest</th><th>Property</th><th>Preferred Bed / Check-In</th><th>ID Proof</th><th>Approve &amp; Assign Bed</th><th class="text-end">Reject</th></tr>
+            </thead>
+            <tbody>
+                <% if (pendingStays.length === 0) { %>
+                    <tr><td colspan="6" class="text-center text-muted py-3">No pending QR self-onboarding requests.</td></tr>
+                <% } else { %>
+                    <% pendingStays.forEach(s => {
+                        const propBeds = availableBeds.filter(b => b.propertyId === s.propertyId);
+                    %>
+                        <tr>
+                            <td>
+                                <strong><%= s.guestName %></strong>
+                                <div class="text-muted"><%= s.guestEmail %> · <%= s.guestPhone %></div>
+                            </td>
+                            <td><%= s.propertyName %></td>
+                            <td>
+                                <div>Pref: <strong><%= s.bedLabel || 'Any Available' %></strong></div>
+                                <div class="text-muted">Check-in: <%= s.checkInDate %></div>
+                            </td>
+                            <td><%= s.idProofNumber || '-' %></td>
+                            <td>
+                                <form method="POST" action="/ops/stays/<%= s.id %>/approve-onboarding" class="d-flex flex-wrap gap-2 align-items-center">
+                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                    <select name="bedId" class="form-select form-select-sm" style="max-width: 220px;" required>
+                                        <% if (propBeds.length === 0) { %>
+                                            <option value="">No available beds</option>
+                                        <% } else { %>
+                                            <% propBeds.forEach(b => { %>
+                                                <option value="<%= b.id %>" <%= s.bedId === b.id ? 'selected' : '' %>>
+                                                    Room <%= b.roomNumber %> · <%= b.bedLabel %> (INR <%= b.baseRent %>)
+                                                </option>
+                                            <% }) %>
+                                        <% } %>
+                                    </select>
+                                    <button type="submit" class="btn btn-success btn-sm" <%= propBeds.length === 0 ? 'disabled' : '' %>>
+                                        <i class="bi bi-check-lg me-1"></i>Approve &amp; Check-In
+                                    </button>
+                                </form>
+                            </td>
+                            <td class="text-end">
+                                <form method="POST" action="/ops/stays/<%= s.id %>/reject-onboarding" class="m-0">
+                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Reject</button>
+                                </form>
+                            </td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 2. Pending Offline UPI Payment Approvals -->
+<div class="panel-card p-3 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0">
+            <i class="bi bi-upi me-2 text-success"></i>Pending UPI Receipt Approvals
+            <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><%= pendingUpiList.length %></span>
+        </h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr><th>Guest</th><th>Property / Bed</th><th>Invoice Month</th><th>Amount</th><th>UTR / Ref</th><th>Proof Screenshot</th><th class="text-end">Decision</th></tr>
+            </thead>
+            <tbody>
+                <% if (pendingUpiList.length === 0) { %>
+                    <tr><td colspan="7" class="text-center text-muted py-3">No pending UPI receipts awaiting approval.</td></tr>
+                <% } else { %>
+                    <% pendingUpiList.forEach(p => { %>
+                        <tr>
+                            <td><strong><%= p.guestName %></strong><div class="text-muted"><%= p.guestPhone %></div></td>
+                            <td><%= p.propertyName %><div class="text-muted">Room <%= p.roomNumber %> · <%= p.bedLabel %></div></td>
+                            <td class="fw-semibold"><%= p.billingMonth %></td>
+                            <td class="fw-bold text-primary">INR <%= Number(p.amount).toFixed(2) %></td>
+                            <td><code><%= p.gatewayPaymentId || '-' %></code></td>
+                            <td>
+                                <% if (p.proofScreenshotUrl) { %>
+                                    <a href="<%= p.proofScreenshotUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-info btn-sm">
+                                        <i class="bi bi-image me-1"></i>View Proof
+                                    </a>
+                                <% } else { %>
+                                    <span class="text-muted">No image</span>
+                                <% } %>
+                            </td>
+                            <td class="text-end">
+                                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                    <form method="POST" action="/ops/invoices/payments/<%= p.id %>/approve" class="m-0">
+                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                        <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-check-circle me-1"></i>Approve</button>
+                                    </form>
+                                    <form method="POST" action="/ops/invoices/payments/<%= p.id %>/reject" class="d-inline-flex gap-1 m-0">
+                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                        <input type="text" name="rejectionReason" class="form-control form-control-sm" style="width: 130px;" placeholder="Reason (opt)" />
+                                        <button type="submit" class="btn btn-outline-danger btn-sm">Reject</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 3. Maintenance Complaints -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-4">
+        <div class="panel-card p-4 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-tools me-2 text-danger"></i>Log Maintenance Issue</h6>
+            <form method="POST" action="/ops/complaints" class="row g-2">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Property</label>
+                    <select name="propertyId" class="form-select form-select-sm" required>
+                        <% properties.forEach(p => { %>
+                            <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Category</label>
+                    <select name="category" class="form-select form-select-sm" required>
+                        <% complaintCategories.forEach(cat => { %>
+                            <option value="<%= cat %>"><%= cat %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Title</label>
+                    <input type="text" name="title" class="form-control form-control-sm" placeholder="e.g. Room 102 WiFi down" required />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Description</label>
+                    <textarea name="description" rows="3" class="form-control form-control-sm" placeholder="Describe the issue..." required></textarea>
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-danger btn-sm w-100" <%= properties.length === 0 ? 'disabled' : '' %>>Submit Ticket</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="panel-card p-3 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-wrench-adjustable-circle me-2 text-danger"></i>Maintenance Complaints (<%= complaintList.length %>)</h6>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr><th>Issue</th><th>Property / Tenant</th><th>Category</th><th>Status</th><th class="text-end">Update Status</th></tr>
+                    </thead>
+                    <tbody>
+                        <% if (complaintList.length === 0) { %>
+                            <tr><td colspan="5" class="text-center text-muted py-4">No maintenance complaints logged.</td></tr>
+                        <% } else { %>
+                            <% complaintList.forEach(c => { %>
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold"><%= c.title %></div>
+                                        <div class="text-muted"><%= c.description %></div>
+                                        <% if (c.resolutionNotes) { %>
+                                            <div class="text-success small mt-1"><i class="bi bi-check2 me-1"></i><%= c.resolutionNotes %></div>
+                                        <% } %>
+                                    </td>
+                                    <td>
+                                        <div><%= c.propertyName %></div>
+                                        <div class="text-muted"><%= c.guestName ? `${c.guestName} (${c.bedLabel || '-'})` : 'Property-level' %></div>
+                                    </td>
+                                    <td><span class="badge bg-light text-dark border"><%= c.category %></span></td>
+                                    <td>
+                                        <span class="status-pill <%= c.status === 'Resolved' ? 'pill-Paid' : (c.status === 'InProgress' ? 'pill-Reserved' : 'pill-Overdue') %>">
+                                            <%= c.status %>
+                                        </span>
+                                    </td>
+                                    <td class="text-end">
+                                        <form method="POST" action="/ops/complaints/<%= c.id %>/status" class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                            <select name="status" class="form-select form-select-sm" style="width: 120px;">
+                                                <option value="Open" <%= c.status === 'Open' ? 'selected' : '' %>>Open</option>
+                                                <option value="InProgress" <%= c.status === 'InProgress' ? 'selected' : '' %>>InProgress</option>
+                                                <option value="Resolved" <%= c.status === 'Resolved' ? 'selected' : '' %>>Resolved</option>
+                                            </select>
+                                            <input type="text" name="resolutionNotes" class="form-control form-control-sm" style="width: 130px;" placeholder="Notes..." value="<%= c.resolutionNotes || '' %>" />
+                                            <button type="submit" class="btn btn-outline-primary btn-sm">Save</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 4. Weekly Food Menu & Property Notice Board -->
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="panel-card p-3 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-egg-fried me-2 text-success"></i>Weekly Food Menu</h6>
+            <form method="POST" action="/ops/food-menus" class="row g-2 mb-3 border-bottom pb-3">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <div class="col-md-4">
+                    <select name="propertyId" class="form-select form-select-sm" required>
+                        <% properties.forEach(p => { %>
+                            <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <select name="dayOfWeek" class="form-select form-select-sm" required>
+                        <% daysOfWeek.forEach(d => { %>
+                            <option value="<%= d %>"><%= d %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-md-5"><input type="text" name="breakfast" class="form-control form-control-sm" placeholder="Breakfast (e.g. Poha & Tea)" required /></div>
+                <div class="col-md-5"><input type="text" name="lunch" class="form-control form-control-sm" placeholder="Lunch (e.g. Dal, Rice, Roti, Sabzi)" required /></div>
+                <div class="col-md-5"><input type="text" name="dinner" class="form-control form-control-sm" placeholder="Dinner (e.g. Paneer Curry, Chapati)" required /></div>
+                <div class="col-md-2"><button type="submit" class="btn btn-success btn-sm w-100" <%= properties.length === 0 ? 'disabled' : '' %>>Save</button></div>
+            </form>
+
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead class="table-light"><tr><th>Property</th><th>Day</th><th>Breakfast</th><th>Lunch</th><th>Dinner</th></tr></thead>
+                    <tbody>
+                        <% if (menuList.length === 0) { %>
+                            <tr><td colspan="5" class="text-center text-muted py-3">No weekly menu configured yet.</td></tr>
+                        <% } else { %>
+                            <% menuList.forEach(m => { %>
+                                <tr>
+                                    <td class="text-muted"><%= m.propertyName %></td>
+                                    <td class="fw-semibold"><%= m.dayOfWeek %></td>
+                                    <td><%= m.breakfast %></td>
+                                    <td><%= m.lunch %></td>
+                                    <td><%= m.dinner %></td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="panel-card p-3 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-pin-angle-fill me-2 text-primary"></i>Property Notice Board</h6>
+            <form method="POST" action="/ops/notices" class="row g-2 mb-3 border-bottom pb-3">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <div class="col-12">
+                    <select name="propertyId" class="form-select form-select-sm" required>
+                        <% properties.forEach(p => { %>
+                            <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-12"><input type="text" name="title" class="form-control form-control-sm" placeholder="Notice Title" required /></div>
+                <div class="col-12"><textarea name="content" rows="2" class="form-control form-control-sm" placeholder="Announcement details..." required></textarea></div>
+                <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100" <%= properties.length === 0 ? 'disabled' : '' %>>Post Notice</button></div>
+            </form>
+
+            <% if (noticeList.length === 0) { %>
+                <div class="text-center text-muted small py-3">No notices published yet.</div>
+            <% } else { %>
+                <div class="d-flex flex-column gap-2">
+                    <% noticeList.forEach(n => { %>
+                        <div class="border rounded p-2 bg-light-subtle">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div>
+                                    <div class="fw-semibold small"><%= n.title %></div>
+                                    <div class="text-muted" style="font-size: 0.72rem;"><%= n.propertyName %> · <%= new Date(n.createdAt).toLocaleDateString() %></div>
+                                </div>
+                                <form method="POST" action="/ops/notices/<%= n.id %>/delete" class="m-0">
+                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                    <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-1"><i class="bi bi-x"></i></button>
+                                </form>
+                            </div>
+                            <div class="small mt-1"><%= n.content %></div>
+                        </div>
+                    <% }) %>
+                </div>
+            <% } %>
+        </div>
+    </div>
+</div>

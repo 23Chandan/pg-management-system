@@ -6,7 +6,9 @@ namespace PgManagement.Api.Services;
 
 public static class DomainMappers
 {
-    public static BedMatrixDto ToBedMatrixDto(Bed bed)
+    public static BedMatrixDto ToBedMatrixDto(Bed bed) => ToBedMatrixDto(bed, null);
+
+    public static BedMatrixDto ToBedMatrixDto(Bed bed, GuestOnboardingInvite? activeInvite)
     {
         var activeStay = bed.GuestStays.FirstOrDefault(s => s.IsActive);
         var activeBooking = bed.AdvanceBookings
@@ -39,7 +41,15 @@ public static class DomainMappers
                     activeBooking.ExpectedCheckInDate,
                     activeBooking.TokenAmount,
                     activeBooking.PaymentStatus,
-                    activeBooking.BookingStatus));
+                    activeBooking.BookingStatus),
+            activeInvite is null
+                ? null
+                : new BedOnboardingSummaryDto(
+                    activeInvite.Id,
+                    activeInvite.GuestName,
+                    activeInvite.WhatsAppNumber,
+                    activeInvite.CheckInDate,
+                    activeInvite.OnboardingToken));
     }
 
     public static OnboardingPaymentDto ToOnboardingPaymentDto(OnboardingPayment payment) =>
@@ -98,11 +108,11 @@ public static class DomainMappers
             stay.PgOwnerId,
             stay.PropertyId,
             stay.Property.Name,
-            stay.Bed.RoomId,
-            stay.Bed.Room.RoomNumber,
+            stay.Bed?.RoomId,
+            stay.Bed?.Room.RoomNumber ?? "-",
             stay.BedId,
-            stay.Bed.BedLabel,
-            stay.Bed.Status,
+            stay.Bed?.BedLabel ?? "Unassigned",
+            stay.Bed?.Status,
             stay.GuestUserId,
             stay.GuestUser.FullName,
             stay.GuestUser.Email,
@@ -114,6 +124,12 @@ public static class DomainMappers
             stay.IdProofNumber,
             stay.IdProofUrl,
             stay.IsActive,
+            stay.StayStatus,
+            stay.NoticeGivenDate,
+            stay.ExpectedCheckoutDate,
+            stay.DepositRefundedAmount,
+            stay.DamageDeductionAmount,
+            stay.CheckoutNotes,
             payment is null ? null : ToOnboardingPaymentDto(payment));
 
     public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
@@ -126,7 +142,11 @@ public static class DomainMappers
             tx.GatewayPaymentId,
             tx.Amount,
             tx.PaymentMode,
-            tx.PaidAt);
+            tx.PaidAt,
+            tx.ProofScreenshotUrl,
+            tx.ApprovalStatus,
+            tx.RejectionReason,
+            tx.ReviewedAt);
 
     public static RentInvoiceDto ToRentInvoiceDto(RentInvoice invoice)
     {
@@ -145,8 +165,8 @@ public static class DomainMappers
             invoice.Stay.GuestUserId,
             invoice.Stay.GuestUser.FullName,
             invoice.Stay.GuestUser.Phone,
-            invoice.Stay.Bed.Room.RoomNumber,
-            invoice.Stay.Bed.BedLabel,
+            invoice.Stay.Bed?.Room.RoomNumber ?? "-",
+            invoice.Stay.Bed?.BedLabel ?? "Unassigned",
             invoice.BillingMonth,
             invoice.BaseRent,
             invoice.ElectricityCharges,

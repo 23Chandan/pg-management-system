@@ -1,230 +1,364 @@
-<%- include('../partials/head') %>
-<%- include('../partials/navbar') %>
+<%- include('../partials/layout', { basePath: '/owner' }) %>
 
-<div class="container-fluid px-3 px-lg-4 py-4">
-    <%- include('../partials/alerts') %>
+<%
+    const fmtInr = (val) => Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const monthlyRevenueCollected = profitLedger ? Number(profitLedger.totalRevenue || 0) : invoices.reduce((s, i) => s + Number(i.amountPaid || 0), 0);
+    const pendingDues = invoices.reduce((s, i) => s + Number(i.balanceDue || 0), 0);
+    const netProfit = profitLedger ? Number(profitLedger.netProfit || 0) : 0;
+    const profitMargin = profitLedger ? Number(profitLedger.profitMarginPercent || 0) : 0;
 
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-        <div>
-            <h4 class="fw-bold mb-0"><i class="bi bi-buildings me-2 text-primary"></i>Owner Portfolio Dashboard</h4>
-            <div class="text-muted small"><%= properties.length %> properties · <%= occupancy.summary.totalBeds %> total beds</div>
+    // Build Revenue vs Expense monthly series for Chart.js
+    const monthSet = new Set();
+    const nowDate = new Date();
+    for (let i = 5; i >= 0; i--) {
+        const d = new Date(nowDate.getFullYear(), nowDate.getMonth() - i, 1);
+        monthSet.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+    invoices.forEach(inv => { if (inv.billingMonth) monthSet.add(inv.billingMonth); });
+    (expenses || []).forEach(exp => { if (exp.expenseDate) monthSet.add(String(exp.expenseDate).slice(0, 7)); });
+    (salaryPayments || []).forEach(sp => { if (sp.month) monthSet.add(sp.month); });
+    const chartMonths = Array.from(monthSet).sort().slice(-6);
+    const revSeries = chartMonths.map(m => {
+        const invRev = invoices.filter(i => i.billingMonth === m).reduce((s, i) => s + Number(i.amountPaid || 0), 0);
+        const onbRev = (onboardingPayments || []).filter(op => op.paymentStatus === 'Paid' && String(op.paidDate || op.createdAt).slice(0, 7) === m)
+            .reduce((s, op) => s + Number(op.amount || 0), 0);
+        return Number((invRev + onbRev).toFixed(2));
+    });
+    const expSeries = chartMonths.map(m => {
+        const propExp = (expenses || []).filter(e => String(e.expenseDate || '').slice(0, 7) === m).reduce((s, e) => s + Number(e.amount || 0), 0);
+        const salExp = (salaryPayments || []).filter(sp => sp.month === m).reduce((s, sp) => s + Number(sp.amountPaid || 0), 0);
+        return Number((propExp + salExp).toFixed(2));
+    });
+    const pendingUpiList = Array.isArray(pendingApprovals) ? pendingApprovals : [];
+%>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h4 class="fw-bold mb-0">Owner Portfolio Dashboard</h4>
+        <div class="text-muted small"><%= properties.length %> propert<%= properties.length === 1 ? 'y' : 'ies' %> · <%= occupancy.summary.totalBeds %> total beds</div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/owner?tab=onboarding" class="btn btn-outline-primary btn-sm"><i class="bi bi-person-plus me-1"></i>Onboard Guest</a>
+        <a href="/owner?tab=operations" class="btn btn-outline-secondary btn-sm"><i class="bi bi-wallet2 me-1"></i>Record Expense</a>
+        <a href="/owner?tab=billing" class="btn btn-primary btn-sm"><i class="bi bi-receipt me-1"></i>Monthly Billing</a>
+    </div>
+</div>
+
+<% if (activeTab === 'bedmap' || activeTab === 'overview') { %>
+    <!-- 4 Owner KPI Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-xl-3">
+            <div class="kpi-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="kpi-label mb-1">Revenue Collected</div>
+                        <div class="kpi-value text-success">INR <%= fmtInr(monthlyRevenueCollected) %></div>
+                        <div class="small text-muted mt-1">Approved rent &amp; onboarding</div>
+                    </div>
+                    <span class="kpi-icon-box bg-success-subtle text-success"><i data-lucide="indian-rupee" style="width:20px;height:20px;"></i></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="kpi-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="kpi-label mb-1">Pending Dues</div>
+                        <div class="kpi-value text-danger">INR <%= fmtInr(pendingDues) %></div>
+                        <div class="small text-muted mt-1"><%= invoices.filter(i => i.status !== 'Paid').length %> open invoice(s)</div>
+                    </div>
+                    <span class="kpi-icon-box bg-danger-subtle text-danger"><i data-lucide="alert-circle" style="width:20px;height:20px;"></i></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="kpi-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="kpi-label mb-1">Occupancy Rate</div>
+                        <div class="kpi-value text-primary"><%= occupancy.summary.occupancyRatePercent %>%</div>
+                        <div class="small text-muted mt-1"><%= occupancy.summary.occupiedBeds %>/<%= occupancy.summary.totalBeds %> beds occupied</div>
+                    </div>
+                    <span class="kpi-icon-box bg-primary-subtle text-primary"><i data-lucide="bed-double" style="width:20px;height:20px;"></i></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="kpi-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="kpi-label mb-1">Net Profit</div>
+                        <div class="kpi-value <%= netProfit >= 0 ? 'text-primary' : 'text-danger' %>">INR <%= fmtInr(netProfit) %></div>
+                        <div class="small text-muted mt-1"><%= profitMargin.toFixed(1) %>% margin after expenses</div>
+                    </div>
+                    <span class="kpi-icon-box bg-warning-subtle text-warning-emphasis"><i data-lucide="trending-up" style="width:20px;height:20px;"></i></span>
+                </div>
+            </div>
         </div>
     </div>
 
-    <ul class="nav nav-pills mb-4 gap-2">
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'bedmap' ? 'active' : '' %>" href="/owner?tab=bedmap">Bed Map</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'properties' ? 'active' : '' %>" href="/owner?tab=properties">Properties &amp; Rooms</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'team' ? 'active' : '' %>" href="/owner?tab=team">Managers</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'staff' ? 'active' : '' %>" href="/owner?tab=staff">Staff</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'bookings' ? 'active' : '' %>" href="/owner?tab=bookings">Bookings &amp; Guests</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'payments' ? 'active' : '' %>" href="/owner?tab=payments">Payment Records / Receipts</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'billing' ? 'active' : '' %>" href="/owner?tab=billing">Billing</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'communications' ? 'active' : '' %>" href="/owner?tab=communications">Festival Broadcast &amp; Logs</a></li>
-    </ul>
-
-    <% if (activeTab === 'bedmap') { %>
-        <%- include('../partials/occupancy-grid', { basePath: '/owner', tabName: 'bedmap' }) %>
-    <% } else if (activeTab === 'properties') { %>
-        <div class="row g-4">
-            <div class="col-lg-4">
-                <div class="panel-card p-4 mb-4">
-                    <h6 class="fw-bold mb-3"><i class="bi bi-building-add me-2 text-primary"></i>Add Property</h6>
-                    <form method="POST" action="/owner/properties" class="row g-2">
-                        <div class="col-12"><input type="text" name="name" class="form-control form-control-sm" placeholder="Property Name" required /></div>
-                        <div class="col-12"><input type="text" name="address" class="form-control form-control-sm" placeholder="Full Address" required /></div>
-                        <div class="col-md-6"><input type="text" name="city" class="form-control form-control-sm" placeholder="City" required /></div>
-                        <div class="col-md-6"><input type="text" name="gstin" class="form-control form-control-sm" placeholder="GSTIN (optional)" /></div>
-                        <div class="col-md-6"><input type="text" name="razorpayKeyId" class="form-control form-control-sm" placeholder="Razorpay Key ID (opt)" /></div>
-                        <div class="col-md-6"><input type="text" name="razorpayKeySecret" class="form-control form-control-sm" placeholder="Razorpay Secret (opt)" /></div>
-                        <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100">Create Property</button></div>
-                    </form>
+    <!-- Chart.js Revenue vs Expense + Pending UPI Approvals Widget -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-7">
+            <div class="pro-card p-3 p-md-4 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h6 class="fw-bold mb-0">Revenue vs. Expenses</h6>
+                        <div class="small text-muted">6-month cashflow across rent, onboarding, bills &amp; payroll</div>
+                    </div>
+                    <a href="/owner?tab=operations" class="small text-decoration-none fw-semibold">Full Ledger →</a>
                 </div>
-
-                <div class="panel-card p-4">
-                    <h6 class="fw-bold mb-3"><i class="bi bi-door-open me-2 text-success"></i>Add Room &amp; Beds</h6>
-                    <form method="POST" action="/ops/rooms" class="row g-2">
-                        <input type="hidden" name="returnTo" value="/owner?tab=properties" />
-                        <div class="col-12">
-                            <select name="propertyId" class="form-select form-select-sm" required>
-                                <% properties.forEach(p => { %>
-                                    <option value="<%= p.id %>"><%= p.name %></option>
-                                <% }) %>
-                            </select>
-                        </div>
-                        <div class="col-6"><input type="text" name="roomNumber" class="form-control form-control-sm" placeholder="Room #" required /></div>
-                        <div class="col-6"><input type="number" name="floor" class="form-control form-control-sm" value="1" required /></div>
-                        <div class="col-12">
-                            <select name="sharingType" class="form-select form-select-sm">
-                                <option value="Single">Single</option>
-                                <option value="Double" selected>Double</option>
-                                <option value="Triple">Triple</option>
-                            </select>
-                        </div>
-                        <div class="col-6"><input type="number" name="baseRent" class="form-control form-control-sm" placeholder="Monthly Rent" value="9500" required /></div>
-                        <div class="col-6"><input type="number" name="securityDeposit" class="form-control form-control-sm" placeholder="Deposit" value="19000" required /></div>
-                        <div class="col-12"><input type="number" name="bedCount" min="1" max="12" class="form-control form-control-sm" value="2" required /></div>
-                        <div class="col-12"><button type="submit" class="btn btn-success btn-sm w-100">Add Room</button></div>
-                    </form>
-                </div>
-            </div>
-
-            <div class="col-lg-8">
-                <div class="row g-3">
-                    <% properties.forEach(p => { %>
-                        <div class="col-md-6">
-                            <div class="panel-card p-3 h-100">
-                                <div class="d-flex justify-content-between align-items-start mb-2">
-                                    <div>
-                                        <h6 class="fw-bold mb-0"><%= p.name %></h6>
-                                        <div class="small text-muted"><%= p.address %>, <%= p.city %></div>
-                                    </div>
-                                    <span class="badge bg-primary-subtle text-primary"><%= p.totalRooms %> Rooms</span>
-                                </div>
-                                <div class="d-flex gap-2 flex-wrap small mt-3">
-                                    <span class="status-pill pill-Available">Avail: <%= p.availableBeds %></span>
-                                    <span class="status-pill pill-Reserved">Res: <%= p.reservedBeds %></span>
-                                    <span class="status-pill pill-Occupied">Occ: <%= p.occupiedBeds %></span>
-                                    <span class="status-pill pill-Maintenance">Maint: <%= p.maintenanceBeds %></span>
-                                </div>
-                            </div>
-                        </div>
-                    <% }) %>
+                <div style="height: 250px;">
+                    <canvas id="ownerRevenueExpenseChart"
+                        data-labels="<%= JSON.stringify(chartMonths) %>"
+                        data-revenue="<%= JSON.stringify(revSeries) %>"
+                        data-expenses="<%= JSON.stringify(expSeries) %>"></canvas>
                 </div>
             </div>
         </div>
-    <% } else if (activeTab === 'team') { %>
-        <div class="row g-4">
-            <div class="col-lg-4">
-                <div class="panel-card p-4">
-                    <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-2 text-primary"></i>Create PG Manager</h6>
-                    <form method="POST" action="/owner/managers" class="row g-2">
-                        <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Full Name" required /></div>
-                        <div class="col-12"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
-                        <div class="col-12"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                        <div class="col-12"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password (min 6)" required /></div>
-                        <div class="col-12">
-                            <label class="form-label small fw-semibold mb-1">Assign Properties</label>
-                            <div class="border rounded p-2">
-                                <% properties.forEach(p => { %>
-                                    <div class="form-check">
-                                        <input class="form-check-input" type="checkbox" name="propertyIds" value="<%= p.id %>" id="ownMgrProp_<%= p.id %>">
-                                        <label class="form-check-label small" for="ownMgrProp_<%= p.id %>"><%= p.name %></label>
-                                    </div>
-                                <% }) %>
-                            </div>
-                        </div>
-                        <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100">Create Manager</button></div>
-                    </form>
+
+        <div class="col-lg-5">
+            <div class="pro-card p-3 p-md-4 h-100 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-check2-square me-2 text-success"></i>Pending UPI Proof Approvals
+                        <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><%= pendingUpiList.length %></span>
+                    </h6>
+                    <a href="/owner?tab=community" class="small text-decoration-none fw-semibold">View All →</a>
                 </div>
-            </div>
-            <div class="col-lg-8">
-                <div class="panel-card p-4">
-                    <h6 class="fw-bold mb-3">Managers (<%= managers.length %>)</h6>
-                    <% managers.forEach(m => { %>
-                        <div class="border rounded p-3 mb-3">
-                            <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
-                                <div>
-                                    <strong><%= m.fullName %></strong> · <span class="text-muted small"><%= m.email %> (<%= m.phone %>)</span>
-                                </div>
-                                <form method="POST" action="/owner/users/<%= m.id %>/status" class="m-0">
-                                    <input type="hidden" name="isActive" value="<%= !m.isActive %>" />
-                                    <button type="submit" class="btn btn-sm <%= m.isActive ? 'btn-outline-warning' : 'btn-outline-success' %>">
-                                        <%= m.isActive ? 'Deactivate' : 'Activate' %>
-                                    </button>
-                                </form>
-                            </div>
-                            <form method="POST" action="/owner/managers/<%= m.id %>/properties" class="d-flex flex-wrap gap-3 align-items-center">
-                                <% properties.forEach(p => { %>
-                                    <div class="form-check m-0">
-                                        <input class="form-check-input" type="checkbox" name="propertyIds" value="<%= p.id %>"
-                                            id="assign_<%= m.id %>_<%= p.id %>"
-                                            <%= (m.assignedPropertyIds || []).includes(p.id) ? 'checked' : '' %> />
-                                        <label class="form-check-label small" for="assign_<%= m.id %>_<%= p.id %>"><%= p.name %></label>
+                <% if (pendingUpiList.length === 0) { %>
+                    <div class="my-auto text-center text-muted small py-4">
+                        <i class="bi bi-check-circle text-success fs-3 d-block mb-1"></i>
+                        All offline UPI receipts are reviewed!
+                    </div>
+                <% } else { %>
+                    <div class="d-flex flex-column gap-2 overflow-auto" style="max-height: 250px;">
+                        <% pendingUpiList.slice(0, 5).forEach(p => { %>
+                            <div class="border rounded-3 p-2 bg-light-subtle">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div class="small">
+                                        <div class="fw-semibold"><%= p.guestName %> <span class="text-muted">· <%= p.bedLabel %></span></div>
+                                        <div class="text-muted"><%= p.billingMonth %> · UTR: <code><%= p.gatewayPaymentId || '-' %></code></div>
                                     </div>
-                                <% }) %>
-                                <button type="submit" class="btn btn-outline-primary btn-sm ms-auto">Save Access</button>
+                                    <div class="fw-bold text-primary small">INR <%= Number(p.amount).toFixed(2) %></div>
+                                </div>
+                                <div class="d-flex gap-1 mt-2 justify-content-end">
+                                    <% if (p.proofScreenshotUrl) { %>
+                                        <a href="<%= p.proofScreenshotUrl %>" target="_blank" class="btn btn-outline-secondary btn-sm py-0 px-2">Proof</a>
+                                    <% } %>
+                                    <form method="POST" action="/ops/invoices/payments/<%= p.id %>/approve" class="m-0">
+                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                        <button type="submit" class="btn btn-success btn-sm py-0 px-2">Approve</button>
+                                    </form>
+                                    <form method="POST" action="/ops/invoices/payments/<%= p.id %>/reject" class="m-0">
+                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Reject</button>
+                                    </form>
+                                </div>
+                            </div>
+                        <% }) %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <!-- Visual Room & Bed Matrix -->
+    <%- include('../partials/occupancy-grid', { basePath: '/owner', tabName: 'bedmap' }) %>
+<% } else if (activeTab === 'properties') { %>
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <div class="pro-card p-4 mb-4">
+                <h6 class="fw-bold mb-3"><i class="bi bi-building-add me-2 text-primary"></i>Add Property</h6>
+                <form method="POST" action="/owner/properties" class="row g-2">
+                    <div class="col-12"><input type="text" name="name" class="form-control form-control-sm" placeholder="Property Name" required /></div>
+                    <div class="col-12"><input type="text" name="address" class="form-control form-control-sm" placeholder="Full Address" required /></div>
+                    <div class="col-md-6"><input type="text" name="city" class="form-control form-control-sm" placeholder="City" required /></div>
+                    <div class="col-md-6"><input type="text" name="gstin" class="form-control form-control-sm" placeholder="GSTIN (optional)" /></div>
+                    <div class="col-12"><input type="text" name="propertyCode" class="form-control form-control-sm" placeholder="QR Code Slug (auto if blank, e.g. SUNRISE-PG)" /></div>
+                    <div class="col-md-6"><input type="text" name="razorpayKeyId" class="form-control form-control-sm" placeholder="Razorpay Key ID (opt)" /></div>
+                    <div class="col-md-6"><input type="text" name="razorpayKeySecret" class="form-control form-control-sm" placeholder="Razorpay Secret (opt)" /></div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100">Create Property</button></div>
+                </form>
+            </div>
+
+            <%- include('../partials/add-room-card', { returnToPath: '/owner?tab=properties' }) %>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="row g-3">
+                <% properties.forEach(p => { %>
+                    <div class="col-md-6">
+                        <div class="pro-card p-3 h-100">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <div>
+                                    <h6 class="fw-bold mb-0"><%= p.name %></h6>
+                                    <div class="small text-muted"><%= p.address %>, <%= p.city %></div>
+                                </div>
+                                <span class="badge bg-primary-subtle text-primary"><%= p.totalRooms %> Rooms</span>
+                            </div>
+                            <div class="d-flex gap-2 flex-wrap small mt-3">
+                                <span class="status-pill pill-Available">Avail: <%= p.availableBeds %></span>
+                                <span class="status-pill pill-Reserved">Res: <%= p.reservedBeds %></span>
+                                <span class="status-pill pill-Occupied">Occ: <%= p.occupiedBeds %></span>
+                                <span class="status-pill pill-Maintenance">Maint: <%= p.maintenanceBeds %></span>
+                            </div>
+                            <% if (p.propertyCode) { %>
+                                <div class="mt-3 pt-2 border-top d-flex justify-content-between align-items-center gap-2 small">
+                                    <div><span class="text-muted">QR Code:</span> <code><%= p.propertyCode %></code></div>
+                                    <a href="/join/<%= encodeURIComponent(p.propertyCode) %>" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2">
+                                        <i class="bi bi-qr-code me-1"></i>Self-Onboarding
+                                    </a>
+                                </div>
+                            <% } %>
+                        </div>
+                    </div>
+                <% }) %>
+            </div>
+        </div>
+    </div>
+<% } else if (activeTab === 'team') { %>
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <div class="pro-card p-4">
+                <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-2 text-primary"></i>Create PG Manager</h6>
+                <form method="POST" action="/owner/managers" class="row g-2">
+                    <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Full Name" required /></div>
+                    <div class="col-12"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
+                    <div class="col-12"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
+                    <div class="col-12"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password (min 6)" required /></div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Assign Properties</label>
+                        <div class="border rounded p-2">
+                            <% properties.forEach(p => { %>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="propertyIds" value="<%= p.id %>" id="ownMgrProp_<%= p.id %>">
+                                    <label class="form-check-label small" for="ownMgrProp_<%= p.id %>"><%= p.name %></label>
+                                </div>
+                            <% }) %>
+                        </div>
+                    </div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100">Create Manager</button></div>
+                </form>
+            </div>
+        </div>
+        <div class="col-lg-8">
+            <div class="pro-card p-4">
+                <h6 class="fw-bold mb-3">Managers (<%= managers.length %>)</h6>
+                <% managers.forEach(m => { %>
+                    <div class="border rounded p-3 mb-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                            <div><strong><%= m.fullName %></strong> · <span class="text-muted small"><%= m.email %> (<%= m.phone %>)</span></div>
+                            <form method="POST" action="/owner/users/<%= m.id %>/status" class="m-0">
+                                <input type="hidden" name="isActive" value="<%= !m.isActive %>" />
+                                <button type="submit" class="btn btn-sm <%= m.isActive ? 'btn-outline-warning' : 'btn-outline-success' %>">
+                                    <%= m.isActive ? 'Deactivate' : 'Activate' %>
+                                </button>
                             </form>
                         </div>
-                    <% }) %>
+                        <form method="POST" action="/owner/managers/<%= m.id %>/properties" class="d-flex flex-wrap gap-3 align-items-center">
+                            <% properties.forEach(p => { %>
+                                <div class="form-check m-0">
+                                    <input class="form-check-input" type="checkbox" name="propertyIds" value="<%= p.id %>"
+                                        id="assign_<%= m.id %>_<%= p.id %>"
+                                        <%= (m.assignedPropertyIds || []).includes(p.id) ? 'checked' : '' %> />
+                                    <label class="form-check-label small" for="assign_<%= m.id %>_<%= p.id %>"><%= p.name %></label>
+                                </div>
+                            <% }) %>
+                            <button type="submit" class="btn btn-outline-primary btn-sm ms-auto">Save Access</button>
+                        </form>
+                    </div>
+                <% }) %>
+            </div>
+        </div>
+    </div>
+<% } else if (activeTab === 'onboarding') { %>
+    <%- include('../partials/onboarding-wizard') %>
+<% } else if (activeTab === 'bookings') { %>
+    <div class="row g-4">
+        <div class="col-12">
+            <div class="pro-card p-3">
+                <h6 class="fw-bold mb-3">Advance Bookings (<%= bookings.length %>)</h6>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light"><tr><th>Guest</th><th>Property / Bed</th><th>Expected</th><th>Token</th><th>Payment</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+                        <tbody>
+                            <% bookings.forEach(b => { %>
+                                <tr>
+                                    <td><strong><%= b.guestName %></strong><div class="text-muted"><%= b.guestPhone %></div></td>
+                                    <td><%= b.propertyName %><div class="text-muted">Room <%= b.roomNumber %> · <%= b.bedLabel %></div></td>
+                                    <td><%= b.expectedCheckInDate %></td>
+                                    <td>INR <%= Number(b.tokenAmount).toFixed(2) %></td>
+                                    <td><span class="status-pill pill-<%= b.paymentStatus %>"><%= b.paymentStatus === 'Paid' ? 'Payment Successful' : b.paymentStatus %></span></td>
+                                    <td><span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span></td>
+                                    <td class="text-end">
+                                        <% if (b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed') { %>
+                                            <button type="button" class="btn btn-success btn-sm"
+                                                data-bs-toggle="modal" data-bs-target="#convertBookingModal"
+                                                data-booking-id="<%= b.id %>" data-bed-label="<%= b.bedLabel %>"
+                                                data-guest-name="<%= b.guestName %>" data-guest-phone="<%= b.guestPhone %>"
+                                                data-token-amount="<%= b.tokenAmount %>">Check-In</button>
+                                            <form method="POST" action="/ops/bookings/<%= b.id %>/cancel" class="d-inline">
+                                                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                                <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
+                                            </form>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
-    <% } else if (activeTab === 'bookings') { %>
-        <div class="row g-4">
-            <div class="col-12">
-                <div class="panel-card p-3">
-                    <h6 class="fw-bold mb-3">Advance Bookings (<%= bookings.length %>)</h6>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0 small">
-                            <thead class="table-light"><tr><th>Guest</th><th>Property / Bed</th><th>Expected</th><th>Token</th><th>Payment</th><th>Status</th><th class="text-end">Action</th></tr></thead>
-                            <tbody>
-                                <% bookings.forEach(b => { %>
-                                    <tr>
-                                        <td><strong><%= b.guestName %></strong><div class="text-muted"><%= b.guestPhone %></div></td>
-                                        <td><%= b.propertyName %><div class="text-muted">Room <%= b.roomNumber %> · <%= b.bedLabel %></div></td>
-                                        <td><%= b.expectedCheckInDate %></td>
-                                        <td>INR <%= Number(b.tokenAmount).toFixed(2) %></td>
-                                        <td><span class="status-pill pill-<%= b.paymentStatus %>"><%= b.paymentStatus %></span></td>
-                                        <td><span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span></td>
-                                        <td class="text-end">
-                                            <% if (b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed') { %>
-                                                <button type="button" class="btn btn-success btn-sm"
-                                                    data-bs-toggle="modal" data-bs-target="#convertBookingModal"
-                                                    data-booking-id="<%= b.id %>" data-bed-label="<%= b.bedLabel %>"
-                                                    data-guest-name="<%= b.guestName %>" data-guest-phone="<%= b.guestPhone %>"
-                                                    data-token-amount="<%= b.tokenAmount %>">Check-In</button>
-                                                <form method="POST" action="/ops/bookings/<%= b.id %>/cancel" class="d-inline">
-                                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                                    <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
-                                                </form>
-                                            <% } %>
-                                        </td>
-                                    </tr>
-                                <% }) %>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-            <div class="col-12">
-                <div class="panel-card p-3">
-                    <h6 class="fw-bold mb-3">Registered Guests (<%= guests.length %>)</h6>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0 small">
-                            <thead class="table-light"><tr><th>Name</th><th>Contact</th><th>Current Bed</th><th>Monthly Rent</th><th class="text-end">Action</th></tr></thead>
-                            <tbody>
-                                <% guests.forEach(g => { %>
-                                    <tr>
-                                        <td class="fw-semibold"><%= g.fullName %></td>
-                                        <td><%= g.email %><div class="text-muted"><%= g.phone %></div></td>
-                                        <td><%= g.activeStay ? `${g.activeStay.propertyName} · ${g.activeStay.bedLabel}` : 'Not checked in' %></td>
-                                        <td><%= g.activeStay ? `INR ${Number(g.activeStay.agreedMonthlyRent).toFixed(2)}` : '-' %></td>
-                                        <td class="text-end">
-                                            <% if (g.activeStay) { %>
-                                                <button type="button" class="btn btn-outline-danger btn-sm"
-                                                    data-bs-toggle="modal" data-bs-target="#checkOutModal"
-                                                    data-stay-id="<%= g.activeStay.id %>" data-guest-name="<%= g.fullName %>"
-                                                    data-bed-label="<%= g.activeStay.bedLabel %>">Check-Out</button>
-                                            <% } %>
-                                        </td>
-                                    </tr>
-                                <% }) %>
-                            </tbody>
-                        </table>
-                    </div>
+        <div class="col-12">
+            <div class="pro-card p-3">
+                <h6 class="fw-bold mb-3">Registered Guests (<%= guests.length %>)</h6>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light"><tr><th>Name</th><th>Contact</th><th>Current Bed</th><th>Monthly Rent</th><th class="text-end">Action</th></tr></thead>
+                        <tbody>
+                            <% guests.forEach(g => { %>
+                                <tr>
+                                    <td class="fw-semibold"><%= g.fullName %></td>
+                                    <td><%= g.email %><div class="text-muted"><%= g.phone %></div></td>
+                                    <td>
+                                        <%= g.activeStay ? `${g.activeStay.propertyName} · ${g.activeStay.bedLabel}` : 'Not checked in' %>
+                                        <% if (g.activeStay && g.activeStay.expectedCheckoutDate) { %>
+                                            <div><span class="badge bg-warning-subtle text-warning-emphasis">Notice: <%= g.activeStay.expectedCheckoutDate %></span></div>
+                                        <% } %>
+                                    </td>
+                                    <td><%= g.activeStay ? `INR ${Number(g.activeStay.agreedMonthlyRent).toFixed(2)}` : '-' %></td>
+                                    <td class="text-end">
+                                        <% if (g.activeStay) { %>
+                                            <button type="button" class="btn btn-outline-danger btn-sm"
+                                                data-bs-toggle="modal" data-bs-target="#checkOutModal"
+                                                data-stay-id="<%= g.activeStay.id %>" data-guest-name="<%= g.fullName %>"
+                                                data-bed-label="<%= g.activeStay.bedLabel %>"
+                                                data-deposit-paid="<%= g.activeStay.depositPaid %>">Check-Out</button>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
-    <% } else if (activeTab === 'staff') { %>
-        <%- include('../partials/staff-section') %>
-    <% } else if (activeTab === 'payments') { %>
-        <%- include('../partials/payments-section', { basePath: '/owner' }) %>
-    <% } else if (activeTab === 'billing') { %>
-        <%- include('../partials/billing-section') %>
-    <% } else if (activeTab === 'communications') { %>
-        <%- include('../partials/communications-section') %>
-    <% } %>
-</div>
+    </div>
+<% } else if (activeTab === 'staff') { %>
+    <%- include('../partials/staff-section') %>
+<% } else if (activeTab === 'payments') { %>
+    <%- include('../partials/payments-section', { basePath: '/owner' }) %>
+<% } else if (activeTab === 'billing') { %>
+    <%- include('../partials/billing-section') %>
+<% } else if (activeTab === 'operations') { %>
+    <%- include('../partials/operations-section', { basePath: '/owner' }) %>
+<% } else if (activeTab === 'community') { %>
+    <%- include('../partials/community-section', { basePath: '/owner' }) %>
+<% } else if (activeTab === 'communications') { %>
+    <%- include('../partials/communications-section') %>
+<% } %>
 
 <%- include('../partials/ops-modals') %>
-<%- include('../partials/footer') %>
+<%- include('../partials/layout-footer') %>

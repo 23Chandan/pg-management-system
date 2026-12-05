@@ -10,6 +10,10 @@ using PgManagement.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var logsDirectory = Path.Combine(builder.Environment.ContentRootPath, "logs");
+Directory.CreateDirectory(logsDirectory);
+builder.Logging.AddProvider(new FileLoggerProvider(logsDirectory));
+
 builder.Configuration.AddJsonFile(
     $"appsettings.{builder.Environment.EnvironmentName}.local.json",
     optional: true,
@@ -42,6 +46,7 @@ builder.Services.AddScoped<IRentCalculationService, RentCalculationService>();
 builder.Services.AddScoped<IRazorpayService, RazorpayService>();
 builder.Services.AddScoped<ICashfreeService, CashfreeService>();
 builder.Services.AddScoped<IOnboardingPaymentService, OnboardingPaymentService>();
+builder.Services.AddScoped<IGuestOnboardingService, GuestOnboardingService>();
 builder.Services.AddScoped<IOnlinePaymentRecorder, OnlinePaymentRecorder>();
 builder.Services.AddScoped<IWhatsAppService, MetaWhatsAppService>();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();

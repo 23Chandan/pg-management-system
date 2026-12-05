@@ -1,7 +1,7 @@
 # Project State
 
-**Last Updated:** 2026-12-02  
-**Current Phase:** PG Staff Management & Multi-Environment Setup (Completed)
+**Last Updated:** 2026-12-05  
+**Current Phase:** Phase 6 — Commercial PG Operations & Profit Ledger (Completed)
 
 ## Stack & Configuration
 - **Backend:** ASP.NET Core Web API (`net10.0`) at `backend/PgManagement.Api.csproj` (`http://localhost:5086` locally; `http://+:8080` in `backend/Dockerfile`)
@@ -44,6 +44,34 @@
 ### PG Staff Management (2026-12-02)
 - **Database & API:** Added `Staff` entity (`ITenantEntity`), `StaffRole` enum, `20261202055346_AddStaffManagement` PostgreSQL migration, and `StaffController` (`GET/POST/PUT/PATCH status/DELETE`) protected by `SuperAdmin,PgOwner` roles with Indian 10-digit mobile validation.
 - **Owner UI:** Added **Staff** navigation/tab in PG Owner dashboard (`frontend/views/partials/staff-section.ejs`, `frontend/routes/ownerRoutes.js`, `frontend/public/js/app.js`) with KPI summary cards (Total Staff, Active Staff, Total Monthly Staff Payroll), search/role/status filters, Add/Edit modal with Indian mobile auto-formatting, and quick Active/Inactive toggle.
+
+### Phase 6: Commercial PG Operations & Profit Ledger (2026-12-05)
+- **Database Entities & Migration (`20261205054517_Phase6CommercialOperations`):**
+  - Added `PropertyExpense` (`ExpenseCategory`: `Electricity`, `Food`, `Maintenance`, `Salary`, `Other`), `StaffSalaryPayment` (linked to `Staff` / `StaffMembers`), `ElectricityReading` (per-room meter reading & per-tenant split), `MaintenanceComplaint` (`ComplaintStatus`: `Open`, `InProgress`, `Resolved`), `FoodMenu` (weekly `DayOfWeek` meal plan), and `PropertyNotice`.
+  - Extended `PgProperty` with unique `PropertyCode`, `GuestStay` with `StayStatus` (`Active`, `PendingVerification`, `CheckedOut`, `Rejected`), nullable `BedId`, `NoticeGivenDate`, `ExpectedCheckoutDate`, `DepositRefundedAmount`, `DamageDeductionAmount`, and `CheckoutNotes`, and `PaymentTransaction` with `ProofScreenshotUrl`, `ApprovalStatus` (`Approved`, `PendingApproval`, `Rejected`), `RejectionReason`, `ReviewedByUserId`, and `ReviewedAt`.
+- **Backend API Endpoints:**
+  - `ExpensesController` (`/api/expenses`, `/api/expenses/profit-ledger` aggregating approved rent payments + paid onboarding payments vs property expenses + staff salary payouts).
+  - `StaffController` (`GET /api/staff/salary-payments`, `POST /api/staff/{id}/pay-salary`).
+  - `ElectricityController` (`/api/electricity` — computes `TotalBill` & `SplitPerTenant` across active room tenants and updates unpaid/partial monthly `RentInvoice.ElectricityCharges`, plus `RentCalculationService` auto-includes existing room readings when generating new monthly/stay invoices).
+  - `ComplaintsController` (`/api/complaints`, `PATCH /api/complaints/{id}/status`), `FoodMenusController` (`/api/food-menus`), `NoticesController` (`/api/notices`).
+  - `GuestsController` (`POST /api/guests/stays/{stayId}/give-notice`, deposit settlement fields on `check-out`, `GET /api/guests/pending-verifications`, `approve-onboarding`, `reject-onboarding`).
+  - `InvoicesController` (`POST /api/invoices/{id}/upi-proof`, `GET /api/invoices/pending-approvals`, `POST /api/invoices/payments/{paymentId}/approve`, `reject`).
+  - `PublicController` (`GET /api/public/pgs`, `GET /api/public/pgs/{propertyCode}`, `POST /api/public/join/{propertyCode}`).
+- **Express BFF & EJS UI (SaaS Pro Redesign):**
+  - Shared design system in `frontend/public/css/pro-theme.css` (`#F8FAFC` canvas, `#FFFFFF` cards with `#E2E8F0` borders, `#4F46E5` Indigo primary, `#10B981` Emerald, `#F59E0B` Amber, `#EF4444` Rose, `Inter` font, Tailwind CSS CDN with `preflight: false`, Bootstrap 5.3, Lucide Icons, Chart.js).
+  - Persistent app shell (`frontend/views/partials/layout.ejs` & `layout-footer.ejs`) featuring a collapsible grouped left sidebar, sticky top header with Property Switcher, Role badge, quick `+ Add Guest` CTA modal, user profile dropdown, mobile offcanvas drawer, and `< 768px` bottom navigation bar.
+  - Role-specific Pro Dashboards:
+    - `SuperAdmin` (`/admin`): 4 platform KPI cards, Owner Approval & Subscription table with quick-impersonate & assign-guest modal, System Activity Feed.
+    - `PgOwner` (`/owner`): 4 KPI cards (Revenue Collected, Pending Dues, Occupancy Rate %, Net Profit), Chart.js Revenue vs. Expense bar chart, Pending UPI Proof Approvals widget, and clickable color-coded Visual Room & Bed Matrix with slide-over `#bedDetailDrawer` (`frontend/views/partials/occupancy-grid.ejs`).
+    - `PgManager` (`/manager`): Action-first operational strip (Today's Check-Ins & Notices, Overdue Rent Queue with 1-click WhatsApp Reminder, Open Maintenance Complaints Queue) + Visual Bed Map with slide-over drawer.
+    - `Guest` (`/guest`): Mobile-first Digital PG ID Card, Current Rent Due card (Pay Online Razorpay, Cashfree, Upload UPI Screenshot), Weekly Food Menu tabs (Mon-Sun), Raise Complaint slide-over drawer, Notice Board, and downloadable Payment History table.
+  - Added `frontend/routes/publicRoutes.js` (`/find-pg` public directory and `/join/:propertyCode` mobile-friendly QR self-onboarding page).
+  - Added `frontend/views/partials/operations-section.ejs` (Profit Ledger, Property Expenses, Electricity Sub-Metering) and `frontend/views/partials/community-section.ejs` (QR Onboarding Approvals, UPI Proof Approvals, Maintenance Complaints, Weekly Food Menu, Property Notice Board) across `SuperAdmin`, `PgOwner`, and `PgManager` dashboards.
+  - Extended `staff-section.ejs` (Pay Salary modal & payout ledger) and `ops-modals.ejs` (deposit settlement check-out modal).
+- **Room Facilities & Two-Mode Guest Onboarding (2026-12-05):**
+  - Updated `Room` (`IsAc`, `HasAttachedBathroom`, nullable `SecurityDeposit`) via migration `20261205063626_RoomFacilitiesAndTwoModeOnboarding`, and updated `Add Room & Beds` (`frontend/views/partials/add-room-card.ejs`) with visible labels above every field, Sharing Type -> bed count auto-sync, AC/Attached Bathroom checkboxes, and removed the deposit box.
+  - Added `GuestOnboardingInvite` entity, `InitialPaymentOption` (`RentAndDeposit`, `RentOnly`), `GuestOnboardingStatus`, `GuestOnboardingService`, `OnboardingInvitesController` (`/api/onboarding-invites/*`), and `PublicController` endpoints (`/api/public/onboard/{token}`, `/api/public/pay/{invoiceId}`).
+  - Built the Two-Mode Guest Onboarding wizard (`frontend/views/partials/onboarding-wizard.ejs` on `tab=onboarding`), public self-onboarding page (`frontend/views/public/onboard-guest.ejs` at `GET/POST /onboard/:token`), and direct invoice checkout page (`frontend/views/public/pay-invoice.ejs` at `GET /pay/:invoiceId` with Cashfree Payment Link & WhatsApp notifications).
 
 ---
 

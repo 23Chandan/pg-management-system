@@ -23,6 +23,7 @@ router.get('/', async (req, res) => {
     const payStatus = req.query.payStatus || '';
     const payMode = req.query.payMode || '';
     const payType = req.query.payType || '';
+    const ledgerMonth = req.query.ledgerMonth || '';
     const api = createApiClient(req.authToken);
 
     try {
@@ -35,7 +36,17 @@ router.get('/', async (req, res) => {
             invoicesRes,
             communicationsRes,
             staffRes,
-            onboardingPaymentsRes
+            onboardingPaymentsRes,
+            expensesRes,
+            profitLedgerRes,
+            salaryPaymentsRes,
+            electricityRes,
+            complaintsRes,
+            foodMenusRes,
+            noticesRes,
+            pendingApprovalsRes,
+            pendingVerificationsRes,
+            onboardingInvitesRes
         ] = await Promise.all([
             api.get('/api/properties'),
             api.get('/api/rooms/occupancy', {
@@ -57,7 +68,42 @@ router.get('/', async (req, res) => {
                     ...(payMode ? { mode: payMode } : {}),
                     ...(payType ? { type: payType } : {})
                 }
-            })
+            }),
+            api.get('/api/expenses', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(ledgerMonth ? { month: ledgerMonth } : {})
+                }
+            }),
+            api.get('/api/expenses/profit-ledger', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(ledgerMonth ? { month: ledgerMonth } : {})
+                }
+            }),
+            api.get('/api/staff/salary-payments', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(ledgerMonth ? { month: ledgerMonth } : {})
+                }
+            }),
+            api.get('/api/electricity', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(ledgerMonth ? { billingMonth: ledgerMonth } : {})
+                }
+            }),
+            api.get('/api/complaints', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/food-menus', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/notices', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/invoices/pending-approvals', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/guests/pending-verifications', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/onboarding-invites', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    frontendBaseUrl: `${req.protocol}://${req.get('host')}`
+                }
+            }).catch(() => ({ data: [] }))
         ]);
 
         return res.render('owner/dashboard', {
@@ -72,8 +118,18 @@ router.get('/', async (req, res) => {
             communications: communicationsRes.data,
             staff: staffRes.data,
             onboardingPayments: onboardingPaymentsRes.data,
-            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType },
-            returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
+            expenses: expensesRes.data,
+            profitLedger: profitLedgerRes.data,
+            salaryPayments: salaryPaymentsRes.data,
+            electricityReadings: electricityRes.data,
+            complaints: complaintsRes.data,
+            foodMenus: foodMenusRes.data,
+            notices: noticesRes.data,
+            pendingApprovals: pendingApprovalsRes.data,
+            pendingVerifications: pendingVerificationsRes.data,
+            onboardingInvites: onboardingInvitesRes.data,
+            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType, ledgerMonth },
+            returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to load Owner dashboard.'));
@@ -92,7 +148,17 @@ router.get('/', async (req, res) => {
             communications: [],
             staff: [],
             onboardingPayments: [],
-            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType },
+            expenses: [],
+            profitLedger: null,
+            salaryPayments: [],
+            electricityReadings: [],
+            complaints: [],
+            foodMenus: [],
+            notices: [],
+            pendingApprovals: [],
+            pendingVerifications: [],
+            onboardingInvites: [],
+            filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType, ledgerMonth },
             returnTo: '/owner'
         });
     }
@@ -111,7 +177,8 @@ router.post('/properties', async (req, res) => {
             city: req.body.city,
             gstin: req.body.gstin || null,
             razorpayKeyId: req.body.razorpayKeyId || null,
-            razorpayKeySecret: req.body.razorpayKeySecret || null
+            razorpayKeySecret: req.body.razorpayKeySecret || null,
+            propertyCode: req.body.propertyCode || null
         });
         setFlash(res, 'success', `Property "${req.body.name}" added.`);
     } catch (err) {
@@ -228,6 +295,23 @@ router.post('/staff/:id/delete', async (req, res) => {
         setFlash(res, 'info', 'Staff member removed.');
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to remove staff member.'));
+    }
+    return res.redirect('/owner?tab=staff');
+});
+
+router.post('/staff/:id/pay-salary', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        await api.post(`/api/staff/${req.params.id}/pay-salary`, {
+            month: req.body.month,
+            amountPaid: Number(req.body.amountPaid),
+            paidDate: req.body.paidDate,
+            paymentMode: req.body.paymentMode,
+            notes: req.body.notes || null
+        });
+        setFlash(res, 'success', `Salary payment recorded for ${req.body.month}.`);
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to record staff salary payment.'));
     }
     return res.redirect('/owner?tab=staff');
 });

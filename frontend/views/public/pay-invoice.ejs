@@ -1,0 +1,86 @@
+<%- include('../partials/head') %>
+<%- include('../partials/navbar') %>
+
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-12 col-md-8 col-lg-6">
+            <%- include('../partials/alerts') %>
+
+            <% if (errorMessage || !invoice) { %>
+                <div class="pro-card p-5 text-center">
+                    <i class="bi bi-exclamation-triangle text-warning fs-1 mb-2 d-block"></i>
+                    <h4 class="fw-bold">Invoice Not Found</h4>
+                    <p class="text-muted"><%= errorMessage || 'Unable to load this invoice.' %></p>
+                    <a href="/login" class="btn btn-primary btn-sm">Go to Login</a>
+                </div>
+            <% } else { %>
+                <div class="pro-card p-4 p-md-5">
+                    <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+                        <div>
+                            <span class="badge bg-primary-subtle text-primary mb-1">Invoice #<%= invoice.invoiceId %></span>
+                            <h4 class="fw-bold mb-0"><%= invoice.propertyName %></h4>
+                            <div class="small text-muted"><%= invoice.propertyAddress %></div>
+                        </div>
+                        <span class="status-pill pill-<%= invoice.status %>"><%= invoice.status %></span>
+                    </div>
+
+                    <div class="row g-2 small mb-4">
+                        <div class="col-6"><span class="text-muted d-block">Guest</span><strong><%= invoice.guestName %></strong></div>
+                        <div class="col-6"><span class="text-muted d-block">Room / Bed</span><strong>Room <%= invoice.roomNumber %> · <%= invoice.bedLabel %></strong></div>
+                        <div class="col-6"><span class="text-muted d-block">Billing Month</span><strong><%= invoice.billingMonth %></strong></div>
+                        <div class="col-6"><span class="text-muted d-block">Due Date</span><strong><%= invoice.dueDate %></strong></div>
+                    </div>
+
+                    <div class="border rounded-3 p-3 bg-light-subtle small mb-4">
+                        <div class="d-flex justify-content-between mb-1"><span>Base Monthly Rent</span><strong>&#8377;<%= Number(invoice.baseRent).toFixed(2) %></strong></div>
+                        <% if (Number(invoice.depositOrOtherCharges) > 0) { %>
+                            <div class="d-flex justify-content-between mb-1"><span>Security Deposit / Initial Charges</span><strong>&#8377;<%= Number(invoice.depositOrOtherCharges).toFixed(2) %></strong></div>
+                        <% } %>
+                        <% if (Number(invoice.electricityCharges) > 0) { %>
+                            <div class="d-flex justify-content-between mb-1"><span>Electricity Charges</span><strong>&#8377;<%= Number(invoice.electricityCharges).toFixed(2) %></strong></div>
+                        <% } %>
+                        <% if (Number(invoice.lateFee) > 0) { %>
+                            <div class="d-flex justify-content-between mb-1"><span>Late Fee</span><strong>&#8377;<%= Number(invoice.lateFee).toFixed(2) %></strong></div>
+                        <% } %>
+                        <% if (Number(invoice.discount) > 0) { %>
+                            <div class="d-flex justify-content-between mb-1 text-success"><span>Discount</span><strong>-&#8377;<%= Number(invoice.discount).toFixed(2) %></strong></div>
+                        <% } %>
+                        <div class="d-flex justify-content-between border-top pt-2 mt-2">
+                            <span class="fw-bold">Balance Due</span>
+                            <span class="fs-4 fw-bold text-primary">&#8377;<%= Number(invoice.balanceDue).toFixed(2) %></span>
+                        </div>
+                    </div>
+
+                    <% if (invoice.status === 'Paid' || Number(invoice.balanceDue) <= 0) { %>
+                        <div class="alert alert-success text-center mb-3">
+                            <i class="bi bi-check-circle-fill me-1"></i>This invoice has been paid in full!
+                        </div>
+                        <a href="/login" class="btn btn-primary w-100">Open Guest Portal</a>
+                    <% } else { %>
+                        <div class="d-grid gap-2">
+                            <% if (invoice.cashfreePaymentLink) { %>
+                                <a href="<%= invoice.cashfreePaymentLink %>" class="btn btn-primary btn-lg fw-semibold">
+                                    <i class="bi bi-lightning-fill me-1"></i>Pay &#8377;<%= Number(invoice.balanceDue).toFixed(2) %> via Cashfree
+                                </a>
+                            <% } else { %>
+                                <form method="POST" action="/pay/<%= invoice.invoiceId %>/cashfree-link" class="m-0">
+                                    <button type="submit" class="btn btn-primary btn-lg w-100 fw-semibold">
+                                        <i class="bi bi-lightning-fill me-1"></i>Pay &#8377;<%= Number(invoice.balanceDue).toFixed(2) %> via Cashfree
+                                    </button>
+                                </form>
+                            <% } %>
+                            <% if (invoice.gatewayOrderId) { %>
+                                <a href="/pay/<%= invoice.invoiceId %>?link_id=<%= encodeURIComponent(invoice.gatewayOrderId) %>" class="btn btn-outline-success">
+                                    <i class="bi bi-arrow-clockwise me-1"></i>Verify Payment Status
+                                </a>
+                            <% } %>
+                            <a href="/login" class="btn btn-outline-secondary">Sign In to Guest Portal</a>
+                        </div>
+                    <% } %>
+                </div>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/footer') %>
