@@ -90,7 +90,7 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
 
-        var (stay, invoice, checkoutUrl, _) = await ActivateStayAndCreateInitialInvoiceAsync(
+        var (stay, invoice, checkoutUrl, directPayUrl) = await ActivateStayAndCreateInitialInvoiceAsync(
             bed.Property,
             bed,
             request.FullName,
@@ -118,14 +118,16 @@ public class GuestOnboardingService : IGuestOnboardingService
         var waResult = await TrySendRegistrationAndPaymentWhatsAppAsync(
             stay,
             invoice,
-            checkoutUrl ?? $"{baseUrl}/pay/{invoice.Id}",
+            directPayUrl,
             cancellationToken);
 
         return new ManualOnboardingResultDto(
             DomainMappers.ToGuestStayDto(stay),
             DomainMappers.ToRentInvoiceDto(invoice),
             checkoutUrl,
-            waResult);
+            waResult,
+            directPayUrl,
+            waResult.WhatsappShareUrl);
     }
 
     public async Task<GuestOnboardingInviteDto> CreateSelfOnboardingInviteAsync(
@@ -265,6 +267,8 @@ public class GuestOnboardingService : IGuestOnboardingService
             .Include(i => i.Property)
             .Include(i => i.Room)
             .Include(i => i.Bed)
+            .Include(i => i.GuestStay)
+                .ThenInclude(s => s!.GuestUser)
             .FirstOrDefaultAsync(i => i.OnboardingToken == normalized, cancellationToken);
 
         if (invite is null)
@@ -273,6 +277,16 @@ public class GuestOnboardingService : IGuestOnboardingService
         }
 
         var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
+        var resolvedBaseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
+        var guestPhone = invite.GuestStay?.GuestUser?.Phone ?? invite.WhatsAppNumber;
+        var directPayPageUrl = invite.InitialInvoiceId.HasValue
+            ? $"{resolvedBaseUrl}/pay/{invite.InitialInvoiceId.Value}"
+            : null;
+        var whatsappShareUrl = directPayPageUrl is not null
+            ? WhatsAppLinkHelper.BuildWhatsAppLink(
+                guestPhone,
+                BuildPaymentShareMessage(invite.Property.Name, invite.Room.RoomNumber, invite.Bed.BedLabel, payable, directPayPageUrl))
+            : null;
 
         return new PublicOnboardingInviteDetailDto(
             invite.OnboardingToken,
@@ -293,7 +307,10 @@ public class GuestOnboardingService : IGuestOnboardingService
             payable,
             invite.OnboardingStatus.ToString(),
             invite.InitialInvoiceId,
-            invite.CheckoutPaymentUrl);
+            invite.CheckoutPaymentUrl,
+            directPayPageUrl,
+            guestPhone,
+            whatsappShareUrl);
     }
 
     public async Task<CompleteSelfOnboardingResponseDto> CompleteSelfOnboardingAsync(
@@ -365,7 +382,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         var waResult = await TrySendRegistrationAndPaymentWhatsAppAsync(
             stay,
             invoice,
-            checkoutUrl ?? directPayUrl,
+            directPayUrl,
             cancellationToken);
 
         var optionLabel = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit
@@ -381,7 +398,8 @@ public class GuestOnboardingService : IGuestOnboardingService
             checkoutUrl ?? directPayUrl,
             directPayUrl,
             waResult,
-            "Registration complete! Your bed is now active and your online payment link has been sent to WhatsApp.");
+            "Registration complete! Your bed is now active. Pay online now or save your payment link on WhatsApp.",
+            waResult.WhatsappShareUrl);
     }
 
     private async Task<(GuestStay Stay, RentInvoice Invoice, string? CheckoutUrl, string DirectPayUrl)> ActivateStayAndCreateInitialInvoiceAsync(
@@ -568,17 +586,9 @@ public class GuestOnboardingService : IGuestOnboardingService
         string frontendBaseUrl,
         CancellationToken cancellationToken)
     {
-        var onboardUrl = $"{frontendBaseUrl}/onboard/{invite.OnboardingToken}";
-        var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
-        var optionText = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit
-            ? $"Rent ₹{invite.AgreedMonthlyRent:F0} + Deposit ₹{invite.SecurityDepositAmount:F0}"
-            : $"Rent ₹{invite.AgreedMonthlyRent:F0} Only";
-
-        var message =
-            $"Welcome to {invite.Property.Name}, {invite.GuestName}!\n" +
-            $"Your Bed {invite.Bed.BedLabel} (Room {invite.Room.RoomNumber}) has been reserved for Check-In on {invite.CheckInDate:yyyy-MM-dd}.\n" +
-            $"Initial Payable: ₹{payable:F2} ({optionText}).\n" +
-            $"Please complete your self-onboarding form here:\n{onboardUrl}";
+        var onboardUrl = $"{frontendBaseUrl.TrimEnd('/')}/onboard/{invite.OnboardingToken}";
+        var message = BuildOnboardingInviteMessage(invite, onboardUrl);
+        var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(invite.WhatsAppNumber, message);
 
         try
         {
@@ -597,12 +607,14 @@ public class GuestOnboardingService : IGuestOnboardingService
                 result.UsedTemplateFallback,
                 result.MetaErrorCode,
                 result.ErrorMessage,
-                message);
+                message,
+                result.WhatsAppShareUrl ?? shareUrl,
+                result.Provider);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to dispatch WhatsApp onboarding invite #{InviteId}.", invite.Id);
-            return new WhatsAppDispatchResponseDto(false, false, invite.WhatsAppNumber, null, null, false, null, ex.Message, message);
+            return new WhatsAppDispatchResponseDto(false, false, invite.WhatsAppNumber, null, null, false, null, ex.Message, message, shareUrl);
         }
     }
 
@@ -613,10 +625,10 @@ public class GuestOnboardingService : IGuestOnboardingService
         CancellationToken cancellationToken)
     {
         var guest = stay.GuestUser;
-        var message =
-            $"Hello {guest.FullName}, your registration at {stay.Property.Name} (Room {stay.Bed?.Room.RoomNumber ?? "-"}, Bed {stay.Bed?.BedLabel ?? "-"}) is confirmed!\n" +
-            $"Total Amount Payable: ₹{invoice.TotalAmount:F2}\n" +
-            $"Complete your initial payment online here:\n{paymentUrl}";
+        var roomNumber = stay.Bed?.Room.RoomNumber ?? "-";
+        var bedLabel = stay.Bed?.BedLabel ?? "-";
+        var message = BuildPaymentShareMessage(stay.Property.Name, roomNumber, bedLabel, invoice.TotalAmount, paymentUrl);
+        var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(guest.Phone, message);
 
         try
         {
@@ -648,14 +660,27 @@ public class GuestOnboardingService : IGuestOnboardingService
                 result.UsedTemplateFallback,
                 result.MetaErrorCode,
                 result.ErrorMessage,
-                message);
+                message,
+                result.WhatsAppShareUrl ?? shareUrl,
+                result.Provider);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to send post-onboarding WhatsApp payment link for Stay #{StayId}.", stay.Id);
-            return new WhatsAppDispatchResponseDto(false, false, guest.Phone, null, null, false, null, ex.Message, message);
+            return new WhatsAppDispatchResponseDto(false, false, guest.Phone, null, null, false, null, ex.Message, message, shareUrl);
         }
     }
+
+    public static string BuildOnboardingInviteMessage(GuestOnboardingInvite invite, string onboardingUrl) =>
+        $"Welcome to {invite.Property.Name}, {invite.GuestName}! Your bed ({invite.Room.RoomNumber}-{invite.Bed.BedLabel}) is reserved. Please complete your registration here: {onboardingUrl}";
+
+    public static string BuildPaymentShareMessage(
+        string propertyName,
+        string roomNumber,
+        string bedLabel,
+        decimal amount,
+        string directPayUrl) =>
+        $"PG Payment Link - {propertyName} (Room {roomNumber}-{bedLabel}): Total Amount Payable INR {amount:F2}. Complete your payment online here: {directPayUrl}";
 
     public static GuestOnboardingInviteDto ToInviteDto(
         GuestOnboardingInvite invite,
@@ -663,6 +688,10 @@ public class GuestOnboardingService : IGuestOnboardingService
         WhatsAppDispatchResponseDto? dispatch = null)
     {
         var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
+        var onboardingUrl = $"{frontendBaseUrl.TrimEnd('/')}/onboard/{invite.OnboardingToken}";
+        var inviteMessage = BuildOnboardingInviteMessage(invite, onboardingUrl);
+        var whatsappShareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(invite.WhatsAppNumber, inviteMessage);
+
         return new GuestOnboardingInviteDto(
             invite.Id,
             invite.PropertyId,
@@ -681,14 +710,15 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.InitialPaymentOption,
             payable,
             invite.OnboardingToken,
-            $"{frontendBaseUrl.TrimEnd('/')}/onboard/{invite.OnboardingToken}",
+            onboardingUrl,
             invite.OnboardingStatus,
             invite.GuestStayId,
             invite.InitialInvoiceId,
             invite.CheckoutPaymentUrl,
             invite.CreatedAt,
             invite.CompletedAt,
-            dispatch);
+            dispatch,
+            whatsappShareUrl);
     }
 
     private static decimal ComputeInitialPayable(

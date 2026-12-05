@@ -72,6 +72,11 @@
   - Updated `Room` (`IsAc`, `HasAttachedBathroom`, nullable `SecurityDeposit`) via migration `20261205063626_RoomFacilitiesAndTwoModeOnboarding`, and updated `Add Room & Beds` (`frontend/views/partials/add-room-card.ejs`) with visible labels above every field, Sharing Type -> bed count auto-sync, AC/Attached Bathroom checkboxes, and removed the deposit box.
   - Added `GuestOnboardingInvite` entity, `InitialPaymentOption` (`RentAndDeposit`, `RentOnly`), `GuestOnboardingStatus`, `GuestOnboardingService`, `OnboardingInvitesController` (`/api/onboarding-invites/*`), and `PublicController` endpoints (`/api/public/onboard/{token}`, `/api/public/pay/{invoiceId}`).
   - Built the Two-Mode Guest Onboarding wizard (`frontend/views/partials/onboarding-wizard.ejs` on `tab=onboarding`), public self-onboarding page (`frontend/views/public/onboard-guest.ejs` at `GET/POST /onboard/:token`), and direct invoice checkout page (`frontend/views/public/pay-invoice.ejs` at `GET /pay/:invoiceId` with Cashfree Payment Link & WhatsApp notifications).
+- **Zero-API `wa.me` Click-to-Chat WhatsApp Delivery (2026-12-05):**
+  - Added `WhatsApp:Provider` defaulting to `"WaLink"` in `WhatsAppOptions`, `backend/appsettings.json`, and `backend/appsettings.Development.json` so `MetaWhatsAppService` bypasses Meta Cloud API (`401`/`131031` errors) and returns ready-to-click `wa.me` share links (`WhatsAppLinkHelper.BuildWhatsAppLink` in `backend/Services/WhatsAppLinkHelper.cs` and `buildWhatsAppLink` in `frontend/services/whatsappHelper.js` / `frontend/public/js/app.js`).
+  - `GuestOnboardingInviteDto`, `CompleteSelfOnboardingResponseDto`, and `PublicOnboardingInviteDetailDto` return `whatsappShareUrl` alongside `onboardingUrl` / `directPayPageUrl`.
+  - Owner/Manager dashboard (`frontend/views/partials/whatsapp-share-banner.ejs`, `frontend/views/partials/onboarding-wizard.ejs`, and Bed Matrix drawer) renders prominent green **"Send on WhatsApp"** (`target="_blank"`) buttons (with optional new-tab auto-open after invite creation) and suppresses Meta API error banners when `Provider="WaLink"`.
+  - Public completion screen (`/onboard/:token`) renders **"Pay Now Online"** (`/pay/{invoiceId}`) and **"Share Payment Link on WhatsApp"** (`https://wa.me/{guestPhone}?text=...`) buttons.
 
 ---
 

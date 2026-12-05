@@ -596,7 +596,9 @@ public class OnboardingPaymentService : IOnboardingPaymentService
                 result.UsedTemplateFallback,
                 result.MetaErrorCode,
                 result.ErrorMessage,
-                message);
+                message,
+                result.WhatsAppShareUrl ?? WhatsAppLinkHelper.BuildWhatsAppLink(payment.GuestPhone, message),
+                result.Provider);
         }
         catch (Exception ex)
         {

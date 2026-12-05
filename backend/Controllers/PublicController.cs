@@ -287,9 +287,11 @@ public class PublicController : ControllerBase
     }
 
     [HttpGet("onboard/{token}")]
-    public async Task<ActionResult<PublicOnboardingInviteDetailDto>> GetInviteByToken(string token)
+    public async Task<ActionResult<PublicOnboardingInviteDetailDto>> GetInviteByToken(
+        string token,
+        [FromQuery] string? frontendBaseUrl = null)
     {
-        var detail = await _onboardingService.GetPublicInviteByTokenAsync(token, "http://localhost:3000");
+        var detail = await _onboardingService.GetPublicInviteByTokenAsync(token, frontendBaseUrl ?? string.Empty);
         if (detail is null)
         {
             return NotFound(new { message = "Onboarding invite link is invalid or expired." });
@@ -308,7 +310,7 @@ public class PublicController : ControllerBase
             var result = await _onboardingService.CompleteSelfOnboardingAsync(
                 token,
                 request,
-                request.FrontendBaseUrl ?? "http://localhost:3000");
+                request.FrontendBaseUrl ?? string.Empty);
             return Ok(result);
         }
         catch (KeyNotFoundException ex)

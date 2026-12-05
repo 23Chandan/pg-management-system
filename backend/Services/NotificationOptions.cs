@@ -4,6 +4,7 @@ public class WhatsAppOptions
 {
     public const string SectionName = "WhatsApp";
 
+    public string Provider { get; set; } = "WaLink";
     public bool Enabled { get; set; } = false;
     public string ApiVersion { get; set; } = "v25.0";
     public string PhoneNumberId { get; set; } = string.Empty;
@@ -13,6 +14,10 @@ public class WhatsAppOptions
     public string DefaultTemplateLanguage { get; set; } = "en_US";
     public bool FallbackToTemplateOn131047 { get; set; } = true;
     public bool SimulateWhenDisabled { get; set; } = true;
+
+    public bool IsWaLinkProvider =>
+        string.IsNullOrWhiteSpace(Provider) ||
+        string.Equals(Provider.Trim(), "WaLink", StringComparison.OrdinalIgnoreCase);
 }
 
 public class SmtpOptions

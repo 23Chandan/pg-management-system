@@ -486,7 +486,9 @@ public class InvoicesController : ControllerBase
             result.UsedTemplateFallback,
             result.MetaErrorCode,
             result.ErrorMessage,
-            message));
+            message,
+            result.WhatsAppShareUrl ?? WhatsAppLinkHelper.BuildWhatsAppLink(guest.Phone, message),
+            result.Provider));
     }
 
     [HttpPost("{id:int}/razorpay-order")]

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using PgManagement.Api.Domain.Enums;
 
 namespace PgManagement.Api.DTOs;
@@ -59,13 +60,16 @@ public record GuestOnboardingInviteDto(
     string? CheckoutPaymentUrl,
     DateTime CreatedAt,
     DateTime? CompletedAt,
-    WhatsAppDispatchResponseDto? WhatsAppDispatch = null);
+    WhatsAppDispatchResponseDto? WhatsAppDispatch = null,
+    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
 
 public record ManualOnboardingResultDto(
     GuestStayDto Stay,
     RentInvoiceDto InitialInvoice,
     string? CheckoutPaymentUrl,
-    WhatsAppDispatchResponseDto? WhatsAppDispatch);
+    WhatsAppDispatchResponseDto? WhatsAppDispatch,
+    string? DirectPayPageUrl = null,
+    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
 
 public record PublicOnboardingInviteDetailDto(
     string OnboardingToken,
@@ -86,7 +90,10 @@ public record PublicOnboardingInviteDetailDto(
     decimal TotalPayableAmount,
     string OnboardingStatus,
     int? InitialInvoiceId,
-    string? CheckoutPaymentUrl);
+    string? CheckoutPaymentUrl,
+    string? DirectPayPageUrl = null,
+    string? GuestPhone = null,
+    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
 
 public record CompleteSelfOnboardingRequest(
     [Required, MaxLength(150)] string FullName,
@@ -113,7 +120,8 @@ public record CompleteSelfOnboardingResponseDto(
     string CheckoutPaymentUrl,
     string DirectPayPageUrl,
     WhatsAppDispatchResponseDto? WhatsAppDispatch,
-    string Message);
+    string Message,
+    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
 
 public record PublicPayInvoiceDto(
     int InvoiceId,
