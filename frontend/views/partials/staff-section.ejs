@@ -130,7 +130,63 @@
         <% } %>
     </div>
 
-    <div class="table-responsive">
+    <!-- Mobile Staff Cards (< 768px) -->
+    <div class="d-md-none d-flex flex-column gap-3 mb-2">
+        <% if (staffList.length === 0) { %>
+            <div class="text-center text-muted small py-3">No staff members added yet.</div>
+        <% } else { %>
+            <% staffList.forEach(s => {
+                const rawTen = String(s.phone || '').replace(/\D/g, '').slice(-10);
+            %>
+                <div class="pgms-mobile-summary-card staff-row"
+                    data-property-id="<%= s.propertyId %>"
+                    data-role="<%= s.role %>"
+                    data-status="<%= s.isActive ? 'active' : 'inactive' %>"
+                    data-search="<%= `${s.fullName} ${s.phone} ${s.email || ''} ${s.role} ${s.propertyName} ${s.idProofType || ''} ${s.idProofNumber || ''}`.toLowerCase() %>">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <div>
+                            <div class="fw-bold"><%= s.fullName %></div>
+                            <div class="small text-muted"><%= s.role %> · <%= s.propertyName %></div>
+                            <div class="small text-muted"><%= formatIndianPhone(s.phone) %></div>
+                        </div>
+                        <span class="status-pill <%= s.isActive ? 'pill-Available' : 'pill-Maintenance' %>">
+                            <%= s.isActive ? 'Active' : 'Inactive' %>
+                        </span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center small mb-3">
+                        <span>Monthly Salary</span>
+                        <strong class="fs-6">&#8377;<%= formatInr(s.monthlySalary) %></strong>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-outline-success btn-sm flex-fill"
+                            data-bs-toggle="modal" data-bs-target="#paySalaryModal"
+                            data-staff-id="<%= s.id %>" data-staff-name="<%= s.fullName %>" data-monthly-salary="<%= s.monthlySalary %>">
+                            Pay Salary
+                        </button>
+                        <button type="button" class="btn btn-outline-primary btn-sm flex-fill"
+                            data-bs-toggle="modal" data-bs-target="#staffModal"
+                            data-mode="edit"
+                            data-staff-id="<%= s.id %>"
+                            data-full-name="<%= s.fullName %>"
+                            data-phone="<%= rawTen %>"
+                            data-email="<%= s.email || '' %>"
+                            data-role="<%= s.role %>"
+                            data-property-id="<%= s.propertyId %>"
+                            data-shift-timings="<%= s.shiftTimings || '' %>"
+                            data-monthly-salary="<%= s.monthlySalary %>"
+                            data-joining-date="<%= s.joiningDate %>"
+                            data-id-proof-type="<%= s.idProofType || '' %>"
+                            data-id-proof-number="<%= s.idProofNumber || '' %>"
+                            data-is-active="<%= s.isActive %>">
+                            Edit
+                        </button>
+                    </div>
+                </div>
+            <% }) %>
+        <% } %>
+    </div>
+
+    <div class="table-responsive d-none d-md-block">
         <table class="table table-hover align-middle mb-0 small">
             <thead class="table-light">
                 <tr>
@@ -250,7 +306,32 @@
         <i class="bi bi-wallet2 me-2 text-success"></i>Staff Salary Payments Ledger
         <span class="badge bg-light text-dark border ms-1"><%= salaryList.length %></span>
     </h6>
-    <div class="table-responsive">
+    <!-- Mobile Salary Cards (< 768px) -->
+    <div class="d-md-none d-flex flex-column gap-3 mb-2">
+        <% if (salaryList.length === 0) { %>
+            <div class="text-center text-muted small py-3">No staff salary payouts recorded yet.</div>
+        <% } else { %>
+            <% salaryList.forEach(sp => { %>
+                <div class="pgms-mobile-summary-card">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                        <div>
+                            <div class="fw-bold"><%= sp.staffName %></div>
+                            <div class="small text-muted"><%= sp.staffRole %> · <%= sp.propertyName %></div>
+                        </div>
+                        <strong class="text-success">&#8377;<%= formatInr(sp.amountPaid) %></strong>
+                    </div>
+                    <div class="small text-muted">
+                        Month: <strong><%= sp.month %></strong> · Paid: <%= sp.paidDate %> · <%= sp.paymentMode %>
+                    </div>
+                    <% if (sp.notes) { %>
+                        <div class="small text-muted mt-1"><%= sp.notes %></div>
+                    <% } %>
+                </div>
+            <% }) %>
+        <% } %>
+    </div>
+
+    <div class="table-responsive d-none d-md-block">
         <table class="table table-sm align-middle mb-0 small">
             <thead class="table-light">
                 <tr><th>Paid Date</th><th>Month</th><th>Staff Member</th><th>Property</th><th>Mode</th><th>Notes</th><th class="text-end">Amount Paid</th></tr>

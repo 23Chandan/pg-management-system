@@ -1,6 +1,6 @@
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
-const { requireAuth, requireRole } = require('../middleware/authMiddleware');
+const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash, setPaymentConfirmation, setPaidReceipt, setWhatsAppShareBanner } = require('../middleware/flash');
 const { buildWhatsAppLink } = require('../services/whatsappHelper');
 
@@ -47,6 +47,7 @@ router.post('/rooms', requireRole('SuperAdmin', 'PgOwner'), async (req, res) => 
         });
         setFlash(res, 'success', `Room ${req.body.roomNumber} created successfully.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to create room.'));
     }
 
@@ -63,6 +64,7 @@ router.post('/beds/:id/status', async (req, res) => {
         });
         setFlash(res, 'success', `Bed status updated to ${req.body.status}.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update bed status.'));
     }
 
@@ -96,6 +98,7 @@ router.post('/bookings', async (req, res) => {
             setFlash(res, 'success', 'Advance booking created and bed locked to Reserved.');
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to create advance booking.'));
     }
 
@@ -112,6 +115,7 @@ router.post('/bookings/:id/payment', async (req, res) => {
         });
         setFlash(res, 'success', 'Booking payment status updated.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update booking payment.'));
     }
 
@@ -128,6 +132,7 @@ router.post('/bookings/:id/cancel', async (req, res) => {
         });
         setFlash(res, 'info', 'Booking cancelled and bed unlocked to Available.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to cancel booking.'));
     }
 
@@ -153,6 +158,7 @@ router.post('/bookings/:id/check-in', async (req, res) => {
         });
         setFlash(res, 'success', 'Booking checked in! Guest stay is active and bed is Occupied.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to check in booking.'));
     }
 
@@ -188,6 +194,7 @@ router.post('/guests/register', async (req, res) => {
             setFlash(res, 'success', `Guest account created for ${req.body.fullName}.`);
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to register guest account.'));
     }
 
@@ -226,6 +233,7 @@ router.post('/guests/check-in', async (req, res) => {
             setFlash(res, 'success', 'Walk-in guest checked in and bed marked Occupied.');
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to complete guest check-in.'));
     }
 
@@ -253,6 +261,7 @@ router.post('/onboarding-payments/:id/verify', async (req, res) => {
             );
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to verify Cashfree payment link status.'));
     }
 
@@ -270,6 +279,7 @@ router.post('/onboarding-payments/:id/mark-cash-paid', async (req, res) => {
         setPaidReceipt(res, data);
         setFlash(res, 'success', `Payment Successful! Cash payment for ${data.guestName} (INR ${Number(data.amount).toFixed(2)}) marked as Paid.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to mark cash payment as paid.'));
     }
 
@@ -302,6 +312,7 @@ router.post('/onboarding-payments/:id/send-reminder', async (req, res) => {
             setFlash(res, 'danger', data.errorMessage || 'WhatsApp reminder failed.');
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to send WhatsApp reminder.'));
     }
 
@@ -326,6 +337,7 @@ router.post('/onboarding-payments/send-due-reminders', async (req, res) => {
             `Pending payment reminders: ${data.sentCount}/${data.totalPending} sent, ${data.failedCount} failed, ${data.templateFallbackCount} template fallback(s).`
         );
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to send pending payment reminders.'));
     }
 
@@ -350,6 +362,7 @@ router.post('/onboarding-payments/sync-pending', async (req, res) => {
         }
         return res.json(data);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         return res.status(err.response?.status || 400).json({ message: extractApiError(err) });
     }
 });
@@ -372,6 +385,7 @@ router.post('/stays/:stayId/check-out', async (req, res) => {
         });
         setFlash(res, 'success', 'Guest checked out, deposit settlement recorded, and bed status updated.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to check out guest.'));
     }
 
@@ -393,6 +407,7 @@ router.post('/invoices/generate-monthly', async (req, res) => {
             `Monthly billing (${data.billingMonth}): created ${data.createdCount} invoice(s), skipped ${data.skippedExistingCount}.`
         );
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to generate monthly invoices.'));
     }
 
@@ -413,6 +428,7 @@ router.post('/invoices/generate-for-stay', async (req, res) => {
         });
         setFlash(res, 'success', 'Pro-rata/monthly invoice generated for stay.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to generate stay invoice.'));
     }
 
@@ -434,6 +450,7 @@ router.post('/invoices/apply-late-fees', async (req, res) => {
             `Late fee run (${data.asOfDate}): updated ${data.updatedInvoicesCount} invoice(s), added INR ${data.totalLateFeesAdded}.`
         );
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to apply late fees.'));
     }
 
@@ -453,6 +470,7 @@ router.post('/invoices/preview-pro-rata', async (req, res) => {
         });
         return res.json(data);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         return res.status(err.response?.status || 400).json({ message: extractApiError(err) });
     }
 });
@@ -470,6 +488,7 @@ router.post('/invoices/:id/charges', async (req, res) => {
         });
         setFlash(res, 'success', 'Invoice charges updated.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update invoice charges.'));
     }
 
@@ -488,6 +507,7 @@ router.post('/invoices/:id/manual-payment', async (req, res) => {
         });
         setFlash(res, 'success', `Recorded payment of INR ${req.body.amount}.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to record manual payment.'));
     }
 
@@ -517,6 +537,7 @@ router.post('/invoices/:id/send-reminder', async (req, res) => {
             setFlash(res, 'danger', data.errorMessage || 'Failed to send WhatsApp rent reminder.');
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to send WhatsApp rent reminder.'));
     }
 
@@ -549,6 +570,7 @@ router.post('/communications/festival-broadcast', async (req, res) => {
             `${data.festivalName} broadcast sent to ${data.totalRecipients} guest(s): ${data.sentCount} delivered, ${data.failedCount} failed.`
         );
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to send festival broadcast.'));
     }
 
@@ -571,6 +593,7 @@ router.post('/communications/run-daily-jobs', async (req, res) => {
             `Daily worker (${data.asOfDate}): T-3 reminders=${data.tMinus3RemindersSent}, Overdue=${data.overdueRemindersSent}, Birthdays=${data.birthdayWishesSent}, Failed=${data.failedCount}.`
         );
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to run daily notification jobs.'));
     }
 
@@ -611,6 +634,7 @@ router.post('/communications/test-whatsapp', async (req, res) => {
             );
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to send test WhatsApp message.'));
     }
 
@@ -632,6 +656,7 @@ router.post('/expenses', async (req, res) => {
         });
         setFlash(res, 'success', 'Property expense recorded in ledger.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to record property expense.'));
     }
 
@@ -646,6 +671,7 @@ router.post('/expenses/:id/delete', requireRole('SuperAdmin', 'PgOwner'), async 
         await api.delete(`/api/expenses/${req.params.id}`);
         setFlash(res, 'info', 'Expense record deleted.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to delete expense record.'));
     }
 
@@ -670,6 +696,7 @@ router.post('/electricity', async (req, res) => {
             `Room ${data.roomNumber} (${data.billingMonth}): ${data.unitsConsumed} units = INR ${Number(data.totalBill).toFixed(2)} (INR ${Number(data.splitPerTenant).toFixed(2)}/tenant across ${data.activeTenantsCount} active tenant(s); updated ${data.updatedInvoicesCount} invoice(s)).`
         );
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to record electricity reading.'));
     }
 
@@ -690,6 +717,7 @@ router.post('/complaints', async (req, res) => {
         });
         setFlash(res, 'success', 'Maintenance complaint logged.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to log maintenance complaint.'));
     }
 
@@ -707,6 +735,7 @@ router.post('/complaints/:id/status', async (req, res) => {
         });
         setFlash(res, 'success', `Complaint marked as ${req.body.status}.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update complaint status.'));
     }
 
@@ -727,6 +756,7 @@ router.post('/food-menus', async (req, res) => {
         });
         setFlash(res, 'success', `Food menu updated for ${req.body.dayOfWeek}.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to save food menu.'));
     }
 
@@ -745,6 +775,7 @@ router.post('/notices', async (req, res) => {
         });
         setFlash(res, 'success', 'Notice posted to property notice board.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to publish notice.'));
     }
 
@@ -759,6 +790,7 @@ router.post('/notices/:id/delete', async (req, res) => {
         await api.delete(`/api/notices/${req.params.id}`);
         setFlash(res, 'info', 'Notice removed.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to delete notice.'));
     }
 
@@ -773,6 +805,7 @@ router.post('/invoices/payments/:paymentId/approve', async (req, res) => {
         await api.post(`/api/invoices/payments/${req.params.paymentId}/approve`);
         setFlash(res, 'success', 'UPI payment proof approved and invoice balance updated.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to approve UPI payment proof.'));
     }
 
@@ -789,6 +822,7 @@ router.post('/invoices/payments/:paymentId/reject', async (req, res) => {
         });
         setFlash(res, 'info', 'UPI payment proof rejected.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to reject UPI payment proof.'));
     }
 
@@ -808,6 +842,7 @@ router.post('/stays/:stayId/approve-onboarding', async (req, res) => {
         });
         setFlash(res, 'success', 'QR Self-Onboarding approved! Bed assigned and guest stay activated.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to approve onboarding request.'));
     }
 
@@ -822,6 +857,7 @@ router.post('/stays/:stayId/reject-onboarding', async (req, res) => {
         await api.post(`/api/guests/stays/${req.params.stayId}/reject-onboarding`);
         setFlash(res, 'info', 'QR Self-Onboarding request rejected.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to reject onboarding request.'));
     }
 
@@ -878,6 +914,7 @@ router.post('/onboarding/manual', async (req, res) => {
             `Guest ${data.stay.guestName} onboarded to Bed ${data.stay.bedLabel}! Invoice #${data.initialInvoice.id} (INR ${Number(data.initialInvoice.totalAmount).toFixed(2)}) created. ${waInfo}`
         );
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to complete manual guest onboarding.'));
     }
 
@@ -923,6 +960,7 @@ router.post('/onboarding/invite', async (req, res) => {
             `Bed ${data.roomNumber}-${data.bedLabel} reserved for ${data.guestName}! ${waStatus}`
         );
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to send self-onboarding invite.'));
     }
 
@@ -958,6 +996,7 @@ router.post('/onboarding/:id/resend', async (req, res) => {
             setFlash(res, 'success', `Onboarding link ready for ${data.guestName}. Click "Send on WhatsApp" below to send via WhatsApp.`);
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to prepare WhatsApp invite link.'));
     }
 
@@ -972,6 +1011,7 @@ router.post('/onboarding/:id/cancel', async (req, res) => {
         await api.post(`/api/onboarding-invites/${req.params.id}/cancel`);
         setFlash(res, 'info', 'Onboarding invite cancelled and bed released back to Available.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to cancel onboarding invite.'));
     }
 

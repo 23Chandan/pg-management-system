@@ -21,7 +21,7 @@ function resolveCookieConfig() {
     return { secure, sameSite };
 }
 
-function cookieOptions(maxAgeMs = 8 * 60 * 60 * 1000) {
+function cookieOptions(maxAgeMs = 10 * 60 * 1000) {
     const { secure, sameSite } = resolveCookieConfig();
     return {
         httpOnly: true,

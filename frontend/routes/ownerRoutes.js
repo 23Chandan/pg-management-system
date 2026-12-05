@@ -1,6 +1,6 @@
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
-const { requireAuth, requireRole } = require('../middleware/authMiddleware');
+const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
 
 const router = express.Router();
@@ -132,6 +132,7 @@ router.get('/', async (req, res) => {
             returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to load Owner dashboard.'));
         return res.render('owner/dashboard', {
             title: 'Owner Dashboard',
@@ -182,6 +183,7 @@ router.post('/properties', async (req, res) => {
         });
         setFlash(res, 'success', `Property "${req.body.name}" added.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to create property.'));
     }
     return res.redirect('/owner?tab=properties');
@@ -200,6 +202,7 @@ router.post('/managers', async (req, res) => {
         });
         setFlash(res, 'success', `Manager "${req.body.fullName}" created and assigned.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to create manager.'));
     }
     return res.redirect('/owner?tab=team');
@@ -213,6 +216,7 @@ router.post('/managers/:id/properties', async (req, res) => {
         });
         setFlash(res, 'success', 'Manager property access updated.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update manager assignments.'));
     }
     return res.redirect('/owner?tab=team');
@@ -226,6 +230,7 @@ router.post('/users/:id/status', async (req, res) => {
         });
         setFlash(res, 'success', 'Account status updated.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update account status.'));
     }
     return res.redirect('/owner?tab=team');
@@ -259,6 +264,7 @@ router.post('/staff', async (req, res) => {
         await api.post('/api/staff', payload);
         setFlash(res, 'success', `Staff member "${payload.fullName}" added.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to add staff member.'));
     }
     return res.redirect('/owner?tab=staff');
@@ -271,6 +277,7 @@ router.post('/staff/:id', async (req, res) => {
         await api.put(`/api/staff/${req.params.id}`, payload);
         setFlash(res, 'success', `Staff member "${payload.fullName}" updated.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update staff member.'));
     }
     return res.redirect('/owner?tab=staff');
@@ -283,6 +290,7 @@ router.post('/staff/:id/status', async (req, res) => {
         await api.patch(`/api/staff/${req.params.id}/status`, { isActive });
         setFlash(res, 'success', `Staff member marked as ${isActive ? 'Active' : 'Inactive'}.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update staff status.'));
     }
     return res.redirect('/owner?tab=staff');
@@ -294,6 +302,7 @@ router.post('/staff/:id/delete', async (req, res) => {
         await api.delete(`/api/staff/${req.params.id}`);
         setFlash(res, 'info', 'Staff member removed.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to remove staff member.'));
     }
     return res.redirect('/owner?tab=staff');
@@ -311,6 +320,7 @@ router.post('/staff/:id/pay-salary', async (req, res) => {
         });
         setFlash(res, 'success', `Salary payment recorded for ${req.body.month}.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to record staff salary payment.'));
     }
     return res.redirect('/owner?tab=staff');

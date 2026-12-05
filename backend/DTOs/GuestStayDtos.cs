@@ -60,6 +60,15 @@ public record ApproveOnboardingRequest(
     [Range(0, 1000000)] decimal? AgreedMonthlyRent = null,
     [Range(0, 5000000)] decimal? DepositPaid = null);
 
+public record UpdateGuestProfileRequest(
+    [Required, MaxLength(20)] string Phone,
+    [Required, EmailAddress, MaxLength(200)] string Email,
+    [MaxLength(150)] string? EmergencyContactName = null,
+    [MaxLength(20)] string? EmergencyContactPhone = null,
+    [MaxLength(50)] string? IdProofType = null,
+    [MaxLength(100)] string? IdProofNumber = null,
+    [MaxLength(500)] string? IdProofUrl = null);
+
 public record GuestStayDto(
     int Id,
     int PgOwnerId,
@@ -87,7 +96,14 @@ public record GuestStayDto(
     decimal? DepositRefundedAmount,
     decimal? DamageDeductionAmount,
     string? CheckoutNotes,
-    OnboardingPaymentDto? Payment = null);
+    OnboardingPaymentDto? Payment = null,
+    bool IsAc = false,
+    bool HasAttachedBathroom = false,
+    string? IdProofType = null,
+    string? EmergencyContactName = null,
+    string? EmergencyContactPhone = null,
+    string? PermanentAddress = null,
+    string? OccupationOrCollege = null);
 
 public record GuestListItemDto(
     int Id,

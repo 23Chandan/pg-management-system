@@ -4,6 +4,7 @@ const {
     ADMIN_OWNER_COOKIE,
     cookieOptions,
     clearCookieOptions,
+    handleApiUnauthorized,
     requireAuth,
     requireRole
 } = require('../middleware/authMiddleware');
@@ -162,6 +163,7 @@ router.get('/', async (req, res) => {
             returnTo: `/admin?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to load SuperAdmin console.'));
         return res.render('admin/dashboard', {
             title: 'SuperAdmin Console',
@@ -219,6 +221,7 @@ router.post('/owners', async (req, res) => {
         res.cookie(ADMIN_OWNER_COOKIE, String(data.id), cookieOptions());
         setFlash(res, 'success', `PG Owner "${data.fullName}" created and selected as active owner.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to create PG Owner.'));
     }
     return res.redirect('/admin?tab=owners');
@@ -239,6 +242,7 @@ router.post('/properties', async (req, res) => {
         });
         setFlash(res, 'success', `Property "${req.body.name}" created.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to create property.'));
     }
     return res.redirect('/admin?tab=properties');
@@ -258,6 +262,7 @@ router.post('/managers', async (req, res) => {
         });
         setFlash(res, 'success', `PG Manager "${req.body.fullName}" created.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to create PG Manager.'));
     }
     return res.redirect('/admin?tab=owners');
@@ -271,6 +276,7 @@ router.post('/managers/:id/properties', async (req, res) => {
         });
         setFlash(res, 'success', 'Manager property assignments updated.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update manager assignments.'));
     }
     return res.redirect('/admin?tab=owners');
@@ -283,6 +289,7 @@ router.post('/users/:id/status', async (req, res) => {
         await api.patch(`/api/users/${req.params.id}/status`, { isActive });
         setFlash(res, 'success', `User status updated.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to update user status.'));
     }
     return res.redirect('/admin?tab=owners');

@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
-const { requireAuth, requireRole } = require('../middleware/authMiddleware');
+const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash, setPaidReceipt } = require('../middleware/flash');
 
 const router = express.Router();
@@ -12,6 +12,7 @@ router.use(requireAuth, requireRole('Guest'));
 
 router.get('/', async (req, res) => {
     const api = createApiClient(req.authToken);
+    const activeTab = String(req.query.tab || 'stay').trim();
 
     try {
         const [staysRes, invoicesRes, onboardingPaymentsRes, complaintsRes, menusRes, noticesRes] = await Promise.all([
@@ -37,7 +38,8 @@ router.get('/', async (req, res) => {
             .sort((a, b) => new Date(b.paidAt) - new Date(a.paidAt));
 
         return res.render('guest/dashboard', {
-            title: 'Guest Portal — Pay Rent Online',
+            title: 'Guest Portal — My Stay & Rent',
+            activeTab,
             stays,
             activeStay,
             invoices,
@@ -53,9 +55,11 @@ router.get('/', async (req, res) => {
             }
         });
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to load Guest Portal.'));
         return res.render('guest/dashboard', {
-            title: 'Guest Portal — Pay Rent Online',
+            title: 'Guest Portal — My Stay & Rent',
+            activeTab,
             stays: [],
             activeStay: null,
             invoices: [],
@@ -76,6 +80,7 @@ router.post('/invoices/:id/razorpay-order', async (req, res) => {
         const { data } = await api.post(`/api/invoices/${req.params.id}/razorpay-order`);
         return res.json(data);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         return res.status(err.response?.status || 400).json({
             message: extractApiError(err, 'Unable to initiate Razorpay order.')
         });
@@ -140,6 +145,7 @@ router.post('/invoices/:id/cashfree-order', async (req, res) => {
         const { data } = await api.post(`/api/invoices/${req.params.id}/cashfree-order`, { returnUrl });
         return res.json(data);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         return res.status(err.response?.status || 400).json({
             message: extractApiError(err, 'Unable to initiate Cashfree order.')
         });
@@ -170,6 +176,7 @@ router.get('/payments/cashfree/return', async (req, res) => {
             );
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Unable to verify Cashfree payment status.'));
     }
 
@@ -250,6 +257,7 @@ router.post('/onboarding-payments/:id/verify', async (req, res) => {
             );
         }
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Unable to verify Cashfree payment status.'));
     }
 
@@ -271,6 +279,7 @@ router.post('/onboarding-payments/sync-pending', async (req, res) => {
         }
     return res.json(data);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         return res.status(err.response?.status || 400).json({ message: extractApiError(err) });
     }
 });
@@ -312,6 +321,7 @@ router.post('/invoices/:id/upi-proof', async (req, res) => {
         });
         setFlash(res, 'success', 'UPI payment proof submitted! Awaiting Owner/Manager approval.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to submit UPI payment proof.'));
     }
 
@@ -327,6 +337,7 @@ router.post('/stays/:stayId/give-notice', async (req, res) => {
         });
         setFlash(res, 'success', `Checkout notice recorded for ${req.body.expectedCheckoutDate}.`);
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to submit checkout notice.'));
     }
     return res.redirect('/guest');
@@ -343,9 +354,53 @@ router.post('/complaints', async (req, res) => {
         });
         setFlash(res, 'success', 'Maintenance complaint submitted! PG staff will review it shortly.');
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to submit complaint.'));
     }
-    return res.redirect('/guest');
+    return res.redirect('/guest?tab=support');
+});
+
+router.post('/profile', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    let idProofUrl = String(req.body.idProofUrl || '').trim();
+    const base64Data = String(req.body.idProofImageBase64 || '').trim();
+
+    try {
+        if (base64Data) {
+            const match = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(base64Data);
+            if (!match) {
+                setFlash(res, 'danger', 'Uploaded ID proof must be a valid PNG, JPG, WEBP, or GIF image.');
+                return res.redirect('/guest?tab=profile');
+            }
+            const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+            const buffer = Buffer.from(match[2], 'base64');
+            if (buffer.length > 3 * 1024 * 1024) {
+                setFlash(res, 'danger', 'ID proof image must be smaller than 3 MB.');
+                return res.redirect('/guest?tab=profile');
+            }
+            const uploadsDir = path.join(__dirname, '..', 'public', 'uploads', 'idproofs');
+            fs.mkdirSync(uploadsDir, { recursive: true });
+            const filename = `idproof-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+            fs.writeFileSync(path.join(uploadsDir, filename), buffer);
+            idProofUrl = `/uploads/idproofs/${filename}`;
+        }
+
+        await api.put('/api/guests/my-profile', {
+            phone: req.body.phone,
+            email: req.body.email,
+            emergencyContactName: req.body.emergencyContactName || null,
+            emergencyContactPhone: req.body.emergencyContactPhone || null,
+            idProofType: req.body.idProofType || null,
+            idProofNumber: req.body.idProofNumber || null,
+            idProofUrl: idProofUrl || null
+        });
+        setFlash(res, 'success', 'Profile & KYC details updated successfully.');
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Failed to update profile & KYC details.'));
+    }
+
+    return res.redirect('/guest?tab=profile');
 });
 
 module.exports = router;

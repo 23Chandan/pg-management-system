@@ -1,6 +1,6 @@
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
-const { requireAuth, requireRole } = require('../middleware/authMiddleware');
+const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
 
 const router = express.Router();
@@ -109,6 +109,7 @@ router.get('/', async (req, res) => {
             returnTo: `/manager?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to load Manager dashboard.'));
         return res.render('manager/dashboard', {
             title: 'Manager Operations',

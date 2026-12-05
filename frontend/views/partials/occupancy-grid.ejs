@@ -46,8 +46,8 @@
                     <div class="room-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div>
                             <span class="fw-bold">Room <%= room.roomNumber %></span>
-                            <span class="badge bg-white text-dark border ms-1">Floor <%= room.floor %></span>
-                            <span class="badge bg-white text-secondary border ms-1"><%= room.sharingType %></span>
+                            <span class="badge bg-secondary-subtle text-body border ms-1">Floor <%= room.floor %></span>
+                            <span class="badge bg-secondary-subtle text-body border ms-1"><%= room.sharingType %></span>
                             <% if (room.isAc) { %><span class="badge bg-info-subtle text-info-emphasis ms-1">AC</span><% } %>
                             <% if (room.hasAttachedBathroom) { %><span class="badge bg-success-subtle text-success ms-1">Attached Bath</span><% } %>
                             <div class="small text-muted mt-1"><%= room.propertyName %></div>
@@ -106,15 +106,15 @@
 
                                             <% if (bed.status === 'Occupied' && bed.activeStay) { %>
                                                 <div class="small mb-2">
-                                                    <div class="fw-semibold text-dark"><%= bed.activeStay.guestName %></div>
+                                                    <div class="fw-semibold"><%= bed.activeStay.guestName %></div>
                                                     <div class="text-muted"><%= bed.activeStay.guestPhone %></div>
-                                                    <div class="text-muted">Since <%= bed.activeStay.checkInDate %> · INR <%= Number(bed.activeStay.agreedMonthlyRent).toLocaleString('en-IN') %></div>
+                                                    <div class="text-muted">Since <%= bed.activeStay.checkInDate %> · &#8377;<%= Number(bed.activeStay.agreedMonthlyRent).toLocaleString('en-IN') %></div>
                                                 </div>
                                             <% } else if (bed.status === 'Reserved' && bed.activeBooking) { %>
                                                 <div class="small mb-2">
-                                                    <div class="fw-semibold text-dark"><%= bed.activeBooking.guestName %></div>
+                                                    <div class="fw-semibold"><%= bed.activeBooking.guestName %></div>
                                                     <div class="text-muted"><%= bed.activeBooking.guestPhone %></div>
-                                                    <div class="text-muted">Expected: <%= bed.activeBooking.expectedCheckInDate %> · Token: INR <%= Number(bed.activeBooking.tokenAmount).toLocaleString('en-IN') %></div>
+                                                    <div class="text-muted">Expected: <%= bed.activeBooking.expectedCheckInDate %> · Token: &#8377;<%= Number(bed.activeBooking.tokenAmount).toLocaleString('en-IN') %></div>
                                                     <div class="mt-1">
                                                         <span class="status-pill pill-<%= bed.activeBooking.paymentStatus %>">
                                                             <%= bed.activeBooking.paymentStatus === 'Paid' ? 'Payment Successful' : `Payment ${bed.activeBooking.paymentStatus}` %>
@@ -123,7 +123,7 @@
                                                 </div>
                                             <% } else if (bed.status === 'Reserved' && bed.activeInvite) { %>
                                                 <div class="small mb-2">
-                                                    <div class="fw-semibold text-dark"><%= bed.activeInvite.guestName %></div>
+                                                    <div class="fw-semibold"><%= bed.activeInvite.guestName %></div>
                                                     <div class="text-muted"><%= bed.activeInvite.whatsAppNumber %></div>
                                                     <div class="text-muted">Check-In: <%= bed.activeInvite.checkInDate %></div>
                                                     <div class="mt-1">
@@ -131,13 +131,13 @@
                                                     </div>
                                                 </div>
                                             <% } else if (bed.status === 'Available') { %>
-                                                <div class="small text-success mb-2">Click tile to quick-book or check in.</div>
+                                                <div class="small text-success mb-2">Tap to quick-book or check in.</div>
                                             <% } else { %>
-                                                <div class="small text-secondary mb-2">Temporarily under maintenance.</div>
+                                                <div class="small text-muted mb-2">Temporarily under maintenance.</div>
                                             <% } %>
                                         </div>
 
-                                        <div class="d-flex justify-content-between align-items-center pt-1 border-top border-dark border-opacity-10 small text-muted">
+                                        <div class="d-flex justify-content-between align-items-center pt-1 border-top small text-muted">
                                             <span>Tap for details &amp; actions</span>
                                             <i class="bi bi-arrow-right-circle"></i>
                                         </div>
@@ -151,34 +151,3 @@
         <% }) %>
     </div>
 <% } %>
-
-<!-- Slide-Over Bed Details & Quick Actions Drawer -->
-<div class="offcanvas offcanvas-end" tabindex="-1" id="bedDetailDrawer" aria-labelledby="bedDetailDrawerLabel" style="width: 420px; max-width: 100vw;">
-    <div class="offcanvas-header border-bottom">
-        <div>
-            <span class="status-pill mb-1" id="drawerBedStatusPill">Status</span>
-            <h5 class="offcanvas-title fw-bold" id="bedDetailDrawerLabel">Bed Details</h5>
-            <div class="small text-muted" id="drawerBedSub"></div>
-        </div>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
-    </div>
-    <div class="offcanvas-body d-flex flex-column gap-3">
-        <div class="pro-card p-3 bg-light-subtle">
-            <div class="row g-2 small">
-                <div class="col-6"><span class="text-muted d-block">Sharing Type</span><strong id="drawerSharing">-</strong></div>
-                <div class="col-6"><span class="text-muted d-block">Base Monthly Rent</span><strong id="drawerRent">-</strong></div>
-                <div class="col-6"><span class="text-muted d-block">Security Deposit</span><strong id="drawerDeposit">-</strong></div>
-                <div class="col-6"><span class="text-muted d-block">Property</span><strong id="drawerProperty">-</strong></div>
-            </div>
-        </div>
-
-        <div id="drawerOccupantPanel" class="pro-card p-3 d-none">
-            <div class="kpi-label mb-2" id="drawerOccupantHeading">Current Tenant</div>
-            <div class="fw-bold fs-6" id="drawerPersonName">-</div>
-            <div class="small text-muted mb-2" id="drawerPersonPhone">-</div>
-            <div class="small" id="drawerPersonMeta"></div>
-        </div>
-
-        <div class="mt-auto d-grid gap-2" id="drawerActionsPanel"></div>
-    </div>
-</div>

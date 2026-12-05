@@ -130,7 +130,14 @@ public static class DomainMappers
             stay.DepositRefundedAmount,
             stay.DamageDeductionAmount,
             stay.CheckoutNotes,
-            payment is null ? null : ToOnboardingPaymentDto(payment));
+            payment is null ? null : ToOnboardingPaymentDto(payment),
+            stay.Bed?.Room?.IsAc ?? false,
+            stay.Bed?.Room?.HasAttachedBathroom ?? false,
+            stay.IdProofType,
+            stay.EmergencyContactName,
+            stay.EmergencyContactPhone,
+            stay.PermanentAddress,
+            stay.OccupationOrCollege);
 
     public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
         new(
