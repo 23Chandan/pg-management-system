@@ -121,9 +121,10 @@ public class CommunicationService : ICommunicationService
                 ? $"Rent Due Reminder ({invoice.BillingMonth}) - {invoice.Property.Name}"
                 : $"Overdue Rent Alert ({invoice.BillingMonth}) - {invoice.Property.Name}";
 
+            var bedLabel = invoice.Stay.Bed?.BedLabel ?? "Unassigned";
             var body = isTMinus3
-                ? $"Hi {guest.FullName}, friendly reminder: your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {invoice.Stay.Bed.BedLabel}) is due in {tMinusDays} days on {invoice.DueDate:yyyy-MM-dd}."
-                : $"Hi {guest.FullName}, your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {invoice.Stay.Bed.BedLabel}) is overdue by {daysOverdue} day(s) since {invoice.DueDate:yyyy-MM-dd}. Please complete payment at your earliest convenience.";
+                ? $"Hi {guest.FullName}, friendly reminder: your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {bedLabel}) is due in {tMinusDays} days on {invoice.DueDate:yyyy-MM-dd}."
+                : $"Hi {guest.FullName}, your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {bedLabel}) is overdue by {daysOverdue} day(s) since {invoice.DueDate:yyyy-MM-dd}. Please complete payment at your earliest convenience.";
 
             foreach (var channel in channels)
             {

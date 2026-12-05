@@ -148,7 +148,9 @@ body {
 
     #paymentReceiptModal,
     #paymentReceiptModal #paymentReceiptPrintable,
-    #paymentReceiptModal #paymentReceiptPrintable * {
+    #paymentReceiptModal #paymentReceiptPrintable *,
+    #standaloneReceiptPrintable,
+    #standaloneReceiptPrintable * {
         visibility: visible !important;
     }
 
@@ -160,7 +162,15 @@ body {
         background: #fff !important;
     }
 
-    #paymentReceiptModal .no-print {
+    #standaloneReceiptPrintable {
+        position: absolute !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 100% !important;
+        border: none !important;
+    }
+
+    .no-print {
         display: none !important;
     }
 }

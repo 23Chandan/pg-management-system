@@ -466,6 +466,12 @@ public class UsersController : ControllerBase
 
         await transaction.CommitAsync();
 
+        if (createdPayment is { PaymentMode: OnboardingPaymentMode.Online } p &&
+            !string.IsNullOrWhiteSpace(p.PaymentLink))
+        {
+            await _paymentService.TrySendPaymentLinkWhatsAppAsync(p);
+        }
+
         return CreatedAtAction(nameof(GetUser), new { id = guest.Id }, MapToResponse(guest, createdPayment));
     }
 

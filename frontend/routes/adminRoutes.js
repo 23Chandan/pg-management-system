@@ -26,6 +26,7 @@ router.get('/', async (req, res) => {
     const payStatus = req.query.payStatus || '';
     const payMode = req.query.payMode || '';
     const payType = req.query.payType || '';
+    const ledgerMonth = req.query.ledgerMonth || '';
 
     const unscopedApi = createApiClient(req.authToken, null);
     const scopedApi = createApiClient(req.authToken, req.selectedOwnerId);
@@ -60,6 +61,35 @@ router.get('/', async (req, res) => {
                 ...(payType ? { type: payType } : {})
             }
         });
+        const expensesPromise = scopedApi.get('/api/expenses', {
+            params: {
+                ...(propertyId ? { propertyId } : {}),
+                ...(ledgerMonth ? { month: ledgerMonth } : {})
+            }
+        });
+        const profitLedgerPromise = scopedApi.get('/api/expenses/profit-ledger', {
+            params: {
+                ...(propertyId ? { propertyId } : {}),
+                ...(ledgerMonth ? { month: ledgerMonth } : {})
+            }
+        });
+        const electricityPromise = scopedApi.get('/api/electricity', {
+            params: {
+                ...(propertyId ? { propertyId } : {}),
+                ...(ledgerMonth ? { billingMonth: ledgerMonth } : {})
+            }
+        });
+        const complaintsPromise = scopedApi.get('/api/complaints', { params: propertyId ? { propertyId } : {} });
+        const foodMenusPromise = scopedApi.get('/api/food-menus', { params: propertyId ? { propertyId } : {} });
+        const noticesPromise = scopedApi.get('/api/notices', { params: propertyId ? { propertyId } : {} });
+        const pendingApprovalsPromise = scopedApi.get('/api/invoices/pending-approvals', { params: propertyId ? { propertyId } : {} });
+        const pendingVerificationsPromise = scopedApi.get('/api/guests/pending-verifications', { params: propertyId ? { propertyId } : {} });
+        const onboardingInvitesPromise = scopedApi.get('/api/onboarding-invites', {
+            params: {
+                ...(propertyId ? { propertyId } : {}),
+                frontendBaseUrl: `${req.protocol}://${req.get('host')}`
+            }
+        }).catch(() => ({ data: [] }));
 
         const [
             ownersRes,
@@ -70,7 +100,16 @@ router.get('/', async (req, res) => {
             bookingsRes,
             invoicesRes,
             communicationsRes,
-            onboardingPaymentsRes
+            onboardingPaymentsRes,
+            expensesRes,
+            profitLedgerRes,
+            electricityRes,
+            complaintsRes,
+            foodMenusRes,
+            noticesRes,
+            pendingApprovalsRes,
+            pendingVerificationsRes,
+            onboardingInvitesRes
         ] = await Promise.all([
             ownersPromise,
             propertiesPromise,
@@ -80,7 +119,16 @@ router.get('/', async (req, res) => {
             bookingsPromise,
             invoicesPromise,
             communicationsPromise,
-            onboardingPaymentsPromise
+            onboardingPaymentsPromise,
+            expensesPromise,
+            profitLedgerPromise,
+            electricityPromise,
+            complaintsPromise,
+            foodMenusPromise,
+            noticesPromise,
+            pendingApprovalsPromise,
+            pendingVerificationsPromise,
+            onboardingInvitesPromise
         ]);
 
         const owners = ownersRes.data;
@@ -101,8 +149,17 @@ router.get('/', async (req, res) => {
             invoices: invoicesRes.data,
             communications: communicationsRes.data,
             onboardingPayments: onboardingPaymentsRes.data,
-            filters: { propertyId, status: bedStatus, payStatus, payMode, payType },
-            returnTo: `/admin?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
+            expenses: expensesRes.data,
+            profitLedger: profitLedgerRes.data,
+            electricityReadings: electricityRes.data,
+            complaints: complaintsRes.data,
+            foodMenus: foodMenusRes.data,
+            notices: noticesRes.data,
+            pendingApprovals: pendingApprovalsRes.data,
+            pendingVerifications: pendingVerificationsRes.data,
+            onboardingInvites: onboardingInvitesRes.data,
+            filters: { propertyId, status: bedStatus, payStatus, payMode, payType, ledgerMonth },
+            returnTo: `/admin?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to load SuperAdmin console.'));
@@ -122,7 +179,16 @@ router.get('/', async (req, res) => {
             invoices: [],
             communications: [],
             onboardingPayments: [],
-            filters: { propertyId, status: bedStatus, payStatus, payMode, payType },
+            expenses: [],
+            profitLedger: null,
+            electricityReadings: [],
+            complaints: [],
+            foodMenus: [],
+            notices: [],
+            pendingApprovals: [],
+            pendingVerifications: [],
+            onboardingInvites: [],
+            filters: { propertyId, status: bedStatus, payStatus, payMode, payType, ledgerMonth },
             returnTo: '/admin'
         });
     }

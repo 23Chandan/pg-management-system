@@ -45,3 +45,21 @@ public record DailyNotificationRunResultDto(
     int OverdueRemindersSent,
     int BirthdayWishesSent,
     int FailedCount);
+
+public record SendTestWhatsAppRequest(
+    [Required, MaxLength(30)] string Phone,
+    [MaxLength(1800)] string? Message = null,
+    string Mode = "auto",
+    [MaxLength(100)] string TemplateName = "hello_world",
+    [MaxLength(20)] string LanguageCode = "en_US");
+
+public record TestWhatsAppResultDto(
+    bool Success,
+    bool Simulated,
+    string NormalizedPhone,
+    int? HttpStatusCode,
+    string? ExternalId,
+    bool UsedTemplateFallback,
+    int? MetaErrorCode,
+    string? ErrorMessage,
+    string ModeUsed);

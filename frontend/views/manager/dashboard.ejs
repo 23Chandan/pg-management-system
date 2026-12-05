@@ -1,228 +1,361 @@
-<%- include('../partials/head') %>
-<%- include('../partials/navbar') %>
+<%- include('../partials/layout', { basePath: '/manager' }) %>
 
-<div class="container-fluid px-3 px-lg-4 py-4">
-    <%- include('../partials/alerts') %>
+<%
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const dueBookingsToday = bookings.filter(b => (b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed') && b.expectedCheckInDate <= todayIso);
+    const noticeStays = guests.filter(g => g.activeStay && g.activeStay.expectedCheckoutDate);
+    const overdueInvoices = invoices.filter(i => i.status === 'Overdue' || (i.status !== 'Paid' && i.dueDate < todayIso));
+    const openComplaints = (complaints || []).filter(c => c.status !== 'Resolved');
+    const normalizeWa = (raw) => {
+        let d = String(raw || '').replace(/\D/g, '');
+        if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+        if (d.length === 10) return `91${d}`;
+        return d;
+    };
+%>
 
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-        <div>
-            <h4 class="fw-bold mb-0"><i class="bi bi-kanban me-2 text-primary"></i>PG Manager Operations</h4>
-            <div class="text-muted small">
-                Assigned properties: <%= properties.map(p => p.name).join(', ') || 'None' %>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h4 class="fw-bold mb-0">Manager Operations Desk</h4>
+        <div class="text-muted small">Assigned properties: <%= properties.map(p => p.name).join(', ') || 'None' %></div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/manager?tab=onboarding" class="btn btn-primary btn-sm"><i class="bi bi-person-plus me-1"></i>Two-Mode Onboarding</a>
+        <a href="/manager?tab=guests" class="btn btn-outline-primary btn-sm"><i class="bi bi-person-check me-1"></i>Walk-In Check-In</a>
+        <a href="/manager?tab=bookings" class="btn btn-warning btn-sm"><i class="bi bi-bookmark-plus me-1"></i>New Booking</a>
+    </div>
+</div>
+
+<% if (activeTab === 'bedmap') { %>
+    <!-- Action-First Manager Operational Strip -->
+    <div class="row g-3 mb-4">
+        <!-- Today's Check-Ins / Check-Outs -->
+        <div class="col-lg-4">
+            <div class="pro-card p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-calendar2-check me-2 text-primary"></i>Today's Check-Ins &amp; Notices</h6>
+                    <span class="badge bg-primary-subtle text-primary"><%= dueBookingsToday.length + noticeStays.length %></span>
+                </div>
+                <% if (dueBookingsToday.length === 0 && noticeStays.length === 0) { %>
+                    <div class="text-muted small py-3 text-center">No scheduled arrivals or checkout notices today.</div>
+                <% } else { %>
+                    <div class="d-flex flex-column gap-2 small" style="max-height: 220px; overflow-y: auto;">
+                        <% dueBookingsToday.forEach(b => { %>
+                            <div class="border rounded p-2 d-flex justify-content-between align-items-center gap-2 bg-warning-subtle bg-opacity-25">
+                                <div>
+                                    <div class="fw-semibold"><%= b.guestName %> <span class="text-muted">· <%= b.bedLabel %></span></div>
+                                    <div class="text-muted">Arrival: <%= b.expectedCheckInDate %></div>
+                                </div>
+                                <button type="button" class="btn btn-success btn-sm py-0 px-2"
+                                    data-bs-toggle="modal" data-bs-target="#convertBookingModal"
+                                    data-booking-id="<%= b.id %>" data-bed-label="<%= b.bedLabel %>"
+                                    data-guest-name="<%= b.guestName %>" data-guest-phone="<%= b.guestPhone %>"
+                                    data-token-amount="<%= b.tokenAmount %>">Check-In</button>
+                            </div>
+                        <% }) %>
+                        <% noticeStays.forEach(g => { %>
+                            <div class="border rounded p-2 d-flex justify-content-between align-items-center gap-2">
+                                <div>
+                                    <div class="fw-semibold"><%= g.fullName %> <span class="text-muted">· <%= g.activeStay.bedLabel %></span></div>
+                                    <div class="text-warning-emphasis">Notice Checkout: <%= g.activeStay.expectedCheckoutDate %></div>
+                                </div>
+                                <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2"
+                                    data-bs-toggle="modal" data-bs-target="#checkOutModal"
+                                    data-stay-id="<%= g.activeStay.id %>" data-guest-name="<%= g.fullName %>"
+                                    data-bed-label="<%= g.activeStay.bedLabel %>"
+                                    data-deposit-paid="<%= g.activeStay.depositPaid %>">Check-Out</button>
+                            </div>
+                        <% }) %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+
+        <!-- Overdue Rent with 1-Click WhatsApp Reminder -->
+        <div class="col-lg-4">
+            <div class="pro-card p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-exclamation-octagon me-2 text-danger"></i>Overdue Rent Queue</h6>
+                    <span class="badge bg-danger-subtle text-danger"><%= overdueInvoices.length %></span>
+                </div>
+                <% if (overdueInvoices.length === 0) { %>
+                    <div class="text-muted small py-3 text-center">No overdue rent invoices!</div>
+                <% } else { %>
+                    <div class="d-flex flex-column gap-2 small" style="max-height: 220px; overflow-y: auto;">
+                        <% overdueInvoices.slice(0, 5).forEach(inv => {
+                            const waNum = normalizeWa(inv.guestPhone);
+                            const waTxt = `Hi ${inv.guestName}, reminder: rent INR ${Number(inv.balanceDue).toFixed(2)} for ${inv.billingMonth} (${inv.propertyName}, Bed ${inv.bedLabel}) is overdue since ${inv.dueDate}.`;
+                        %>
+                            <div class="border rounded p-2 d-flex justify-content-between align-items-center gap-2">
+                                <div>
+                                    <div class="fw-semibold"><%= inv.guestName %> <span class="text-muted">· <%= inv.bedLabel %></span></div>
+                                    <div class="text-danger fw-semibold">INR <%= Number(inv.balanceDue).toFixed(2) %> <span class="text-muted fw-normal">(Due <%= inv.dueDate %>)</span></div>
+                                </div>
+                                <div class="d-flex gap-1">
+                                    <form method="POST" action="/ops/invoices/<%= inv.id %>/send-reminder" class="m-0">
+                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                        <button type="submit" class="btn btn-success btn-sm py-0 px-2" title="Send WhatsApp Reminder">
+                                            <i class="bi bi-whatsapp"></i> Remind
+                                        </button>
+                                    </form>
+                                    <% if (waNum) { %>
+                                        <a href="https://wa.me/<%= waNum %>?text=<%= encodeURIComponent(waTxt) %>" target="_blank" class="btn btn-light border btn-sm py-0 px-1" title="Open wa.me">
+                                            <i class="bi bi-box-arrow-up-right text-success"></i>
+                                        </a>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }) %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+
+        <!-- Open Maintenance Complaints Queue -->
+        <div class="col-lg-4">
+            <div class="pro-card p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-tools me-2 text-warning"></i>Open Complaints Queue</h6>
+                    <a href="/manager?tab=community" class="badge bg-warning-subtle text-warning-emphasis text-decoration-none"><%= openComplaints.length %> Open</a>
+                </div>
+                <% if (openComplaints.length === 0) { %>
+                    <div class="text-muted small py-3 text-center">No open maintenance complaints.</div>
+                <% } else { %>
+                    <div class="d-flex flex-column gap-2 small" style="max-height: 220px; overflow-y: auto;">
+                        <% openComplaints.slice(0, 5).forEach(c => { %>
+                            <div class="border rounded p-2">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div>
+                                        <div class="fw-semibold"><%= c.title %></div>
+                                        <div class="text-muted"><%= c.category %> · <%= c.guestName || c.propertyName %></div>
+                                    </div>
+                                    <span class="status-pill <%= c.status === 'InProgress' ? 'pill-Reserved' : 'pill-Overdue' %>"><%= c.status %></span>
+                                </div>
+                                <form method="POST" action="/ops/complaints/<%= c.id %>/status" class="d-flex gap-1 mt-2 justify-content-end">
+                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                    <input type="hidden" name="status" value="<%= c.status === 'Open' ? 'InProgress' : 'Resolved' %>" />
+                                    <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2">
+                                        <%= c.status === 'Open' ? 'Start Work' : 'Mark Resolved' %>
+                                    </button>
+                                </form>
+                            </div>
+                        <% }) %>
+                    </div>
+                <% } %>
             </div>
         </div>
     </div>
 
-    <ul class="nav nav-pills mb-4 gap-2">
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'bedmap' ? 'active' : '' %>" href="/manager?tab=bedmap"><i class="bi bi-grid-3x3-gap me-1"></i>Bed Map</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'bookings' ? 'active' : '' %>" href="/manager?tab=bookings"><i class="bi bi-calendar-check me-1"></i>Bookings (<%= bookings.filter(b => b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed').length %>)</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'guests' ? 'active' : '' %>" href="/manager?tab=guests"><i class="bi bi-person-plus me-1"></i>Guest Registration (<%= guests.length %>)</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'payments' ? 'active' : '' %>" href="/manager?tab=payments"><i class="bi bi-credit-card-2-front me-1"></i>Payment Records / Receipts</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'billing' ? 'active' : '' %>" href="/manager?tab=billing"><i class="bi bi-receipt me-1"></i>Billing</a></li>
-        <li class="nav-item"><a class="nav-link <%= activeTab === 'communications' ? 'active' : '' %>" href="/manager?tab=communications"><i class="bi bi-megaphone me-1"></i>Festival Broadcast &amp; Logs</a></li>
-    </ul>
-
-    <% if (activeTab === 'bedmap') { %>
-        <%- include('../partials/occupancy-grid', { basePath: '/manager', tabName: 'bedmap' }) %>
-    <% } else if (activeTab === 'bookings') { %>
-        <div class="row g-4">
-            <div class="col-lg-4">
-                <div class="panel-card p-4">
-                    <h6 class="fw-bold mb-3"><i class="bi bi-bookmark-plus me-2 text-warning"></i>New Advance Booking</h6>
-                    <% const availableBeds = occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Available').map(b => ({ ...b, roomNumber: r.roomNumber, propertyName: r.propertyName }))); %>
-                    <form method="POST" action="/ops/bookings" class="row g-2">
-                        <input type="hidden" name="returnTo" value="/manager?tab=bookings" />
-                        <div class="col-12">
-                            <label class="form-label small fw-semibold mb-1">Available Bed</label>
-                            <select name="bedId" class="form-select form-select-sm" required>
-                                <% if (availableBeds.length === 0) { %>
-                                    <option value="">No available beds</option>
-                                <% } else { %>
-                                    <% availableBeds.forEach(b => { %>
-                                        <option value="<%= b.id %>"><%= b.propertyName %> · Room <%= b.roomNumber %> · <%= b.bedLabel %></option>
-                                    <% }) %>
-                                <% } %>
-                            </select>
-                        </div>
-                        <div class="col-12"><input type="text" name="guestName" class="form-control form-control-sm" placeholder="Guest Name" required /></div>
-                        <div class="col-6"><input type="text" name="guestPhone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                        <div class="col-6"><input type="email" name="guestEmail" class="form-control form-control-sm" placeholder="Email (opt)" /></div>
-                        <div class="col-6"><input type="date" name="expectedCheckInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" required /></div>
-                        <div class="col-6"><input type="number" step="0.01" min="0" name="tokenAmount" class="form-control form-control-sm" placeholder="Token Amount" value="3000" required /></div>
-                        <div class="col-12">
-                            <%- include('../partials/payment-mode-step', { prefix: 'mgrBooking', defaultMode: 'Cash', compact: true }) %>
-                        </div>
-                        <div class="col-12"><button type="submit" class="btn btn-warning btn-sm w-100" <%= availableBeds.length === 0 ? 'disabled' : '' %>>Reserve Bed</button></div>
-                    </form>
-                </div>
-            </div>
-
-            <div class="col-lg-8">
-                <div class="panel-card p-3">
-                    <h6 class="fw-bold mb-3">All Bookings (<%= bookings.length %>)</h6>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0 small">
-                            <thead class="table-light"><tr><th>Guest</th><th>Bed</th><th>Check-In</th><th>Token</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
-                            <tbody>
-                                <% if (bookings.length === 0) { %>
-                                    <tr><td colspan="6" class="text-center text-muted py-4">No bookings yet.</td></tr>
-                                <% } else { %>
-                                    <% bookings.forEach(b => { %>
-                                        <tr>
-                                            <td><strong><%= b.guestName %></strong><div class="text-muted"><%= b.guestPhone %></div></td>
-                                            <td><%= b.bedLabel %><div class="text-muted">Room <%= b.roomNumber %></div></td>
-                                            <td><%= b.expectedCheckInDate %></td>
-                                            <td>INR <%= Number(b.tokenAmount).toFixed(2) %><div><span class="status-pill pill-<%= b.paymentStatus %>"><%= b.paymentStatus %></span></div></td>
-                                            <td><span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span></td>
-                                            <td class="text-end">
-                                                <% if (b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed') { %>
-                                                    <button type="button" class="btn btn-success btn-sm"
-                                                        data-bs-toggle="modal" data-bs-target="#convertBookingModal"
-                                                        data-booking-id="<%= b.id %>" data-bed-label="<%= b.bedLabel %>"
-                                                        data-guest-name="<%= b.guestName %>" data-guest-phone="<%= b.guestPhone %>"
-                                                        data-token-amount="<%= b.tokenAmount %>">Check-In</button>
-                                                    <form method="POST" action="/ops/bookings/<%= b.id %>/cancel" class="d-inline">
-                                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                                        <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
-                                                    </form>
-                                                <% } %>
-                                            </td>
-                                        </tr>
-                                    <% }) %>
-                                <% } %>
-                            </tbody>
-                        </table>
+    <!-- Visual Bed Map -->
+    <%- include('../partials/occupancy-grid', { basePath: '/manager', tabName: 'bedmap' }) %>
+<% } else if (activeTab === 'onboarding') { %>
+    <%- include('../partials/onboarding-wizard') %>
+<% } else if (activeTab === 'bookings') { %>
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <div class="pro-card p-4">
+                <h6 class="fw-bold mb-3"><i class="bi bi-bookmark-plus me-2 text-warning"></i>New Advance Booking</h6>
+                <% const availableBeds = occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Available').map(b => ({ ...b, roomNumber: r.roomNumber, propertyName: r.propertyName }))); %>
+                <form method="POST" action="/ops/bookings" class="row g-2">
+                    <input type="hidden" name="returnTo" value="/manager?tab=bookings" />
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Available Bed</label>
+                        <select name="bedId" class="form-select form-select-sm" required>
+                            <% if (availableBeds.length === 0) { %>
+                                <option value="">No available beds</option>
+                            <% } else { %>
+                                <% availableBeds.forEach(b => { %>
+                                    <option value="<%= b.id %>"><%= b.propertyName %> · Room <%= b.roomNumber %> · <%= b.bedLabel %></option>
+                                <% }) %>
+                            <% } %>
+                        </select>
                     </div>
+                    <div class="col-12"><input type="text" name="guestName" class="form-control form-control-sm" placeholder="Guest Name" required /></div>
+                    <div class="col-6"><input type="text" name="guestPhone" class="form-control form-control-sm" placeholder="Phone" required /></div>
+                    <div class="col-6"><input type="email" name="guestEmail" class="form-control form-control-sm" placeholder="Email (opt)" /></div>
+                    <div class="col-6"><input type="date" name="expectedCheckInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" required /></div>
+                    <div class="col-6"><input type="number" step="0.01" min="0" name="tokenAmount" class="form-control form-control-sm" placeholder="Token Amount" value="3000" required /></div>
+                    <div class="col-12">
+                        <%- include('../partials/payment-mode-step', { prefix: 'mgrBooking', defaultMode: 'Cash', compact: true }) %>
+                    </div>
+                    <div class="col-12"><button type="submit" class="btn btn-warning btn-sm w-100" <%= availableBeds.length === 0 ? 'disabled' : '' %>>Reserve Bed</button></div>
+                </form>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="pro-card p-3">
+                <h6 class="fw-bold mb-3">All Bookings (<%= bookings.length %>)</h6>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light"><tr><th>Guest</th><th>Bed</th><th>Check-In</th><th>Token</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                        <tbody>
+                            <% if (bookings.length === 0) { %>
+                                <tr><td colspan="6" class="text-center text-muted py-4">No bookings yet.</td></tr>
+                            <% } else { %>
+                                <% bookings.forEach(b => { %>
+                                    <tr>
+                                        <td><strong><%= b.guestName %></strong><div class="text-muted"><%= b.guestPhone %></div></td>
+                                        <td><%= b.bedLabel %><div class="text-muted">Room <%= b.roomNumber %></div></td>
+                                        <td><%= b.expectedCheckInDate %></td>
+                                        <td>INR <%= Number(b.tokenAmount).toFixed(2) %><div><span class="status-pill pill-<%= b.paymentStatus %>"><%= b.paymentStatus === 'Paid' ? 'Payment Successful' : b.paymentStatus %></span></div></td>
+                                        <td><span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span></td>
+                                        <td class="text-end">
+                                            <% if (b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed') { %>
+                                                <button type="button" class="btn btn-success btn-sm"
+                                                    data-bs-toggle="modal" data-bs-target="#convertBookingModal"
+                                                    data-booking-id="<%= b.id %>" data-bed-label="<%= b.bedLabel %>"
+                                                    data-guest-name="<%= b.guestName %>" data-guest-phone="<%= b.guestPhone %>"
+                                                    data-token-amount="<%= b.tokenAmount %>">Check-In</button>
+                                                <form method="POST" action="/ops/bookings/<%= b.id %>/cancel" class="d-inline">
+                                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                                    <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
+                                                </form>
+                                            <% } %>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
-    <% } else if (activeTab === 'guests') { %>
-        <div class="row g-4">
-            <div class="col-lg-5">
-                <div class="panel-card p-4 mb-4">
-                    <h6 class="fw-bold mb-3"><i class="bi bi-person-check me-2 text-primary"></i>Direct Walk-In Check-In</h6>
-                    <% const availBeds = occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Available').map(b => ({ ...b, roomNumber: r.roomNumber, propertyName: r.propertyName, baseRent: r.baseRent, securityDeposit: r.securityDeposit }))); %>
-                    <form method="POST" action="/ops/guests/check-in" class="row g-2">
-                        <input type="hidden" name="returnTo" value="/manager?tab=guests" />
-                        <div class="col-12">
-                            <label class="form-label small fw-semibold mb-1">Bed</label>
-                            <select name="bedId" class="form-select form-select-sm" required>
-                                <% availBeds.forEach(b => { %>
-                                    <option value="<%= b.id %>"><%= b.propertyName %> · Room <%= b.roomNumber %> · <%= b.bedLabel %> (INR <%= b.baseRent %>)</option>
-                                <% }) %>
-                            </select>
-                        </div>
-                        <div class="col-12">
-                            <label class="form-label small fw-semibold mb-1">Pre-Registered Guest (optional)</label>
-                            <select name="guestUserId" class="form-select form-select-sm">
-                                <option value="">-- Register New Guest Below --</option>
-                                <% guests.filter(g => !g.activeStay).forEach(g => { %>
-                                    <option value="<%= g.id %>"><%= g.fullName %> (<%= g.email %>)</option>
-                                <% }) %>
-                            </select>
-                        </div>
-                        <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Full Name (for new guest)" /></div>
-                        <div class="col-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" /></div>
-                        <div class="col-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" /></div>
-                        <div class="col-6"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password (opt)" /></div>
-                        <div class="col-6"><input type="date" name="checkInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" /></div>
-                        <div class="col-6"><input type="number" step="0.01" min="0" name="agreedMonthlyRent" class="form-control form-control-sm" placeholder="Monthly Rent (opt)" /></div>
-                        <div class="col-6"><input type="number" step="0.01" min="0" name="depositPaid" class="form-control form-control-sm" placeholder="Deposit Paid (opt)" /></div>
-                        <div class="col-6"><input type="text" name="idProofNumber" class="form-control form-control-sm" placeholder="ID Proof Number" /></div>
-                        <div class="col-6"><input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="Payment Amt (INR)" /></div>
-                        <div class="col-12">
-                            <%- include('../partials/payment-mode-step', { prefix: 'mgrWalkIn', defaultMode: 'Cash', compact: true }) %>
-                        </div>
-                        <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100" <%= availBeds.length === 0 ? 'disabled' : '' %>>Complete Walk-In Check-In</button></div>
-                    </form>
-                </div>
-
-                <div class="panel-card p-4">
-                    <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-2 text-success"></i>Pre-Register Guest Account</h6>
-                    <form method="POST" action="/ops/guests/register" class="row g-2">
-                        <input type="hidden" name="returnTo" value="/manager?tab=guests" />
-                        <div class="col-12">
-                            <select name="propertyId" class="form-select form-select-sm" required>
-                                <% properties.forEach(p => { %>
-                                    <option value="<%= p.id %>"><%= p.name %></option>
-                                <% }) %>
-                            </select>
-                        </div>
-                        <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Guest Full Name" required /></div>
-                        <div class="col-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
-                        <div class="col-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                        <div class="col-6"><input type="password" name="password" class="form-control form-control-sm" placeholder="Portal Password (min 6)" required /></div>
-                        <div class="col-6"><input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="Reg. Fee (INR)" value="1000" /></div>
-                        <div class="col-12">
-                            <%- include('../partials/payment-mode-step', { prefix: 'mgrPreReg', defaultMode: 'Cash', compact: true }) %>
-                        </div>
-                        <div class="col-12"><button type="submit" class="btn btn-outline-success btn-sm w-100">Register Guest</button></div>
-                    </form>
-                </div>
+    </div>
+<% } else if (activeTab === 'guests') { %>
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="pro-card p-4 mb-4">
+                <h6 class="fw-bold mb-3"><i class="bi bi-person-check me-2 text-primary"></i>Direct Walk-In Check-In</h6>
+                <% const availBeds = occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Available').map(b => ({ ...b, roomNumber: r.roomNumber, propertyName: r.propertyName, baseRent: r.baseRent, securityDeposit: r.securityDeposit }))); %>
+                <form method="POST" action="/ops/guests/check-in" class="row g-2">
+                    <input type="hidden" name="returnTo" value="/manager?tab=guests" />
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Bed</label>
+                        <select name="bedId" class="form-select form-select-sm" required>
+                            <% availBeds.forEach(b => { %>
+                                <option value="<%= b.id %>"><%= b.propertyName %> · Room <%= b.roomNumber %> · <%= b.bedLabel %> (INR <%= b.baseRent %>)</option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Pre-Registered Guest (optional)</label>
+                        <select name="guestUserId" class="form-select form-select-sm">
+                            <option value="">-- Register New Guest Below --</option>
+                            <% guests.filter(g => !g.activeStay).forEach(g => { %>
+                                <option value="<%= g.id %>"><%= g.fullName %> (<%= g.email %>)</option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Full Name (for new guest)" /></div>
+                    <div class="col-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" /></div>
+                    <div class="col-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" /></div>
+                    <div class="col-6"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password (opt)" /></div>
+                    <div class="col-6"><input type="date" name="checkInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" /></div>
+                    <div class="col-6"><input type="number" step="0.01" min="0" name="agreedMonthlyRent" class="form-control form-control-sm" placeholder="Monthly Rent (opt)" /></div>
+                    <div class="col-6"><input type="number" step="0.01" min="0" name="depositPaid" class="form-control form-control-sm" placeholder="Deposit Paid (opt)" /></div>
+                    <div class="col-6"><input type="text" name="idProofNumber" class="form-control form-control-sm" placeholder="ID Proof Number" /></div>
+                    <div class="col-6"><input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="Payment Amt (INR)" /></div>
+                    <div class="col-12">
+                        <%- include('../partials/payment-mode-step', { prefix: 'mgrWalkIn', defaultMode: 'Cash', compact: true }) %>
+                    </div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100" <%= availBeds.length === 0 ? 'disabled' : '' %>>Complete Walk-In Check-In</button></div>
+                </form>
             </div>
 
-            <div class="col-lg-7">
-                <div class="panel-card p-3">
-                    <h6 class="fw-bold mb-3">Guests &amp; Active Stays (<%= guests.length %>)</h6>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0 small">
-                            <thead class="table-light"><tr><th>Guest</th><th>Bed / Property</th><th>Rent / Deposit</th><th class="text-end">Actions</th></tr></thead>
-                            <tbody>
-                                <% if (guests.length === 0) { %>
-                                    <tr><td colspan="4" class="text-center text-muted py-4">No guests registered yet.</td></tr>
-                                <% } else { %>
-                                    <% guests.forEach(g => { %>
-                                        <tr>
-                                            <td>
-                                                <strong><%= g.fullName %></strong>
-                                                <div class="text-muted"><%= g.email %> · <%= g.phone %></div>
-                                            </td>
-                                            <td>
-                                                <% if (g.activeStay) { %>
-                                                    <span class="status-pill pill-Occupied"><%= g.activeStay.bedLabel %></span>
-                                                    <div class="text-muted"><%= g.activeStay.propertyName %> (since <%= g.activeStay.checkInDate %>)</div>
-                                                <% } else { %>
-                                                    <span class="badge bg-light text-secondary border">Unassigned</span>
-                                                <% } %>
-                                            </td>
-                                            <td>
-                                                <% if (g.activeStay) { %>
-                                                    INR <%= Number(g.activeStay.agreedMonthlyRent).toFixed(2) %>
-                                                    <div class="text-muted">Dep: INR <%= Number(g.activeStay.depositPaid).toFixed(2) %></div>
-                                                <% } else { %>
-                                                    -
-                                                <% } %>
-                                            </td>
-                                            <td class="text-end">
-                                                <% if (g.activeStay) { %>
-                                                    <form method="POST" action="/ops/invoices/generate-for-stay" class="d-inline">
-                                                        <input type="hidden" name="returnTo" value="/manager?tab=billing" />
-                                                        <input type="hidden" name="stayId" value="<%= g.activeStay.id %>" />
-                                                        <button type="submit" class="btn btn-outline-primary btn-sm">Bill Now</button>
-                                                    </form>
-                                                    <button type="button" class="btn btn-outline-danger btn-sm"
-                                                        data-bs-toggle="modal" data-bs-target="#checkOutModal"
-                                                        data-stay-id="<%= g.activeStay.id %>" data-guest-name="<%= g.fullName %>"
-                                                        data-bed-label="<%= g.activeStay.bedLabel %>">Check-Out</button>
-                                                <% } %>
-                                            </td>
-                                        </tr>
-                                    <% }) %>
-                                <% } %>
-                            </tbody>
-                        </table>
+            <div class="pro-card p-4">
+                <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-2 text-success"></i>Pre-Register Guest Account</h6>
+                <form method="POST" action="/ops/guests/register" class="row g-2">
+                    <input type="hidden" name="returnTo" value="/manager?tab=guests" />
+                    <div class="col-12">
+                        <select name="propertyId" class="form-select form-select-sm" required>
+                            <% properties.forEach(p => { %>
+                                <option value="<%= p.id %>"><%= p.name %></option>
+                            <% }) %>
+                        </select>
                     </div>
+                    <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Guest Full Name" required /></div>
+                    <div class="col-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
+                    <div class="col-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
+                    <div class="col-6"><input type="password" name="password" class="form-control form-control-sm" placeholder="Portal Password (min 6)" required /></div>
+                    <div class="col-6"><input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="Reg. Fee (INR)" value="1000" /></div>
+                    <div class="col-12">
+                        <%- include('../partials/payment-mode-step', { prefix: 'mgrPreReg', defaultMode: 'Cash', compact: true }) %>
+                    </div>
+                    <div class="col-12"><button type="submit" class="btn btn-outline-success btn-sm w-100">Register Guest</button></div>
+                </form>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="pro-card p-3">
+                <h6 class="fw-bold mb-3">Guests &amp; Active Stays (<%= guests.length %>)</h6>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light"><tr><th>Guest</th><th>Bed / Property</th><th>Rent / Deposit</th><th class="text-end">Actions</th></tr></thead>
+                        <tbody>
+                            <% if (guests.length === 0) { %>
+                                <tr><td colspan="4" class="text-center text-muted py-4">No guests registered yet.</td></tr>
+                            <% } else { %>
+                                <% guests.forEach(g => { %>
+                                    <tr>
+                                        <td>
+                                            <strong><%= g.fullName %></strong>
+                                            <div class="text-muted"><%= g.email %> · <%= g.phone %></div>
+                                        </td>
+                                        <td>
+                                            <% if (g.activeStay) { %>
+                                                <span class="status-pill pill-Occupied"><%= g.activeStay.bedLabel %></span>
+                                                <div class="text-muted"><%= g.activeStay.propertyName %> (since <%= g.activeStay.checkInDate %>)</div>
+                                                <% if (g.activeStay.expectedCheckoutDate) { %>
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis mt-1">Notice: <%= g.activeStay.expectedCheckoutDate %></span>
+                                                <% } %>
+                                            <% } else { %>
+                                                <span class="badge bg-light text-secondary border">Unassigned</span>
+                                            <% } %>
+                                        </td>
+                                        <td>
+                                            <% if (g.activeStay) { %>
+                                                INR <%= Number(g.activeStay.agreedMonthlyRent).toFixed(2) %>
+                                                <div class="text-muted">Dep: INR <%= Number(g.activeStay.depositPaid).toFixed(2) %></div>
+                                            <% } else { %>
+                                                -
+                                            <% } %>
+                                        </td>
+                                        <td class="text-end">
+                                            <% if (g.activeStay) { %>
+                                                <form method="POST" action="/ops/invoices/generate-for-stay" class="d-inline">
+                                                    <input type="hidden" name="returnTo" value="/manager?tab=billing" />
+                                                    <input type="hidden" name="stayId" value="<%= g.activeStay.id %>" />
+                                                    <button type="submit" class="btn btn-outline-primary btn-sm">Bill Now</button>
+                                                </form>
+                                                <button type="button" class="btn btn-outline-danger btn-sm"
+                                                    data-bs-toggle="modal" data-bs-target="#checkOutModal"
+                                                    data-stay-id="<%= g.activeStay.id %>" data-guest-name="<%= g.fullName %>"
+                                                    data-bed-label="<%= g.activeStay.bedLabel %>"
+                                                    data-deposit-paid="<%= g.activeStay.depositPaid %>">Check-Out</button>
+                                            <% } %>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
-    <% } else if (activeTab === 'payments') { %>
-        <%- include('../partials/payments-section', { basePath: '/manager' }) %>
-    <% } else if (activeTab === 'billing') { %>
-        <%- include('../partials/billing-section') %>
-    <% } else if (activeTab === 'communications') { %>
-        <%- include('../partials/communications-section') %>
-    <% } %>
-</div>
+    </div>
+<% } else if (activeTab === 'payments') { %>
+    <%- include('../partials/payments-section', { basePath: '/manager' }) %>
+<% } else if (activeTab === 'billing') { %>
+    <%- include('../partials/billing-section') %>
+<% } else if (activeTab === 'operations') { %>
+    <%- include('../partials/operations-section', { basePath: '/manager' }) %>
+<% } else if (activeTab === 'community') { %>
+    <%- include('../partials/community-section', { basePath: '/manager' }) %>
+<% } else if (activeTab === 'communications') { %>
+    <%- include('../partials/communications-section') %>
+<% } %>
 
 <%- include('../partials/ops-modals') %>
-<%- include('../partials/footer') %>
+<%- include('../partials/layout-footer') %>

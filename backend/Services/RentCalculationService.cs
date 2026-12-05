@@ -240,6 +240,21 @@ public class RentCalculationService : IRentCalculationService
         }
 
         var stayIds = candidateStays.Select(s => s.Id).ToList();
+        var roomIds = candidateStays
+            .Where(s => s.Bed != null)
+            .Select(s => s.Bed!.RoomId)
+            .Distinct()
+            .ToList();
+
+        IQueryable<ElectricityReading> readingsQuery = bypassTenantFilters
+            ? _db.ElectricityReadings.IgnoreQueryFilters()
+            : _db.ElectricityReadings;
+
+        var roomElectricityMap = roomIds.Count == 0
+            ? new Dictionary<int, decimal>()
+            : await readingsQuery
+                .Where(er => er.BillingMonth == billingMonth && roomIds.Contains(er.RoomId))
+                .ToDictionaryAsync(er => er.RoomId, er => er.SplitPerTenant, cancellationToken);
 
         IQueryable<RentInvoice> existingQuery = bypassTenantFilters
             ? _db.RentInvoices.IgnoreQueryFilters()
@@ -273,7 +288,11 @@ public class RentCalculationService : IRentCalculationService
                 continue;
             }
 
-            var total = CalculateInvoiceTotal(breakdown.CalculatedBaseRent, 0m, 0m, 0m, 0m);
+            var electricityShare = stay.Bed != null && roomElectricityMap.TryGetValue(stay.Bed.RoomId, out var share)
+                ? share
+                : 0m;
+
+            var total = CalculateInvoiceTotal(breakdown.CalculatedBaseRent, electricityShare, 0m, 0m, 0m);
             var status = ComputeInvoiceStatus(total, 0m, dueDate, today);
 
             var invoice = new RentInvoice
@@ -283,7 +302,7 @@ public class RentCalculationService : IRentCalculationService
                 StayId = stay.Id,
                 BillingMonth = billingMonth,
                 BaseRent = breakdown.CalculatedBaseRent,
-                ElectricityCharges = 0m,
+                ElectricityCharges = electricityShare,
                 OtherCharges = 0m,
                 LateFee = 0m,
                 Discount = 0m,
@@ -362,10 +381,22 @@ public class RentCalculationService : IRentCalculationService
             }
         }
 
+        var effectiveElectricity = electricityCharges;
+        if (effectiveElectricity == 0m && stay.Bed != null)
+        {
+            var reading = await _db.ElectricityReadings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(er => er.RoomId == stay.Bed.RoomId && er.BillingMonth == billingMonth, cancellationToken);
+            if (reading is not null)
+            {
+                effectiveElectricity = reading.SplitPerTenant;
+            }
+        }
+
         var today = GetBillingToday();
         var total = CalculateInvoiceTotal(
             breakdown.CalculatedBaseRent,
-            electricityCharges,
+            effectiveElectricity,
             otherCharges,
             0m,
             discount);
@@ -377,7 +408,7 @@ public class RentCalculationService : IRentCalculationService
             StayId = stay.Id,
             BillingMonth = billingMonth,
             BaseRent = breakdown.CalculatedBaseRent,
-            ElectricityCharges = Math.Round(electricityCharges, 2),
+            ElectricityCharges = Math.Round(effectiveElectricity, 2),
             OtherCharges = Math.Round(otherCharges, 2),
             LateFee = 0m,
             Discount = Math.Round(discount, 2),

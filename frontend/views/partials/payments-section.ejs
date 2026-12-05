@@ -4,7 +4,14 @@
     const paidTotal = payList.filter(p => p.paymentStatus === 'Paid').reduce((s, p) => s + Number(p.amount || 0), 0);
     const pendingOnlineCount = payList.filter(p => p.paymentMode === 'Online' && p.paymentStatus === 'Pending').length;
     const pendingCashCount = payList.filter(p => p.paymentMode === 'Cash' && p.paymentStatus === 'Pending').length;
+    const pendingTotalCount = pendingOnlineCount + pendingCashCount;
     const formatType = (t) => t === 'AdvanceBooking' ? 'Advance Booking' : 'Registration';
+    const normalizeWaPhone = (raw) => {
+        let digits = String(raw || '').replace(/\D/g, '');
+        if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+        if (digits.length === 10) return `91${digits}`;
+        return digits;
+    };
 %>
 
 <div class="row g-3 mb-4">
@@ -80,9 +87,30 @@
     </div>
 </form>
 
-<div class="panel-card overflow-hidden">
-    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-        <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Payment Records &amp; Receipts (<%= payList.length %>)</h6>
+<div class="panel-card overflow-hidden"
+    data-auto-sync-pending="<%= pendingOnlineCount > 0 ? 'true' : 'false' %>"
+    data-sync-url="/ops/onboarding-payments/sync-pending<%= filters.propertyId ? `?propertyId=${filters.propertyId}` : '' %>">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Payment Records &amp; Receipts (<%= payList.length %>)</h6>
+            <% if (pendingOnlineCount > 0) { %>
+                <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-arrow-repeat me-1 text-primary"></i>Auto-checking pending Cashfree links every 5s...</div>
+            <% } %>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-success btn-sm" data-bs-toggle="modal" data-bs-target="#testWhatsAppModal">
+                <i class="bi bi-whatsapp me-1"></i>Send Test WhatsApp
+            </button>
+            <form method="POST" action="/ops/onboarding-payments/send-due-reminders" class="m-0">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <input type="hidden" name="propertyId" value="<%= filters.propertyId || '' %>" />
+                <input type="hidden" name="payMode" value="<%= filters.payMode || '' %>" />
+                <input type="hidden" name="payType" value="<%= filters.payType || '' %>" />
+                <button type="submit" class="btn btn-success btn-sm" <%= pendingTotalCount === 0 ? 'disabled' : '' %>>
+                    <i class="bi bi-whatsapp me-1"></i>Send Pending Reminders (<%= pendingTotalCount %>)
+                </button>
+            </form>
+        </div>
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0 small">
@@ -128,7 +156,13 @@
                                     <i class="bi <%= p.paymentMode === 'Online' ? 'bi-lightning-fill' : 'bi-cash' %> me-1"></i><%= p.paymentMode %>
                                 </span>
                             </td>
-                            <td><span class="status-pill pill-<%= p.paymentStatus %>"><%= p.paymentStatus %></span></td>
+                            <td>
+                                <% if (p.paymentStatus === 'Paid') { %>
+                                    <span class="status-pill pill-Paid"><i class="bi bi-check-circle-fill"></i>Payment Successful</span>
+                                <% } else { %>
+                                    <span class="status-pill pill-<%= p.paymentStatus %>"><%= p.paymentStatus %></span>
+                                <% } %>
+                            </td>
                             <td>
                                 <code class="small"><%= refText %></code>
                                 <% if (p.paymentMode === 'Online' && p.cashfreeLinkId && p.transactionId) { %>
@@ -145,30 +179,51 @@
                             </td>
                             <td class="text-end">
                                 <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
-                                    <% if (p.paymentMode === 'Online' && p.paymentStatus === 'Pending') { %>
-                                        <% if (p.paymentLink) { %>
-                                            <button type="button" class="btn btn-outline-primary btn-sm"
-                                                data-copy-text="<%= p.paymentLink %>">
-                                                <i class="bi bi-clipboard me-1"></i>Copy Link
+                                    <% if (p.paymentStatus === 'Pending') { %>
+                                        <%
+                                            const waDigits = normalizeWaPhone(p.guestPhone);
+                                            const waText = p.paymentMode === 'Online' && p.paymentLink
+                                                ? `Hello ${p.guestName}, reminder for your pending ${formatType(p.paymentType)} payment of INR ${Number(p.amount).toFixed(2)} (${p.propertyName}). Pay here: ${p.paymentLink}`
+                                                : `Hello ${p.guestName}, reminder for your pending ${formatType(p.paymentType)} cash payment of INR ${Number(p.amount).toFixed(2)} (${p.propertyName}).`;
+                                        %>
+                                        <% if (p.paymentMode === 'Online') { %>
+                                            <% if (p.paymentLink) { %>
+                                                <button type="button" class="btn btn-outline-primary btn-sm"
+                                                    data-copy-text="<%= p.paymentLink %>">
+                                                    <i class="bi bi-clipboard me-1"></i>Copy Link
+                                                </button>
+                                                <a href="<%= p.paymentLink %>" target="_blank" rel="noopener noreferrer"
+                                                    class="btn btn-outline-secondary btn-sm" title="Open Cashfree Payment Link">
+                                                    <i class="bi bi-box-arrow-up-right"></i>
+                                                </a>
+                                            <% } %>
+                                            <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/verify" class="m-0">
+                                                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                                <button type="submit" class="btn btn-primary btn-sm">
+                                                    <i class="bi bi-arrow-clockwise me-1"></i>Verify Status
+                                                </button>
+                                            </form>
+                                        <% } else { %>
+                                            <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/mark-cash-paid" class="m-0">
+                                                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                                <button type="submit" class="btn btn-success btn-sm">
+                                                    <i class="bi bi-check2-circle me-1"></i>Mark Cash Paid
+                                                </button>
+                                            </form>
+                                        <% } %>
+                                        <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/send-reminder" class="m-0">
+                                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                            <button type="submit" class="btn btn-outline-success btn-sm" title="Send WhatsApp Reminder via Meta Cloud API">
+                                                <i class="bi bi-whatsapp me-1"></i>Send WhatsApp Reminder
                                             </button>
-                                            <a href="<%= p.paymentLink %>" target="_blank" rel="noopener noreferrer"
-                                                class="btn btn-outline-secondary btn-sm" title="Open Cashfree Payment Link">
-                                                <i class="bi bi-box-arrow-up-right"></i>
+                                        </form>
+                                        <% if (waDigits) { %>
+                                            <a href="https://wa.me/<%= waDigits %>?text=<%= encodeURIComponent(waText) %>"
+                                                target="_blank" rel="noopener noreferrer"
+                                                class="btn btn-light border btn-sm" title="Open in WhatsApp (wa.me fallback)">
+                                                <i class="bi bi-box-arrow-up-right text-success"></i> wa.me
                                             </a>
                                         <% } %>
-                                        <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/verify" class="m-0">
-                                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                            <button type="submit" class="btn btn-primary btn-sm">
-                                                <i class="bi bi-arrow-clockwise me-1"></i>Verify Status
-                                            </button>
-                                        </form>
-                                    <% } else if (p.paymentMode === 'Cash' && p.paymentStatus === 'Pending') { %>
-                                        <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/mark-cash-paid" class="m-0">
-                                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                            <button type="submit" class="btn btn-success btn-sm">
-                                                <i class="bi bi-check2-circle me-1"></i>Mark Cash Paid
-                                            </button>
-                                        </form>
                                     <% } else if (p.paymentStatus === 'Paid') { %>
                                         <button type="button" class="btn btn-outline-success btn-sm"
                                             data-bs-toggle="modal"
@@ -195,5 +250,45 @@
                 <% } %>
             </tbody>
         </table>
+    </div>
+</div>
+
+<!-- Quick Test WhatsApp Modal -->
+<div class="modal fade" id="testWhatsAppModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/ops/communications/test-whatsapp" class="modal-content">
+            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title"><i class="bi bi-whatsapp me-2"></i>Send Test WhatsApp (Meta Sandbox)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Recipient Phone Number</label>
+                    <input type="text" name="phone" class="form-control" placeholder="e.g. 8416965093 or +91 8416965093" required />
+                    <div class="form-text">10-digit Indian numbers automatically get <code>91</code> prepended.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Delivery Mode</label>
+                    <select name="mode" class="form-select">
+                        <option value="auto" selected>Auto (Text -> Template on 131047)</option>
+                        <option value="template">Template Only (hello_world)</option>
+                        <option value="text">Free-Form Text Only</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Template Name</label>
+                    <input type="text" name="templateName" class="form-control" value="hello_world" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Test Message (for Text / Auto mode)</label>
+                    <textarea name="message" rows="3" class="form-control">Hello from PGMS! Meta WhatsApp Cloud API sandbox test succeeded.</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                <button type="submit" class="btn btn-success"><i class="bi bi-send me-1"></i>Send Test WhatsApp</button>
+            </div>
+        </form>
     </div>
 </div>

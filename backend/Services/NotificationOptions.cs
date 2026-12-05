@@ -5,10 +5,13 @@ public class WhatsAppOptions
     public const string SectionName = "WhatsApp";
 
     public bool Enabled { get; set; } = false;
-    public string ApiVersion { get; set; } = "v21.0";
+    public string ApiVersion { get; set; } = "v25.0";
     public string PhoneNumberId { get; set; } = string.Empty;
     public string AccessToken { get; set; } = string.Empty;
     public string DefaultCountryCode { get; set; } = "91";
+    public string DefaultTemplateName { get; set; } = "hello_world";
+    public string DefaultTemplateLanguage { get; set; } = "en_US";
+    public bool FallbackToTemplateOn131047 { get; set; } = true;
     public bool SimulateWhenDisabled { get; set; } = true;
 }
 

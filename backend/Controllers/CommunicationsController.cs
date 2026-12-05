@@ -16,15 +16,18 @@ public class CommunicationsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly ICommunicationService _communicationService;
+    private readonly IWhatsAppService _whatsAppService;
 
     public CommunicationsController(
         AppDbContext db,
         ITenantContext tenantContext,
-        ICommunicationService communicationService)
+        ICommunicationService communicationService,
+        IWhatsAppService whatsAppService)
     {
         _db = db;
         _tenantContext = tenantContext;
         _communicationService = communicationService;
+        _whatsAppService = whatsAppService;
     }
 
     [HttpGet]
@@ -154,5 +157,55 @@ public class CommunicationsController : ControllerBase
             bypassTenantFilters: false);
 
         return Ok(result);
+    }
+
+    [HttpPost("test-whatsapp")]
+    public async Task<ActionResult<TestWhatsAppResultDto>> SendTestWhatsApp(
+        [FromBody] SendTestWhatsAppRequest request)
+    {
+        var mode = (request.Mode ?? "auto").Trim().ToLowerInvariant();
+        var templateName = string.IsNullOrWhiteSpace(request.TemplateName) ? "hello_world" : request.TemplateName.Trim();
+        var languageCode = string.IsNullOrWhiteSpace(request.LanguageCode) ? "en_US" : request.LanguageCode.Trim();
+        var body = string.IsNullOrWhiteSpace(request.Message)
+            ? "Hello from PG Management System! Your Meta WhatsApp Cloud API sandbox integration is working."
+            : request.Message.Trim();
+
+        NotificationDeliveryResult delivery;
+        string modeUsed;
+
+        if (mode == "template")
+        {
+            delivery = await _whatsAppService.SendTemplateMessageAsync(request.Phone, templateName, languageCode);
+            modeUsed = $"template:{templateName}";
+        }
+        else if (mode == "text")
+        {
+            delivery = await _whatsAppService.SendTextMessageAsync(
+                request.Phone,
+                body,
+                allowTemplateFallback: false);
+            modeUsed = "text";
+        }
+        else
+        {
+            delivery = await _whatsAppService.SendTextMessageAsync(
+                request.Phone,
+                body,
+                allowTemplateFallback: true,
+                templateNameOverride: templateName,
+                templateLanguageOverride: languageCode);
+            modeUsed = delivery.UsedTemplateFallback ? $"auto->template:{templateName}" : "auto:text";
+        }
+
+        return Ok(new TestWhatsAppResultDto(
+            delivery.Success,
+            delivery.Simulated,
+            delivery.NormalizedPhone ?? MetaWhatsAppService.NormalizePhoneNumber(request.Phone),
+            delivery.HttpStatusCode,
+            delivery.ExternalId,
+            delivery.UsedTemplateFallback,
+            delivery.MetaErrorCode,
+            delivery.ErrorMessage,
+            modeUsed));
     }
 }

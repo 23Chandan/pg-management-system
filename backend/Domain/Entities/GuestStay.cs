@@ -1,3 +1,5 @@
+using PgManagement.Api.Domain.Enums;
+
 namespace PgManagement.Api.Domain.Entities;
 
 public class GuestStay : ITenantEntity
@@ -6,19 +8,34 @@ public class GuestStay : ITenantEntity
     public int PgOwnerId { get; set; }
     public int PropertyId { get; set; }
     public int GuestUserId { get; set; }
-    public int BedId { get; set; }
+    public int? BedId { get; set; }
     public DateOnly CheckInDate { get; set; }
     public DateOnly? CheckOutDate { get; set; }
     public decimal AgreedMonthlyRent { get; set; }
     public decimal DepositPaid { get; set; }
+    public string? IdProofType { get; set; }
     public string? IdProofNumber { get; set; }
     public string? IdProofUrl { get; set; }
+    public string? Gender { get; set; }
+    public string? PermanentAddress { get; set; }
+    public string? OccupationOrCollege { get; set; }
+    public string? EmergencyContactName { get; set; }
+    public string? EmergencyContactPhone { get; set; }
+    public InitialPaymentOption InitialPaymentOption { get; set; } = InitialPaymentOption.RentAndDeposit;
+    public GuestStayStatus StayStatus { get; set; } = GuestStayStatus.Active;
+    public DateOnly? NoticeGivenDate { get; set; }
+    public DateOnly? ExpectedCheckoutDate { get; set; }
+    public decimal? DepositRefundedAmount { get; set; }
+    public decimal? DamageDeductionAmount { get; set; }
+    public string? CheckoutNotes { get; set; }
     public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     // Navigation properties
     public User PgOwner { get; set; } = null!;
     public PgProperty Property { get; set; } = null!;
     public User GuestUser { get; set; } = null!;
-    public Bed Bed { get; set; } = null!;
+    public Bed? Bed { get; set; }
     public ICollection<RentInvoice> RentInvoices { get; set; } = new List<RentInvoice>();
+    public ICollection<MaintenanceComplaint> Complaints { get; set; } = new List<MaintenanceComplaint>();
 }

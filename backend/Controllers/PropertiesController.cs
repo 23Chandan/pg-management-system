@@ -36,6 +36,7 @@ public class PropertiesController : ControllerBase
                 p.Id,
                 p.OwnerId,
                 p.Owner.FullName,
+                p.PropertyCode,
                 p.Name,
                 p.Address,
                 p.City,
@@ -66,6 +67,7 @@ public class PropertiesController : ControllerBase
                 p.Id,
                 p.OwnerId,
                 p.Owner.FullName,
+                p.PropertyCode,
                 p.Name,
                 p.Address,
                 p.City,
@@ -123,9 +125,12 @@ public class PropertiesController : ControllerBase
             return BadRequest(new { message = "Target PgOwner does not exist or is inactive." });
         }
 
+        var propertyCode = await GenerateUniquePropertyCodeAsync(request.PropertyCode, request.Name);
+
         var property = new PgProperty
         {
             OwnerId = ownerId,
+            PropertyCode = propertyCode,
             Name = request.Name.Trim(),
             Address = request.Address.Trim(),
             City = request.City.Trim(),
@@ -142,6 +147,7 @@ public class PropertiesController : ControllerBase
             property.Id,
             property.OwnerId,
             owner.FullName,
+            property.PropertyCode,
             property.Name,
             property.Address,
             property.City,
@@ -168,6 +174,19 @@ public class PropertiesController : ControllerBase
             return NotFound(new { message = "Property not found in your scope." });
         }
 
+        if (!string.IsNullOrWhiteSpace(request.PropertyCode))
+        {
+            var requestedCode = SanitizePropertyCode(request.PropertyCode);
+            var codeInUse = await _db.PgProperties
+                .IgnoreQueryFilters()
+                .AnyAsync(p => p.Id != id && p.PropertyCode == requestedCode);
+            if (codeInUse)
+            {
+                return Conflict(new { message = $"Property code '{requestedCode}' is already in use." });
+            }
+            property.PropertyCode = requestedCode;
+        }
+
         property.Name = request.Name.Trim();
         property.Address = request.Address.Trim();
         property.City = request.City.Trim();
@@ -187,6 +206,7 @@ public class PropertiesController : ControllerBase
             property.Id,
             property.OwnerId,
             property.Owner.FullName,
+            property.PropertyCode,
             property.Name,
             property.Address,
             property.City,
@@ -199,5 +219,34 @@ public class PropertiesController : ControllerBase
             property.Beds.Count(b => b.Status == BedStatus.Occupied),
             property.Beds.Count(b => b.Status == BedStatus.Maintenance),
             property.CreatedAt));
+    }
+
+    private async Task<string> GenerateUniquePropertyCodeAsync(string? requestedCode, string propertyName)
+    {
+        var baseCode = SanitizePropertyCode(!string.IsNullOrWhiteSpace(requestedCode) ? requestedCode : propertyName);
+        if (string.IsNullOrWhiteSpace(baseCode))
+        {
+            baseCode = "PG";
+        }
+
+        var candidate = baseCode;
+        var suffix = 1;
+        while (await _db.PgProperties.IgnoreQueryFilters().AnyAsync(p => p.PropertyCode == candidate))
+        {
+            var suffixStr = $"-{suffix++}";
+            var maxPrefix = Math.Max(4, 32 - suffixStr.Length);
+            candidate = $"{baseCode[..Math.Min(baseCode.Length, maxPrefix)]}{suffixStr}";
+        }
+
+        return candidate;
+    }
+
+    private static string SanitizePropertyCode(string raw)
+    {
+        var chars = raw.Trim().ToUpperInvariant()
+            .Select(c => char.IsLetterOrDigit(c) ? c : '-')
+            .ToArray();
+        var collapsed = string.Join('-', new string(chars).Split('-', StringSplitOptions.RemoveEmptyEntries));
+        return collapsed.Length > 26 ? collapsed[..26].TrimEnd('-') : collapsed;
     }
 }

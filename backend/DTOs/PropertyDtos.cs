@@ -9,7 +9,8 @@ public record CreatePropertyRequest(
     [MaxLength(20)] string? Gstin = null,
     [MaxLength(100)] string? RazorpayKeyId = null,
     [MaxLength(200)] string? RazorpayKeySecret = null,
-    int? OwnerId = null);
+    int? OwnerId = null,
+    [MaxLength(32)] string? PropertyCode = null);
 
 public record UpdatePropertyRequest(
     [Required, MaxLength(150)] string Name,
@@ -17,12 +18,14 @@ public record UpdatePropertyRequest(
     [Required, MaxLength(100)] string City,
     [MaxLength(20)] string? Gstin = null,
     [MaxLength(100)] string? RazorpayKeyId = null,
-    [MaxLength(200)] string? RazorpayKeySecret = null);
+    [MaxLength(200)] string? RazorpayKeySecret = null,
+    [MaxLength(32)] string? PropertyCode = null);
 
 public record PropertySummaryDto(
     int Id,
     int OwnerId,
     string OwnerName,
+    string PropertyCode,
     string Name,
     string Address,
     string City,

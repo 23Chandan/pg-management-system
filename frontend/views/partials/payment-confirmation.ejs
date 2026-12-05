@@ -83,3 +83,40 @@
         </div>
     </div>
 <% } %>
+
+<% if (typeof paidReceipt !== 'undefined' && paidReceipt && paidReceipt.paymentStatus === 'Paid') { %>
+    <%
+        const rcptPurpose = paidReceipt.paymentType === 'AdvanceBooking' ? 'Advance Booking' : 'Registration';
+        const rcptRoom = paidReceipt.bedLabel ? `Room ${paidReceipt.roomNumber || '-'} · ${paidReceipt.bedLabel}` : 'Portal Registration';
+        const rcptTx = paidReceipt.transactionId || (paidReceipt.paymentMode === 'Cash' ? 'Cash Payment' : (paidReceipt.cashfreeLinkId || '-'));
+        const rcptDate = paidReceipt.paidDate ? new Date(paidReceipt.paidDate).toLocaleString() : new Date(paidReceipt.createdAt).toLocaleString();
+    %>
+    <div class="panel-card border-success border-2 p-3 p-md-4 mb-4 shadow-sm bg-success-subtle bg-opacity-10">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <span class="badge bg-success mb-1"><i class="bi bi-check-circle-fill me-1"></i>Payment Successful</span>
+                <h6 class="fw-bold mb-0"><%= rcptPurpose %> · <%= paidReceipt.guestName %> · INR <%= Number(paidReceipt.amount).toFixed(2) %></h6>
+                <div class="small text-muted">
+                    <%= paidReceipt.propertyName %> · <%= rcptRoom %> · Mode: <strong><%= paidReceipt.paymentMode %></strong> · Ref: <code><%= rcptTx %></code>
+                </div>
+            </div>
+            <button type="button" class="btn btn-success btn-sm"
+                data-bs-toggle="modal"
+                data-bs-target="#paymentReceiptModal"
+                data-receipt-id="REC-<%= String(paidReceipt.id).padStart(5, '0') %>"
+                data-guest-name="<%= paidReceipt.guestName %>"
+                data-guest-phone="<%= paidReceipt.guestPhone %>"
+                data-guest-email="<%= paidReceipt.guestEmail || '' %>"
+                data-property-name="<%= paidReceipt.propertyName %>"
+                data-room-bed="<%= rcptRoom %>"
+                data-purpose="<%= rcptPurpose %>"
+                data-amount="<%= Number(paidReceipt.amount).toFixed(2) %>"
+                data-mode="<%= paidReceipt.paymentMode %>"
+                data-tx-id="<%= rcptTx %>"
+                data-paid-date="<%= rcptDate %>"
+                data-status="Paid">
+                <i class="bi bi-printer me-1"></i>View / Download Receipt
+            </button>
+        </div>
+    </div>
+<% } %>

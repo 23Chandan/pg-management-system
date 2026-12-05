@@ -38,3 +38,38 @@ public record OnboardingPaymentVerifyResultDto(
     string ResultStatus,
     string CashfreeLinkStatus,
     OnboardingPaymentDto Payment);
+
+public record SendOnboardingPaymentReminderRequest(
+    bool? AllowTemplateFallback = null,
+    string? TemplateName = null,
+    string? LanguageCode = null,
+    [MaxLength(500)] string? ReturnUrl = null);
+
+public record SyncPendingOnboardingPaymentsResultDto(
+    int CheckedCount,
+    int NewlyPaidCount,
+    int RemainingPendingCount,
+    List<OnboardingPaymentDto> NewlyPaidPayments);
+
+public record SendDueOnboardingRemindersRequest(
+    int? PropertyId = null,
+    OnboardingPaymentMode? Mode = null,
+    OnboardingPaymentType? Type = null,
+    bool? AllowTemplateFallback = null);
+
+public record WhatsAppDispatchResponseDto(
+    bool Success,
+    bool Simulated,
+    string? NormalizedPhone,
+    int? HttpStatusCode,
+    string? ExternalId,
+    bool UsedTemplateFallback,
+    int? MetaErrorCode,
+    string? ErrorMessage,
+    string MessageBody);
+
+public record PendingPaymentRemindersBatchResultDto(
+    int TotalPending,
+    int SentCount,
+    int FailedCount,
+    int TemplateFallbackCount);

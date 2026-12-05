@@ -1,0 +1,319 @@
+<%- include('./head') %>
+<%
+    const role = user ? user.role : '';
+    const shellBasePath = typeof basePath !== 'undefined' && basePath
+        ? basePath
+        : (role === 'SuperAdmin' ? '/admin' : role === 'PgOwner' ? '/owner' : role === 'PgManager' ? '/manager' : '/guest');
+    const currentTab = typeof activeTab !== 'undefined' && activeTab ? activeTab : 'overview';
+    const propList = typeof properties !== 'undefined' && Array.isArray(properties) ? properties : [];
+    const currentFilters = typeof filters !== 'undefined' && filters ? filters : {};
+    const pendingCount = (typeof pendingApprovals !== 'undefined' && Array.isArray(pendingApprovals) ? pendingApprovals.length : 0)
+        + (typeof pendingVerifications !== 'undefined' && Array.isArray(pendingVerifications) ? pendingVerifications.length : 0);
+
+    let navGroups = [];
+    if (role === 'SuperAdmin') {
+        navGroups = [
+            {
+                label: 'Overview',
+                items: [
+                    { tab: 'overview', href: '/admin?tab=overview', icon: 'layout-dashboard', text: 'Platform Console' },
+                    { tab: 'bedmap', href: '/admin?tab=bedmap', icon: 'grid-3x3', text: 'Visual Bed Map' }
+                ]
+            },
+            {
+                label: 'Property & Beds',
+                items: [
+                    { tab: 'properties', href: '/admin?tab=properties', icon: 'building-2', text: 'Properties & Rooms' },
+                    { tab: 'directory', href: '/find-pg', icon: 'search', text: 'Public Directory' }
+                ]
+            },
+            {
+                label: 'Tenants & Bookings',
+                items: [
+                    { tab: 'owners', href: '/admin?tab=owners', icon: 'users', text: 'Owners & Managers' },
+                    { tab: 'onboarding', href: '/admin?tab=onboarding', icon: 'user-plus', text: 'Guest Onboarding' }
+                ]
+            },
+            {
+                label: 'Finance & Ledger',
+                items: [
+                    { tab: 'billing', href: '/admin?tab=billing', icon: 'receipt', text: 'Billing & Invoices' },
+                    { tab: 'payments', href: '/admin?tab=payments', icon: 'credit-card', text: 'Payment Records' },
+                    { tab: 'operations', href: '/admin?tab=operations', icon: 'trending-up', text: 'Profit & Expenses' }
+                ]
+            },
+            {
+                label: 'Operations & Comms',
+                items: [
+                    { tab: 'community', href: '/admin?tab=community', icon: 'wrench', text: 'Ops & Approvals', badge: pendingCount },
+                    { tab: 'communications', href: '/admin?tab=communications', icon: 'megaphone', text: 'Broadcast & Logs' }
+                ]
+            }
+        ];
+    } else if (role === 'PgOwner') {
+        navGroups = [
+            {
+                label: 'Overview',
+                items: [
+                    { tab: 'bedmap', href: '/owner?tab=bedmap', icon: 'layout-dashboard', text: 'Dashboard & Beds' }
+                ]
+            },
+            {
+                label: 'Property & Beds',
+                items: [
+                    { tab: 'properties', href: '/owner?tab=properties', icon: 'building-2', text: 'Properties & Rooms' },
+                    { tab: 'directory', href: '/find-pg', icon: 'search', text: 'Public Directory' }
+                ]
+            },
+            {
+                label: 'Tenants & Bookings',
+                items: [
+                    { tab: 'onboarding', href: '/owner?tab=onboarding', icon: 'user-plus', text: 'Guest Onboarding' },
+                    { tab: 'bookings', href: '/owner?tab=bookings', icon: 'calendar-check', text: 'Bookings & Guests' },
+                    { tab: 'team', href: '/owner?tab=team', icon: 'user-cog', text: 'PG Managers' },
+                    { tab: 'staff', href: '/owner?tab=staff', icon: 'id-card', text: 'Staff & Payroll' }
+                ]
+            },
+            {
+                label: 'Finance & Ledger',
+                items: [
+                    { tab: 'billing', href: '/owner?tab=billing', icon: 'receipt', text: 'Billing & Invoices' },
+                    { tab: 'payments', href: '/owner?tab=payments', icon: 'credit-card', text: 'Payment Records' },
+                    { tab: 'operations', href: '/owner?tab=operations', icon: 'trending-up', text: 'Profit & Expenses' }
+                ]
+            },
+            {
+                label: 'Operations & Comms',
+                items: [
+                    { tab: 'community', href: '/owner?tab=community', icon: 'wrench', text: 'Ops & Approvals', badge: pendingCount },
+                    { tab: 'communications', href: '/owner?tab=communications', icon: 'megaphone', text: 'Broadcast & Logs' }
+                ]
+            }
+        ];
+    } else if (role === 'PgManager') {
+        navGroups = [
+            {
+                label: 'Overview',
+                items: [
+                    { tab: 'bedmap', href: '/manager?tab=bedmap', icon: 'layout-dashboard', text: 'Operations & Beds' }
+                ]
+            },
+            {
+                label: 'Property & Beds',
+                items: [
+                    { tab: 'directory', href: '/find-pg', icon: 'search', text: 'Public Directory' }
+                ]
+            },
+            {
+                label: 'Tenants & Bookings',
+                items: [
+                    { tab: 'onboarding', href: '/manager?tab=onboarding', icon: 'user-plus', text: 'Guest Onboarding' },
+                    { tab: 'bookings', href: '/manager?tab=bookings', icon: 'calendar-check', text: 'Advance Bookings' },
+                    { tab: 'guests', href: '/manager?tab=guests', icon: 'users', text: 'Guests & Check-In' }
+                ]
+            },
+            {
+                label: 'Finance & Ledger',
+                items: [
+                    { tab: 'billing', href: '/manager?tab=billing', icon: 'receipt', text: 'Billing & Rent' },
+                    { tab: 'payments', href: '/manager?tab=payments', icon: 'credit-card', text: 'Payment Records' },
+                    { tab: 'operations', href: '/manager?tab=operations', icon: 'trending-up', text: 'Expenses & Meters' }
+                ]
+            },
+            {
+                label: 'Operations & Comms',
+                items: [
+                    { tab: 'community', href: '/manager?tab=community', icon: 'wrench', text: 'Ops & Approvals', badge: pendingCount },
+                    { tab: 'communications', href: '/manager?tab=communications', icon: 'megaphone', text: 'Broadcast & Logs' }
+                ]
+            }
+        ];
+    } else if (role === 'Guest') {
+        navGroups = [
+            {
+                label: 'Overview',
+                items: [
+                    { tab: 'guest-home', href: '/guest#pg-id-card', icon: 'id-card', text: 'Digital PG ID' }
+                ]
+            },
+            {
+                label: 'Finance & Ledger',
+                items: [
+                    { tab: 'guest-invoices', href: '/guest#rent-invoices', icon: 'credit-card', text: 'Pay Rent & UPI' },
+                    { tab: 'guest-history', href: '/guest#payment-history', icon: 'file-text', text: 'Payment Receipts' }
+                ]
+            },
+            {
+                label: 'Operations & Comms',
+                items: [
+                    { tab: 'guest-menu', href: '/guest#food-menu', icon: 'utensils', text: 'Weekly Food Menu' },
+                    { tab: 'guest-notices', href: '/guest#notices-complaints', icon: 'bell', text: 'Notices & Help' }
+                ]
+            },
+            {
+                label: 'Property & Beds',
+                items: [
+                    { tab: 'directory', href: '/find-pg', icon: 'search', text: 'Browse PGs' }
+                ]
+            }
+        ];
+    }
+%>
+
+<div class="pgms-shell" id="pgmsAppShell">
+    <!-- Fixed Left Collapsible Sidebar (Desktop >= 768px) -->
+    <aside class="pgms-sidebar" aria-label="Primary Sidebar">
+        <div class="pgms-sidebar-brand">
+            <a href="/" class="d-flex align-items-center gap-2 text-decoration-none text-dark overflow-hidden">
+                <span class="pgms-brand-mark"><i data-lucide="building-2" style="width:18px;height:18px;"></i></span>
+                <div class="pgms-sidebar-text">
+                    <div class="fw-bold lh-sm" style="font-size:0.95rem;">PGMS <span class="text-primary">Pro</span></div>
+                    <div class="text-muted" style="font-size:0.68rem;">Commercial Suite</div>
+                </div>
+            </a>
+            <button type="button" class="btn btn-light btn-sm border d-none d-md-inline-flex align-items-center justify-content-center p-1"
+                id="sidebarCollapseBtn" title="Toggle sidebar">
+                <i data-lucide="panel-left-close" style="width:16px;height:16px;"></i>
+            </button>
+        </div>
+
+        <nav class="pgms-sidebar-nav">
+            <% navGroups.forEach(group => { %>
+                <div class="pgms-nav-group-label"><%= group.label %></div>
+                <% group.items.forEach(item => {
+                    const isActive = item.tab === currentTab || (role === 'Guest' && item.tab === 'guest-home');
+                %>
+                    <a href="<%= item.href %>" class="pgms-nav-link <%= isActive ? 'active' : '' %>" title="<%= item.text %>">
+                        <i data-lucide="<%= item.icon %>"></i>
+                        <span class="pgms-sidebar-text flex-fill"><%= item.text %></span>
+                        <% if (item.badge && item.badge > 0) { %>
+                            <span class="badge rounded-pill bg-warning text-dark pgms-sidebar-badge"><%= item.badge %></span>
+                        <% } %>
+                    </a>
+                <% }) %>
+            <% }) %>
+        </nav>
+
+        <div class="p-3 border-top">
+            <div class="d-flex align-items-center gap-2">
+                <div class="rounded-circle bg-primary-subtle text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0"
+                    style="width:34px;height:34px;font-size:0.85rem;">
+                    <%= (user?.fullName || 'U').charAt(0).toUpperCase() %>
+                </div>
+                <div class="pgms-sidebar-text overflow-hidden">
+                    <div class="fw-semibold small text-truncate"><%= user?.fullName %></div>
+                    <div class="text-muted text-truncate" style="font-size:0.7rem;"><%= user?.email %></div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Mobile Slide-Out Sidebar Drawer (< 768px) -->
+    <div class="offcanvas offcanvas-start" tabindex="-1" id="mobileSidebarDrawer" aria-labelledby="mobileSidebarDrawerLabel">
+        <div class="offcanvas-header border-bottom">
+            <div class="d-flex align-items-center gap-2" id="mobileSidebarDrawerLabel">
+                <span class="pgms-brand-mark"><i data-lucide="building-2" style="width:18px;height:18px;"></i></span>
+                <span class="fw-bold">PGMS Pro</span>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body p-2">
+            <% navGroups.forEach(group => { %>
+                <div class="pgms-nav-group-label"><%= group.label %></div>
+                <% group.items.forEach(item => { %>
+                    <a href="<%= item.href %>" class="pgms-nav-link <%= item.tab === currentTab ? 'active' : '' %>">
+                        <i data-lucide="<%= item.icon %>"></i>
+                        <span class="flex-fill"><%= item.text %></span>
+                        <% if (item.badge && item.badge > 0) { %>
+                            <span class="badge rounded-pill bg-warning text-dark"><%= item.badge %></span>
+                        <% } %>
+                    </a>
+                <% }) %>
+            <% }) %>
+        </div>
+    </div>
+
+    <!-- Main Content Wrapper -->
+    <div class="pgms-main-wrapper">
+        <!-- Sticky Top Header -->
+        <header class="pgms-topbar">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+                <button type="button" class="btn btn-light btn-sm border d-md-none"
+                    data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarDrawer" aria-label="Open menu">
+                    <i data-lucide="menu" style="width:18px;height:18px;"></i>
+                </button>
+
+                <% if (role !== 'Guest' && propList.length > 0) { %>
+                    <form method="GET" action="<%= shellBasePath %>" class="d-flex align-items-center gap-2 m-0">
+                        <input type="hidden" name="tab" value="<%= currentTab %>" />
+                        <div class="input-group input-group-sm" style="max-width: 260px;">
+                            <span class="input-group-text bg-white border-end-0 text-muted">
+                                <i data-lucide="building" style="width:14px;height:14px;"></i>
+                            </span>
+                            <select name="propertyId" class="form-select form-select-sm border-start-0 fw-medium" onchange="this.form.submit()" aria-label="Switch Property">
+                                <option value="">All Properties (<%= propList.length %>)</option>
+                                <% propList.forEach(p => { %>
+                                    <option value="<%= p.id %>" <%= Number(currentFilters.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                    </form>
+                <% } else { %>
+                    <div class="fw-semibold text-truncate"><%= title || 'Dashboard' %></div>
+                <% } %>
+
+                <% if (role === 'SuperAdmin' && typeof selectedOwnerId !== 'undefined' && selectedOwnerId) { %>
+                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle d-none d-lg-inline-flex align-items-center gap-1">
+                        <i data-lucide="eye" style="width:12px;height:12px;"></i>Owner #<%= selectedOwnerId %>
+                    </span>
+                <% } %>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 d-none d-sm-inline-flex align-items-center gap-1">
+                    <i data-lucide="shield-check" style="width:12px;height:12px;"></i><%= role %>
+                </span>
+
+                <% if (role === 'SuperAdmin' || role === 'PgOwner' || role === 'PgManager') { %>
+                    <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-medium"
+                        data-bs-toggle="modal" data-bs-target="#quickAddGuestModal">
+                        <i data-lucide="user-plus" style="width:15px;height:15px;"></i>
+                        <span class="d-none d-sm-inline">+ Add Guest</span>
+                    </button>
+                <% } else if (role === 'Guest') { %>
+                    <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-medium"
+                        data-bs-toggle="offcanvas" data-bs-target="#raiseComplaintDrawer">
+                        <i data-lucide="wrench" style="width:15px;height:15px;"></i>
+                        <span class="d-none d-sm-inline">Raise Complaint</span>
+                    </button>
+                <% } %>
+
+                <div class="dropdown">
+                    <button class="btn btn-light btn-sm border dropdown-toggle d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <span class="rounded-circle bg-primary text-white fw-bold d-inline-flex align-items-center justify-content-center"
+                            style="width:22px;height:22px;font-size:0.7rem;">
+                            <%= (user?.fullName || 'U').charAt(0).toUpperCase() %>
+                        </span>
+                        <span class="d-none d-md-inline small fw-medium"><%= user?.fullName %></span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-sm small">
+                        <li class="px-3 py-2 border-bottom">
+                            <div class="fw-semibold"><%= user?.fullName %></div>
+                            <div class="text-muted" style="font-size:0.75rem;"><%= user?.email %> · <%= role %></div>
+                        </li>
+                        <li><a class="dropdown-item py-2" href="/find-pg"><i class="bi bi-search me-2"></i>Public PG Directory</a></li>
+                        <li><hr class="dropdown-divider my-1"></li>
+                        <li>
+                            <form method="POST" action="/logout" class="m-0">
+                                <button type="submit" class="dropdown-item text-danger py-2">
+                                    <i class="bi bi-box-arrow-right me-2"></i>Sign Out
+                                </button>
+                            </form>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </header>
+
+        <main class="pgms-content">
+            <%- include('./alerts') %>

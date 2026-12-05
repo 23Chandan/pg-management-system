@@ -9,7 +9,9 @@ public record CreateRoomRequest(
     int Floor,
     [Required, MaxLength(50)] string SharingType,
     [Range(0, 1000000)] decimal BaseRent,
-    [Range(0, 5000000)] decimal SecurityDeposit,
+    [Range(0, 5000000)] decimal? SecurityDeposit = null,
+    bool IsAc = false,
+    bool HasAttachedBathroom = false,
     List<string>? BedLabels = null,
     int? BedCount = null,
     int? OwnerId = null);
@@ -19,7 +21,9 @@ public record UpdateRoomRequest(
     int Floor,
     [Required, MaxLength(50)] string SharingType,
     [Range(0, 1000000)] decimal BaseRent,
-    [Range(0, 5000000)] decimal SecurityDeposit);
+    [Range(0, 5000000)] decimal? SecurityDeposit = null,
+    bool IsAc = false,
+    bool HasAttachedBathroom = false);
 
 public record CreateBedRequest(
     [Required] int RoomId,
@@ -46,6 +50,13 @@ public record BedBookingSummaryDto(
     AdvancePaymentStatus PaymentStatus,
     BookingStatus BookingStatus);
 
+public record BedOnboardingSummaryDto(
+    int InviteId,
+    string GuestName,
+    string WhatsAppNumber,
+    DateOnly CheckInDate,
+    string OnboardingToken);
+
 public record BedMatrixDto(
     int Id,
     int PgOwnerId,
@@ -54,7 +65,8 @@ public record BedMatrixDto(
     string BedLabel,
     BedStatus Status,
     BedOccupantSummaryDto? ActiveStay,
-    BedBookingSummaryDto? ActiveBooking);
+    BedBookingSummaryDto? ActiveBooking,
+    BedOnboardingSummaryDto? ActiveInvite = null);
 
 public record RoomMatrixDto(
     int Id,
@@ -65,7 +77,9 @@ public record RoomMatrixDto(
     int Floor,
     string SharingType,
     decimal BaseRent,
-    decimal SecurityDeposit,
+    decimal? SecurityDeposit,
+    bool IsAc,
+    bool HasAttachedBathroom,
     int TotalBeds,
     int AvailableBeds,
     int ReservedBeds,

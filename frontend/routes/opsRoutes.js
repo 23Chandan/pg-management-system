@@ -1,7 +1,7 @@
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { requireAuth, requireRole } = require('../middleware/authMiddleware');
-const { setFlash, setPaymentConfirmation } = require('../middleware/flash');
+const { setFlash, setPaymentConfirmation, setPaidReceipt } = require('../middleware/flash');
 
 const router = express.Router();
 
@@ -38,7 +38,9 @@ router.post('/rooms', requireRole('SuperAdmin', 'PgOwner'), async (req, res) => 
             floor: Number(req.body.floor || 1),
             sharingType: req.body.sharingType,
             baseRent: Number(req.body.baseRent),
-            securityDeposit: Number(req.body.securityDeposit),
+            securityDeposit: null,
+            isAc: req.body.isAc === 'on' || req.body.isAc === 'true',
+            hasAttachedBathroom: req.body.hasAttachedBathroom === 'on' || req.body.hasAttachedBathroom === 'true',
             bedLabels: bedLabels && bedLabels.length > 0 ? bedLabels : null,
             bedCount: bedLabels && bedLabels.length > 0 ? null : Number(req.body.bedCount || 1)
         });
@@ -236,10 +238,11 @@ router.post('/onboarding-payments/:id/verify', async (req, res) => {
     try {
         const { data } = await api.post(`/api/onboarding-payments/${req.params.id}/verify`);
         if (data.resultStatus === 'paid' || data.resultStatus === 'already_paid') {
+            setPaidReceipt(res, data.payment);
             setFlash(
                 res,
                 'success',
-                `Cashfree payment verified as Paid (${data.payment.transactionId || data.payment.cashfreeLinkId}).`
+                `Payment Successful! (${data.payment.guestName} · INR ${Number(data.payment.amount).toFixed(2)} · Ref: ${data.payment.transactionId || data.payment.cashfreeLinkId}).`
             );
         } else {
             setFlash(
@@ -260,15 +263,86 @@ router.post('/onboarding-payments/:id/mark-cash-paid', async (req, res) => {
     const api = createApiClient(req.authToken, req.selectedOwnerId);
 
     try {
-        await api.post(`/api/onboarding-payments/${req.params.id}/mark-cash-paid`, {
+        const { data } = await api.post(`/api/onboarding-payments/${req.params.id}/mark-cash-paid`, {
             transactionId: req.body.transactionId || null
         });
-        setFlash(res, 'success', 'Cash payment marked as Paid.');
+        setPaidReceipt(res, data);
+        setFlash(res, 'success', `Payment Successful! Cash payment for ${data.guestName} (INR ${Number(data.amount).toFixed(2)}) marked as Paid.`);
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to mark cash payment as paid.'));
     }
 
     return res.redirect(back);
+});
+
+router.post('/onboarding-payments/:id/send-reminder', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=payments');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+
+    try {
+        const { data } = await api.post(`/api/onboarding-payments/${req.params.id}/send-reminder`, {
+            returnUrl
+        });
+        if (data.success) {
+            const modeNote = data.simulated
+                ? 'Simulated (check backend logs for full message & link)'
+                : `ID: ${data.externalId || 'sent'}${data.usedTemplateFallback ? ' — template fallback used (reply once to sandbox number for full payment link text)' : ' (payment link included)'}`;
+            setFlash(res, 'success', `WhatsApp reminder sent to ${data.normalizedPhone || 'guest'} (${modeNote}).`);
+        } else {
+            setFlash(res, 'danger', data.errorMessage || 'WhatsApp reminder failed.');
+        }
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to send WhatsApp reminder.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/onboarding-payments/send-due-reminders', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=payments');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+
+    try {
+        const { data } = await api.post('/api/onboarding-payments/send-due-reminders', {
+            propertyId: req.body.propertyId ? Number(req.body.propertyId) : null,
+            mode: req.body.payMode || null,
+            type: req.body.payType || null,
+            returnUrl
+        });
+        setFlash(
+            res,
+            data.failedCount > 0 && data.sentCount === 0 ? 'warning' : 'success',
+            `Pending payment reminders: ${data.sentCount}/${data.totalPending} sent, ${data.failedCount} failed, ${data.templateFallbackCount} template fallback(s).`
+        );
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to send pending payment reminders.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/onboarding-payments/sync-pending', async (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        const propertyId = req.body?.propertyId || req.query?.propertyId;
+        const { data } = await api.post('/api/onboarding-payments/sync-pending', null, {
+            params: propertyId ? { propertyId: Number(propertyId) } : {}
+        });
+        if (data.newlyPaidCount > 0 && data.newlyPaidPayments?.length > 0) {
+            const first = data.newlyPaidPayments[0];
+            setPaidReceipt(res, first);
+            setFlash(
+                res,
+                'success',
+                `Payment Successful! Verified ${data.newlyPaidCount} payment(s) (${first.guestName} · INR ${Number(first.amount).toFixed(2)}).`
+            );
+        }
+        return res.json(data);
+    } catch (err) {
+        return res.status(err.response?.status || 400).json({ message: extractApiError(err) });
+    }
 });
 
 router.post('/stays/:stayId/check-out', async (req, res) => {
@@ -278,9 +352,16 @@ router.post('/stays/:stayId/check-out', async (req, res) => {
     try {
         await api.post(`/api/guests/stays/${req.params.stayId}/check-out`, {
             checkOutDate: req.body.checkOutDate || null,
-            markBedMaintenance: req.body.markBedMaintenance === 'on' || req.body.markBedMaintenance === 'true'
+            markBedMaintenance: req.body.markBedMaintenance === 'on' || req.body.markBedMaintenance === 'true',
+            depositRefundedAmount: req.body.depositRefundedAmount !== undefined && req.body.depositRefundedAmount !== ''
+                ? Number(req.body.depositRefundedAmount)
+                : null,
+            damageDeductionAmount: req.body.damageDeductionAmount !== undefined && req.body.damageDeductionAmount !== ''
+                ? Number(req.body.damageDeductionAmount)
+                : null,
+            checkoutNotes: req.body.checkoutNotes || null
         });
-        setFlash(res, 'success', 'Guest checked out and bed status updated.');
+        setFlash(res, 'success', 'Guest checked out, deposit settlement recorded, and bed status updated.');
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to check out guest.'));
     }
@@ -404,6 +485,27 @@ router.post('/invoices/:id/manual-payment', async (req, res) => {
     return res.redirect(back);
 });
 
+router.post('/invoices/:id/send-reminder', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=billing');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        const { data } = await api.post(`/api/invoices/${req.params.id}/send-reminder`);
+        if (data.success) {
+            const modeNote = data.simulated
+                ? 'Simulated'
+                : `ID: ${data.externalId || 'sent'}${data.usedTemplateFallback ? ' (template fallback)' : ''}`;
+            setFlash(res, 'success', `WhatsApp rent reminder sent to ${data.normalizedPhone || 'guest'} (${modeNote}).`);
+        } else {
+            setFlash(res, 'danger', data.errorMessage || 'Failed to send WhatsApp rent reminder.');
+        }
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to send WhatsApp rent reminder.'));
+    }
+
+    return res.redirect(back);
+});
+
 router.post('/communications/festival-broadcast', async (req, res) => {
     const back = safeRedirectPath(req, '/manager?tab=communications');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
@@ -453,6 +555,358 @@ router.post('/communications/run-daily-jobs', async (req, res) => {
         );
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to run daily notification jobs.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/communications/test-whatsapp', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=communications');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        const { data } = await api.post('/api/communications/test-whatsapp', {
+            phone: req.body.phone,
+            message: req.body.message || null,
+            mode: req.body.mode || 'auto',
+            templateName: req.body.templateName || 'hello_world',
+            languageCode: req.body.languageCode || 'en_US'
+        });
+
+        if (data.success) {
+            const statusText = data.simulated
+                ? `Simulated (set WhatsApp:Enabled=true with real credentials in appsettings.Development.json).`
+                : `HTTP ${data.httpStatusCode || 200}, Mode=${data.modeUsed}, To=${data.normalizedPhone}, Wamid=${data.externalId || '-'}`;
+            setFlash(res, 'success', `Test WhatsApp succeeded! ${statusText}`);
+        } else {
+            setFlash(
+                res,
+                'danger',
+                `Test WhatsApp failed (To=${data.normalizedPhone}, HTTP=${data.httpStatusCode || '-'}): ${data.errorMessage}`
+            );
+        }
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to send test WhatsApp message.'));
+    }
+
+    return res.redirect(back);
+});
+
+// Phase 6: Expenses, Electricity, Complaints, Food Menu, Notices, UPI Approvals, QR Onboarding Approvals
+router.post('/expenses', async (req, res) => {
+    const back = safeRedirectPath(req, '/owner?tab=operations');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post('/api/expenses', {
+            propertyId: Number(req.body.propertyId),
+            category: req.body.category,
+            amount: Number(req.body.amount),
+            expenseDate: req.body.expenseDate,
+            notes: req.body.notes || null
+        });
+        setFlash(res, 'success', 'Property expense recorded in ledger.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to record property expense.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/expenses/:id/delete', requireRole('SuperAdmin', 'PgOwner'), async (req, res) => {
+    const back = safeRedirectPath(req, '/owner?tab=operations');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.delete(`/api/expenses/${req.params.id}`);
+        setFlash(res, 'info', 'Expense record deleted.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to delete expense record.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/electricity', async (req, res) => {
+    const back = safeRedirectPath(req, '/owner?tab=operations');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        const { data } = await api.post('/api/electricity', {
+            roomId: Number(req.body.roomId),
+            billingMonth: req.body.billingMonth,
+            previousReading: Number(req.body.previousReading),
+            currentReading: Number(req.body.currentReading),
+            ratePerUnit: Number(req.body.ratePerUnit)
+        });
+        setFlash(
+            res,
+            'success',
+            `Room ${data.roomNumber} (${data.billingMonth}): ${data.unitsConsumed} units = INR ${Number(data.totalBill).toFixed(2)} (INR ${Number(data.splitPerTenant).toFixed(2)}/tenant across ${data.activeTenantsCount} active tenant(s); updated ${data.updatedInvoicesCount} invoice(s)).`
+        );
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to record electricity reading.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/complaints', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post('/api/complaints', {
+            propertyId: req.body.propertyId ? Number(req.body.propertyId) : null,
+            guestStayId: req.body.guestStayId ? Number(req.body.guestStayId) : null,
+            title: req.body.title,
+            description: req.body.description,
+            category: req.body.category
+        });
+        setFlash(res, 'success', 'Maintenance complaint logged.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to log maintenance complaint.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/complaints/:id/status', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.patch(`/api/complaints/${req.params.id}/status`, {
+            status: req.body.status,
+            resolutionNotes: req.body.resolutionNotes || null
+        });
+        setFlash(res, 'success', `Complaint marked as ${req.body.status}.`);
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to update complaint status.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/food-menus', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.put('/api/food-menus', {
+            propertyId: Number(req.body.propertyId),
+            dayOfWeek: req.body.dayOfWeek,
+            breakfast: req.body.breakfast,
+            lunch: req.body.lunch,
+            dinner: req.body.dinner
+        });
+        setFlash(res, 'success', `Food menu updated for ${req.body.dayOfWeek}.`);
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to save food menu.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/notices', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post('/api/notices', {
+            propertyId: Number(req.body.propertyId),
+            title: req.body.title,
+            content: req.body.content
+        });
+        setFlash(res, 'success', 'Notice posted to property notice board.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to publish notice.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/notices/:id/delete', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.delete(`/api/notices/${req.params.id}`);
+        setFlash(res, 'info', 'Notice removed.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to delete notice.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/invoices/payments/:paymentId/approve', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post(`/api/invoices/payments/${req.params.paymentId}/approve`);
+        setFlash(res, 'success', 'UPI payment proof approved and invoice balance updated.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to approve UPI payment proof.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/invoices/payments/:paymentId/reject', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post(`/api/invoices/payments/${req.params.paymentId}/reject`, {
+            rejectionReason: req.body.rejectionReason || null
+        });
+        setFlash(res, 'info', 'UPI payment proof rejected.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to reject UPI payment proof.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/stays/:stayId/approve-onboarding', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post(`/api/guests/stays/${req.params.stayId}/approve-onboarding`, {
+            bedId: Number(req.body.bedId),
+            checkInDate: req.body.checkInDate || null,
+            agreedMonthlyRent: req.body.agreedMonthlyRent ? Number(req.body.agreedMonthlyRent) : null,
+            depositPaid: req.body.depositPaid ? Number(req.body.depositPaid) : null
+        });
+        setFlash(res, 'success', 'QR Self-Onboarding approved! Bed assigned and guest stay activated.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to approve onboarding request.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/stays/:stayId/reject-onboarding', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=community');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post(`/api/guests/stays/${req.params.stayId}/reject-onboarding`);
+        setFlash(res, 'info', 'QR Self-Onboarding request rejected.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to reject onboarding request.'));
+    }
+
+    return res.redirect(back);
+});
+
+// Two-Mode Guest Onboarding (Manual & WhatsApp Self-Onboarding)
+router.post('/onboarding/manual', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=onboarding');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+
+    try {
+        const { data } = await api.post('/api/onboarding-invites/manual', {
+            bedId: Number(req.body.bedId),
+            fullName: req.body.fullName,
+            whatsAppNumber: req.body.whatsAppNumber,
+            email: req.body.email,
+            password: req.body.password || null,
+            checkInDate: req.body.checkInDate,
+            agreedMonthlyRent: Number(req.body.agreedMonthlyRent || 0),
+            securityDepositAmount: Number(req.body.securityDepositAmount || 0),
+            initialPaymentOption: req.body.initialPaymentOption || 'RentAndDeposit',
+            dateOfBirth: req.body.dateOfBirth || null,
+            gender: req.body.gender || null,
+            permanentAddress: req.body.permanentAddress || null,
+            occupationOrCollege: req.body.occupationOrCollege || null,
+            emergencyContactName: req.body.emergencyContactName || null,
+            emergencyContactPhone: req.body.emergencyContactPhone || null,
+            idProofType: req.body.idProofType || null,
+            idProofNumber: req.body.idProofNumber || null,
+            idProofUrl: req.body.idProofUrl || null,
+            frontendBaseUrl
+        });
+        const waInfo = data.whatsAppDispatch?.success
+            ? (data.whatsAppDispatch.simulated ? 'WhatsApp link simulated in dev logs.' : 'WhatsApp payment link sent!')
+            : 'Stay active & invoice ready.';
+        setFlash(
+            res,
+            'success',
+            `Guest ${data.stay.guestName} onboarded to Bed ${data.stay.bedLabel}! Invoice #${data.initialInvoice.id} (INR ${Number(data.initialInvoice.totalAmount).toFixed(2)}) created. ${waInfo}`
+        );
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to complete manual guest onboarding.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/onboarding/invite', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=onboarding');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+
+    try {
+        const { data } = await api.post('/api/onboarding-invites/invite', {
+            bedId: Number(req.body.bedId),
+            guestName: req.body.guestName,
+            whatsAppNumber: req.body.whatsAppNumber,
+            checkInDate: req.body.checkInDate,
+            agreedMonthlyRent: Number(req.body.agreedMonthlyRent || 0),
+            securityDepositAmount: Number(req.body.securityDepositAmount || 0),
+            initialPaymentOption: req.body.initialPaymentOption || 'RentAndDeposit',
+            frontendBaseUrl
+        });
+        const waStatus = data.whatsAppDispatch?.success
+            ? (data.whatsAppDispatch.simulated ? 'WhatsApp invite simulated (see logs)' : 'WhatsApp invite sent')
+            : `WhatsApp note: ${data.whatsAppDispatch?.errorMessage || 'share link manually'}`;
+        setFlash(
+            res,
+            'success',
+            `Bed ${data.bedLabel} reserved for ${data.guestName}! ${waStatus}. Link: ${data.onboardingUrl}`
+        );
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to send self-onboarding invite.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/onboarding/:id/resend', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=onboarding');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+
+    try {
+        const { data } = await api.post(`/api/onboarding-invites/${req.params.id}/resend`, null, {
+            params: { frontendBaseUrl }
+        });
+        if (data.whatsAppDispatch?.success) {
+            setFlash(res, 'success', `Onboarding invite resent to ${data.whatsAppNumber}.`);
+        } else {
+            setFlash(res, 'warning', data.whatsAppDispatch?.errorMessage || 'WhatsApp resend failed; copy the onboarding link from the table.');
+        }
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to resend WhatsApp invite.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/onboarding/:id/cancel', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=onboarding');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post(`/api/onboarding-invites/${req.params.id}/cancel`);
+        setFlash(res, 'info', 'Onboarding invite cancelled and bed released back to Available.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Failed to cancel onboarding invite.'));
     }
 
     return res.redirect(back);

@@ -7,7 +7,7 @@ const {
     clearCookieOptions,
     getDashboardPathForRole
 } = require('../middleware/authMiddleware');
-const { setFlash } = require('../middleware/flash');
+const { setFlash, setPaidReceipt } = require('../middleware/flash');
 
 const router = express.Router();
 
@@ -75,10 +75,11 @@ router.get('/payments/cashfree-link/return', async (req, res) => {
 
         if (req.user) {
             if (data.resultStatus === 'paid' || data.resultStatus === 'already_paid') {
+                setPaidReceipt(res, data.payment);
                 setFlash(
                     res,
                     'success',
-                    `Cashfree payment verified as Paid (${data.payment.transactionId || linkId}).`
+                    `Payment Successful! Verified (${data.payment.transactionId || linkId}).`
                 );
             } else {
                 setFlash(
@@ -96,6 +97,7 @@ router.get('/payments/cashfree-link/return', async (req, res) => {
         return res.render('payment-return', {
             title: 'Cashfree Payment Verification',
             error: null,
+            linkId,
             result: data
         });
     } catch (err) {
@@ -107,6 +109,7 @@ router.get('/payments/cashfree-link/return', async (req, res) => {
         return res.status(400).render('payment-return', {
             title: 'Cashfree Payment Verification',
             error: msg,
+            linkId,
             result: null
         });
     }

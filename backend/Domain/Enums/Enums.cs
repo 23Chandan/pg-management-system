@@ -104,3 +104,47 @@ public enum OnboardingPaymentStatus
     Pending,
     Paid
 }
+
+public enum ExpenseCategory
+{
+    Electricity,
+    Food,
+    Maintenance,
+    Salary,
+    Other
+}
+
+public enum ComplaintStatus
+{
+    Open,
+    InProgress,
+    Resolved
+}
+
+public enum GuestStayStatus
+{
+    Active,
+    PendingVerification,
+    CheckedOut,
+    Rejected
+}
+
+public enum PaymentApprovalStatus
+{
+    Approved,
+    PendingApproval,
+    Rejected
+}
+
+public enum InitialPaymentOption
+{
+    RentAndDeposit,
+    RentOnly
+}
+
+public enum GuestOnboardingStatus
+{
+    PendingSelfRegistration,
+    Completed,
+    Cancelled
+}

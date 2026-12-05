@@ -25,4 +25,5 @@ public class Staff : ITenantEntity
     // Navigation properties
     public User PgOwner { get; set; } = null!;
     public PgProperty Property { get; set; } = null!;
+    public ICollection<StaffSalaryPayment> SalaryPayments { get; set; } = new List<StaffSalaryPayment>();
 }

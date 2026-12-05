@@ -1,243 +1,542 @@
-<%- include('../partials/head') %>
-<%- include('../partials/navbar') %>
+<%- include('../partials/layout', { basePath: '/guest', activeTab: 'guest-home' }) %>
 
-<div class="container py-4">
-    <%- include('../partials/alerts') %>
+<%
+    const nextUnpaidInvoice = (invoices || []).find(i => i.status !== 'Paid' && Number(i.balanceDue || 0) > 0) || null;
+    const daysOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const todayIdx = (new Date().getDay() + 6) % 7; // Monday=0 .. Sunday=6
+    const todayDayName = daysOrder[todayIdx];
+    const menuByDay = new Map((foodMenus || []).map(m => [m.dayOfWeek, m]));
+    const hasGuestPendingOnline = (onboardingPayments || []).some(p => p.paymentMode === 'Online' && p.paymentStatus === 'Pending');
+%>
 
-    <div class="row g-3 mb-4">
-        <div class="col-md-4">
-            <div class="kpi-card">
-                <div class="kpi-label">Total Rent Due</div>
-                <div class="kpi-value text-danger">INR <%= Number(totals.totalDue).toFixed(2) %></div>
-                <div class="small text-muted mt-1"><%= totals.unpaidCount %> pending invoice(s)</div>
-            </div>
+<% if (activeStay && activeStay.stayStatus === 'PendingVerification') { %>
+    <div class="alert alert-warning d-flex align-items-center gap-2 mb-4 shadow-sm">
+        <i class="bi bi-hourglass-split fs-5"></i>
+        <div>
+            <strong>Pending Verification:</strong> Your QR self-onboarding request for <strong><%= activeStay.propertyName %></strong> is awaiting review and bed activation by PG management.
         </div>
-        <div class="col-md-4">
-            <div class="kpi-card">
-                <div class="kpi-label">Total Paid</div>
-                <div class="kpi-value text-success">INR <%= Number(totals.totalPaid).toFixed(2) %></div>
-                <div class="small text-muted mt-1"><%= payments.length %> recorded payment(s)</div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="kpi-card">
-                <div class="kpi-label">Assigned Bed</div>
+    </div>
+<% } %>
+
+<!-- Top Mobile-First Hero Row: Digital PG ID Card + Current Rent Due Card -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-6" id="pg-id-card">
+        <div class="pg-id-card h-100 d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                    <div>
+                        <span class="badge bg-white text-primary px-2 py-1 mb-2">Digital PG ID Card</span>
+                        <h4 class="fw-bold mb-0"><%= user?.fullName %></h4>
+                        <div class="small opacity-75"><%= user?.phone %> · <%= user?.email %></div>
+                    </div>
+                    <% if (activeStay) { %>
+                        <span class="badge bg-white bg-opacity-25 border border-white border-opacity-25 px-3 py-2">
+                            <%= activeStay.stayStatus %>
+                        </span>
+                    <% } %>
+                </div>
+
                 <% if (activeStay) { %>
-                    <div class="kpi-value text-primary"><%= activeStay.bedLabel %></div>
-                    <div class="small text-muted mt-1"><%= activeStay.propertyName %> · Room <%= activeStay.roomNumber %></div>
+                    <div class="row g-3 small mt-1">
+                        <div class="col-6">
+                            <div class="opacity-75">Property</div>
+                            <div class="fw-semibold fs-6"><%= activeStay.propertyName %></div>
+                        </div>
+                        <div class="col-6">
+                            <div class="opacity-75">Room &amp; Bed</div>
+                            <div class="fw-semibold fs-6">Room <%= activeStay.roomNumber %> · <%= activeStay.bedLabel %></div>
+                        </div>
+                        <div class="col-4">
+                            <div class="opacity-75">Check-In</div>
+                            <div class="fw-semibold"><%= activeStay.checkInDate %></div>
+                        </div>
+                        <div class="col-4">
+                            <div class="opacity-75">Monthly Rent</div>
+                            <div class="fw-semibold">INR <%= Number(activeStay.agreedMonthlyRent).toLocaleString('en-IN') %></div>
+                        </div>
+                        <div class="col-4">
+                            <div class="opacity-75">Security Deposit</div>
+                            <div class="fw-semibold">INR <%= Number(activeStay.depositPaid).toLocaleString('en-IN') %></div>
+                        </div>
+                    </div>
                 <% } else { %>
-                    <div class="kpi-value text-secondary">None</div>
-                    <div class="small text-muted mt-1">No active stay assigned</div>
+                    <div class="py-3 opacity-75 small">No active bed stay assigned yet. Contact your PG Manager or browse available PGs.</div>
                 <% } %>
             </div>
+
+            <% if (activeStay) { %>
+                <div class="mt-3 pt-3 border-top border-white border-opacity-25 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                    <div>
+                        <% if (activeStay.expectedCheckoutDate) { %>
+                            <span><i class="bi bi-calendar-event me-1"></i>Notice Checkout: <strong><%= activeStay.expectedCheckoutDate %></strong></span>
+                        <% } else if (activeStay.depositRefundedAmount != null) { %>
+                            <span><i class="bi bi-check2-circle me-1"></i>Deposit Refunded: <strong>INR <%= Number(activeStay.depositRefundedAmount).toFixed(2) %></strong></span>
+                        <% } else { %>
+                            <span class="opacity-75">ID Proof: <%= activeStay.idProofNumber || 'Not recorded' %></span>
+                        <% } %>
+                    </div>
+                    <% if (activeStay.isActive) { %>
+                        <button type="button" class="btn btn-light btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#giveNoticeModal">
+                            <i class="bi bi-calendar-event me-1"></i><%= activeStay.expectedCheckoutDate ? 'Update Notice' : 'Give Checkout Notice' %>
+                        </button>
+                    <% } %>
+                </div>
+            <% } %>
         </div>
     </div>
 
-    <% if (activeStay) { %>
-        <div class="panel-card p-4 mb-4">
-            <h5 class="fw-bold mb-3"><i class="bi bi-house-check me-2 text-primary"></i>My Stay Details</h5>
-            <div class="row g-3 small">
-                <div class="col-6 col-md-3"><span class="text-muted d-block">Property</span><strong><%= activeStay.propertyName %></strong></div>
-                <div class="col-6 col-md-3"><span class="text-muted d-block">Room / Bed</span><strong>Room <%= activeStay.roomNumber %> · <%= activeStay.bedLabel %></strong></div>
-                <div class="col-6 col-md-3"><span class="text-muted d-block">Check-In Date</span><strong><%= activeStay.checkInDate %></strong></div>
-                <div class="col-6 col-md-3"><span class="text-muted d-block">Agreed Monthly Rent</span><strong>INR <%= Number(activeStay.agreedMonthlyRent).toFixed(2) %></strong></div>
-                <div class="col-6 col-md-3"><span class="text-muted d-block">Security Deposit</span><strong>INR <%= Number(activeStay.depositPaid).toFixed(2) %></strong></div>
-                <div class="col-6 col-md-3"><span class="text-muted d-block">ID Proof</span><strong><%= activeStay.idProofNumber || 'Not recorded' %></strong></div>
-                <div class="col-6 col-md-3"><span class="text-muted d-block">Status</span><span class="status-pill <%= activeStay.isActive ? 'pill-Occupied' : 'pill-Maintenance' %>"><%= activeStay.isActive ? 'Active Stay' : 'Checked Out' %></span></div>
+    <!-- Current Rent Due Card -->
+    <div class="col-lg-6">
+        <div class="pro-card p-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                    <div>
+                        <div class="kpi-label mb-1">Current Rent Due</div>
+                        <div class="kpi-value <%= Number(totals.totalDue) > 0 ? 'text-danger' : 'text-success' %>">
+                            INR <%= Number(totals.totalDue).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %>
+                        </div>
+                        <div class="small text-muted mt-1">
+                            <%= totals.unpaidCount %> pending invoice(s) · Total paid: INR <%= Number(totals.totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %>
+                        </div>
+                    </div>
+                    <span class="kpi-icon-box <%= Number(totals.totalDue) > 0 ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success' %>">
+                        <i data-lucide="wallet" style="width:20px;height:20px;"></i>
+                    </span>
+                </div>
+
+                <% if (nextUnpaidInvoice) { %>
+                    <div class="border rounded-3 p-3 bg-light-subtle small mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-semibold">Next Due: <%= nextUnpaidInvoice.billingMonth %></span>
+                            <span class="status-pill pill-<%= nextUnpaidInvoice.status %>"><%= nextUnpaidInvoice.status %></span>
+                        </div>
+                        <div class="text-muted">Due Date: <%= nextUnpaidInvoice.dueDate %> · Balance: <strong class="text-dark">INR <%= Number(nextUnpaidInvoice.balanceDue).toFixed(2) %></strong></div>
+                    </div>
+                <% } else { %>
+                    <div class="border rounded-3 p-3 bg-success-subtle bg-opacity-25 small mb-3 text-success-emphasis">
+                        <i class="bi bi-check-circle-fill me-1"></i>All your monthly rent invoices are settled!
+                    </div>
+                <% } %>
             </div>
-        </div>
-    <% } %>
 
-    <!-- My Payments & Receipts (Booking & Registration) -->
-    <div class="panel-card overflow-hidden mb-4">
-        <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-            <h5 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>My Payments &amp; Receipts (<%= (onboardingPayments || []).length %>)</h5>
-        </div>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 small">
-                <thead class="table-light">
-                    <tr>
-                        <th>Purpose</th>
-                        <th>PG / Room &amp; Bed</th>
-                        <th>Amount</th>
-                        <th>Mode</th>
-                        <th>Status</th>
-                        <th>Reference / Link ID</th>
-                        <th>Date</th>
-                        <th class="text-end">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <% if (!onboardingPayments || onboardingPayments.length === 0) { %>
-                        <tr><td colspan="8" class="text-center text-muted py-4">No advance booking or registration payments found.</td></tr>
-                    <% } else { %>
-                        <% onboardingPayments.forEach(p => { %>
-                            <%
-                                const purposeLabel = p.paymentType === 'AdvanceBooking' ? 'Advance Booking' : 'Registration';
-                                const refId = p.transactionId || p.cashfreeLinkId || (p.paymentMode === 'Cash' ? 'Cash Payment' : '-');
-                                const displayDate = p.paidDate ? new Date(p.paidDate).toLocaleString() : new Date(p.createdAt).toLocaleString();
-                            %>
-                            <tr>
-                                <td class="fw-semibold"><%= purposeLabel %></td>
-                                <td>
-                                    <div class="fw-semibold"><%= p.propertyName %></div>
-                                    <div class="text-muted"><%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Portal Registration' %></div>
-                                </td>
-                                <td class="fw-bold">INR <%= Number(p.amount).toFixed(2) %></td>
-                                <td>
-                                    <span class="badge <%= p.paymentMode === 'Online' ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary' %>">
-                                        <%= p.paymentMode %>
-                                    </span>
-                                </td>
-                                <td><span class="status-pill pill-<%= p.paymentStatus %>"><%= p.paymentStatus %></span></td>
-                                <td><code><%= refId %></code></td>
-                                <td><%= displayDate %></td>
-                                <td class="text-end">
-                                    <% if (p.paymentMode === 'Online' && p.paymentStatus === 'Pending') { %>
-                                        <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
-                                            <% if (p.paymentLink) { %>
-                                                <button type="button" class="btn btn-primary btn-sm"
-                                                    data-copy-text="<%= p.paymentLink %>">
-                                                    <i class="bi bi-clipboard me-1"></i>Copy Payment Link
-                                                </button>
-                                                <a href="<%= p.paymentLink %>" target="_blank" rel="noopener noreferrer"
-                                                    class="btn btn-outline-primary btn-sm" title="Open Payment Link">
-                                                    <i class="bi bi-box-arrow-up-right"></i>
-                                                </a>
-                                            <% } %>
-                                            <form method="POST" action="/guest/onboarding-payments/<%= p.id %>/verify" class="m-0">
-                                                <button type="submit" class="btn btn-outline-success btn-sm">
-                                                    <i class="bi bi-arrow-clockwise me-1"></i>Verify Status
-                                                </button>
-                                            </form>
-                                        </div>
-                                    <% } else if (p.paymentStatus === 'Paid') { %>
-                                        <button type="button" class="btn btn-outline-success btn-sm"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#paymentReceiptModal"
-                                            data-receipt-id="REC-<%= String(p.id).padStart(5, '0') %>"
-                                            data-guest-name="<%= p.guestName %>"
-                                            data-guest-phone="<%= p.guestPhone %>"
-                                            data-guest-email="<%= p.guestEmail || '' %>"
-                                            data-property-name="<%= p.propertyName %>"
-                                            data-room-bed="<%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Portal Registration' %>"
-                                            data-purpose="<%= purposeLabel %>"
-                                            data-amount="<%= Number(p.amount).toFixed(2) %>"
-                                            data-mode="<%= p.paymentMode %>"
-                                            data-tx-id="<%= p.transactionId || (p.paymentMode === 'Cash' ? 'Cash Payment' : p.cashfreeLinkId || '-') %>"
-                                            data-paid-date="<%= p.paidDate ? new Date(p.paidDate).toLocaleString() : new Date(p.createdAt).toLocaleString() %>"
-                                            data-status="<%= p.paymentStatus %>">
-                                            <i class="bi bi-printer me-1"></i>View / Download Receipt
-                                        </button>
-                                    <% } else { %>
-                                        <span class="text-muted">Cash Pending</span>
-                                    <% } %>
-                                </td>
-                            </tr>
-                        <% }) %>
-                    <% } %>
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- Invoices & Pay Rent Online -->
-    <div class="panel-card overflow-hidden mb-4">
-        <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-            <h5 class="fw-bold mb-0"><i class="bi bi-credit-card me-2 text-primary"></i>My Rent Invoices</h5>
-        </div>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 small">
-                <thead class="table-light">
-                    <tr>
-                        <th>Billing Month</th>
-                        <th>Base Rent</th>
-                        <th>Electricity / Other</th>
-                        <th>Late Fee</th>
-                        <th>Discount</th>
-                        <th>Total</th>
-                        <th>Paid</th>
-                        <th>Balance Due</th>
-                        <th>Due Date</th>
-                        <th>Status</th>
-                        <th class="text-end">Pay Online</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <% if (!invoices || invoices.length === 0) { %>
-                        <tr><td colspan="11" class="text-center text-muted py-4">No rent invoices found yet.</td></tr>
-                    <% } else { %>
-                        <% invoices.forEach(inv => { %>
-                            <tr>
-                                <td class="fw-bold"><%= inv.billingMonth %></td>
-                                <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
-                                <td>INR <%= Number(inv.electricityCharges + inv.otherCharges).toFixed(2) %></td>
-                                <td>INR <%= Number(inv.lateFee).toFixed(2) %></td>
-                                <td>-INR <%= Number(inv.discount).toFixed(2) %></td>
-                                <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
-                                <td class="text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
-                                <td class="fw-bold text-danger">INR <%= Number(inv.balanceDue).toFixed(2) %></td>
-                                <td><%= inv.dueDate %></td>
-                                <td><span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span></td>
-                                <td class="text-end">
-                                    <% if (inv.status !== 'Paid' && inv.balanceDue > 0) { %>
-                                        <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
-                                            <button type="button"
-                                                class="btn btn-primary btn-sm"
-                                                data-pay-cashfree-btn
-                                                data-invoice-id="<%= inv.id %>"
-                                                data-billing-month="<%= inv.billingMonth %>">
-                                                <i class="bi bi-lightning-fill me-1"></i>Cashfree
-                                            </button>
-                                            <button type="button"
-                                                class="btn btn-outline-primary btn-sm"
-                                                data-pay-invoice-btn
-                                                data-invoice-id="<%= inv.id %>"
-                                                data-billing-month="<%= inv.billingMonth %>">
-                                                <i class="bi bi-credit-card me-1"></i>Razorpay
-                                            </button>
-                                        </div>
-                                    <% } else { %>
-                                        <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Paid</span>
-                                    <% } %>
-                                </td>
-                            </tr>
-                        <% }) %>
-                    <% } %>
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- Payment Receipts -->
-    <div class="panel-card overflow-hidden">
-        <div class="p-3 border-bottom">
-            <h6 class="fw-bold mb-0"><i class="bi bi-journal-check me-2 text-success"></i>Payment Receipts (<%= payments.length %>)</h6>
-        </div>
-        <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0 small">
-                <thead class="table-light"><tr><th>Date</th><th>Month</th><th>Mode</th><th>Gateway / Ref ID</th><th class="text-end">Amount</th></tr></thead>
-                <tbody>
-                    <% if (!payments || payments.length === 0) { %>
-                        <tr><td colspan="5" class="text-center text-muted py-4">No payments recorded yet.</td></tr>
-                    <% } else { %>
-                        <% payments.forEach(p => { %>
-                            <tr>
-                                <td><%= new Date(p.paidAt).toLocaleString() %></td>
-                                <td><%= p.billingMonth %></td>
-                                <td><span class="badge bg-light text-dark border"><%= p.paymentMode %></span></td>
-                                <td><code><%= p.gatewayPaymentId || p.gatewayOrderId || 'Manual' %></code></td>
-                                <td class="text-end fw-bold text-success">INR <%= Number(p.amount).toFixed(2) %></td>
-                            </tr>
-                        <% }) %>
-                    <% } %>
-                </tbody>
-            </table>
+            <div class="d-flex flex-wrap gap-2">
+                <% if (nextUnpaidInvoice) { %>
+                    <button type="button" class="btn btn-primary btn-sm flex-fill fw-semibold"
+                        data-pay-invoice-btn
+                        data-invoice-id="<%= nextUnpaidInvoice.id %>"
+                        data-billing-month="<%= nextUnpaidInvoice.billingMonth %>">
+                        <i class="bi bi-credit-card me-1"></i>Pay Online (Razorpay)
+                    </button>
+                    <button type="button" class="btn btn-outline-primary btn-sm"
+                        data-pay-cashfree-btn
+                        data-invoice-id="<%= nextUnpaidInvoice.id %>"
+                        data-billing-month="<%= nextUnpaidInvoice.billingMonth %>">
+                        <i class="bi bi-lightning-fill me-1"></i>Cashfree
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm flex-fill fw-semibold"
+                        data-bs-toggle="modal"
+                        data-bs-target="#upiProofModal"
+                        data-invoice-id="<%= nextUnpaidInvoice.id %>"
+                        data-billing-month="<%= nextUnpaidInvoice.billingMonth %>"
+                        data-balance-due="<%= nextUnpaidInvoice.balanceDue %>">
+                        <i class="bi bi-upload me-1"></i>Upload UPI Screenshot
+                    </button>
+                <% } %>
+                <button type="button" class="btn btn-outline-danger btn-sm"
+                    data-bs-toggle="offcanvas" data-bs-target="#raiseComplaintDrawer">
+                    <i class="bi bi-tools me-1"></i>Raise Complaint
+                </button>
+            </div>
         </div>
     </div>
 </div>
 
-<!-- Simulated Razorpay Checkout Modal (used when property has no live Razorpay keys configured) -->
+<!-- My Rent Invoices Table -->
+<div class="pro-card overflow-hidden mb-4" id="rent-invoices">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0"><i class="bi bi-credit-card me-2 text-primary"></i>My Rent Invoices (<%= (invoices || []).length %>)</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Billing Month</th>
+                    <th>Base Rent</th>
+                    <th>Electricity / Other</th>
+                    <th>Late Fee</th>
+                    <th>Discount</th>
+                    <th>Total</th>
+                    <th>Paid</th>
+                    <th>Balance Due</th>
+                    <th>Due Date</th>
+                    <th>Status</th>
+                    <th class="text-end">Pay</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% if (!invoices || invoices.length === 0) { %>
+                    <tr><td colspan="11" class="text-center text-muted py-4">No rent invoices found yet.</td></tr>
+                <% } else { %>
+                    <% invoices.forEach(inv => { %>
+                        <tr>
+                            <td class="fw-bold"><%= inv.billingMonth %></td>
+                            <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
+                            <td>INR <%= Number(inv.electricityCharges + inv.otherCharges).toFixed(2) %></td>
+                            <td>INR <%= Number(inv.lateFee).toFixed(2) %></td>
+                            <td>-INR <%= Number(inv.discount).toFixed(2) %></td>
+                            <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
+                            <td class="text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
+                            <td class="fw-bold text-danger">INR <%= Number(inv.balanceDue).toFixed(2) %></td>
+                            <td><%= inv.dueDate %></td>
+                            <td><span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span></td>
+                            <td class="text-end">
+                                <% if (inv.status !== 'Paid' && inv.balanceDue > 0) { %>
+                                    <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                        <button type="button" class="btn btn-primary btn-sm"
+                                            data-pay-invoice-btn
+                                            data-invoice-id="<%= inv.id %>"
+                                            data-billing-month="<%= inv.billingMonth %>">
+                                            Razorpay
+                                        </button>
+                                        <button type="button" class="btn btn-outline-primary btn-sm"
+                                            data-pay-cashfree-btn
+                                            data-invoice-id="<%= inv.id %>"
+                                            data-billing-month="<%= inv.billingMonth %>">
+                                            Cashfree
+                                        </button>
+                                        <button type="button" class="btn btn-outline-success btn-sm"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#upiProofModal"
+                                            data-invoice-id="<%= inv.id %>"
+                                            data-billing-month="<%= inv.billingMonth %>"
+                                            data-balance-due="<%= inv.balanceDue %>">
+                                            UPI Proof
+                                        </button>
+                                    </div>
+                                <% } else { %>
+                                    <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Paid</span>
+                                <% } %>
+                            </td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Weekly Food Menu Tabs + Notices & Complaints -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-6" id="food-menu">
+        <div class="pro-card p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-egg-fried me-2 text-success"></i>Weekly Food Menu</h6>
+                <span class="badge bg-success-subtle text-success">Today: <%= todayDayName %></span>
+            </div>
+
+            <ul class="nav nav-pills nav-fill gap-1 mb-3 small" id="foodMenuTabs" role="tablist">
+                <% daysOrder.forEach(day => {
+                    const isToday = day === todayDayName;
+                %>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link py-1 px-2 <%= isToday ? 'active' : '' %>"
+                            id="tab-<%= day %>" data-bs-toggle="pill" data-bs-target="#pane-<%= day %>"
+                            type="button" role="tab"><%= day.slice(0, 3) %></button>
+                    </li>
+                <% }) %>
+            </ul>
+
+            <div class="tab-content">
+                <% daysOrder.forEach(day => {
+                    const isToday = day === todayDayName;
+                    const item = menuByDay.get(day);
+                %>
+                    <div class="tab-pane fade <%= isToday ? 'show active' : '' %>" id="pane-<%= day %>" role="tabpanel">
+                        <% if (item) { %>
+                            <div class="row g-2 small">
+                                <div class="col-12">
+                                    <div class="border rounded-3 p-2 bg-light-subtle">
+                                        <span class="badge bg-warning-subtle text-warning-emphasis mb-1">Breakfast</span>
+                                        <div class="fw-semibold"><%= item.breakfast %></div>
+                                    </div>
+                                </div>
+                                <div class="col-12">
+                                    <div class="border rounded-3 p-2 bg-light-subtle">
+                                        <span class="badge bg-success-subtle text-success mb-1">Lunch</span>
+                                        <div class="fw-semibold"><%= item.lunch %></div>
+                                    </div>
+                                </div>
+                                <div class="col-12">
+                                    <div class="border rounded-3 p-2 bg-light-subtle">
+                                        <span class="badge bg-primary-subtle text-primary mb-1">Dinner</span>
+                                        <div class="fw-semibold"><%= item.dinner %></div>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } else { %>
+                            <div class="text-center text-muted small py-4 border rounded-3 bg-light-subtle">
+                                No menu published for <%= day %> yet.
+                            </div>
+                        <% } %>
+                    </div>
+                <% }) %>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6" id="notices-complaints">
+        <div class="pro-card p-3 p-md-4 mb-4">
+            <h6 class="fw-bold mb-3"><i class="bi bi-pin-angle-fill me-2 text-primary"></i>Property Notice Board (<%= (notices || []).length %>)</h6>
+            <% if (!notices || notices.length === 0) { %>
+                <div class="text-muted small text-center py-2">No announcements posted yet.</div>
+            <% } else { %>
+                <div class="d-flex flex-column gap-2">
+                    <% notices.slice(0, 4).forEach(n => { %>
+                        <div class="border rounded-3 p-2 small bg-light-subtle">
+                            <div class="d-flex justify-content-between">
+                                <strong><%= n.title %></strong>
+                                <span class="text-muted"><%= new Date(n.createdAt).toLocaleDateString() %></span>
+                            </div>
+                            <div class="mt-1"><%= n.content %></div>
+                        </div>
+                    <% }) %>
+                </div>
+            <% } %>
+        </div>
+
+        <div class="pro-card p-3 p-md-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-tools me-2 text-danger"></i>My Maintenance Complaints (<%= (complaints || []).length %>)</h6>
+                <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="offcanvas" data-bs-target="#raiseComplaintDrawer">
+                    <i class="bi bi-plus-lg me-1"></i>New Ticket
+                </button>
+            </div>
+            <% if (!complaints || complaints.length === 0) { %>
+                <div class="text-muted small text-center py-2">No maintenance complaints submitted.</div>
+            <% } else { %>
+                <div class="d-flex flex-column gap-2">
+                    <% complaints.slice(0, 5).forEach(c => { %>
+                        <div class="border rounded-3 p-2 small">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <strong><%= c.title %></strong>
+                                <span class="status-pill pill-<%= c.status %>"><%= c.status %></span>
+                            </div>
+                            <div class="text-muted"><%= c.category %> · <%= new Date(c.createdAt).toLocaleDateString() %></div>
+                            <div><%= c.description %></div>
+                            <% if (c.resolutionNotes) { %><div class="text-success mt-1">Note: <%= c.resolutionNotes %></div><% } %>
+                        </div>
+                    <% }) %>
+                </div>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<!-- Downloadable Payment History & Onboarding Receipts -->
+<div class="row g-4" id="payment-history">
+    <div class="col-12">
+        <div class="pro-card overflow-hidden">
+            <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-journal-check me-2 text-success"></i>Rent Payment History &amp; UPI Submissions (<%= payments.length %>)</h6>
+                <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()">
+                    <i class="bi bi-download me-1"></i>Print / Save PDF
+                </button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead class="table-light"><tr><th>Date</th><th>Month</th><th>Mode</th><th>Gateway / UTR</th><th>Approval</th><th class="text-end">Amount</th></tr></thead>
+                    <tbody>
+                        <% if (!payments || payments.length === 0) { %>
+                            <tr><td colspan="6" class="text-center text-muted py-4">No rent payments recorded yet.</td></tr>
+                        <% } else { %>
+                            <% payments.forEach(p => { %>
+                                <tr>
+                                    <td><%= new Date(p.paidAt).toLocaleString() %></td>
+                                    <td class="fw-semibold"><%= p.billingMonth %></td>
+                                    <td><span class="badge bg-light text-dark border"><%= p.paymentMode %></span></td>
+                                    <td>
+                                        <code><%= p.gatewayPaymentId || p.gatewayOrderId || 'Manual' %></code>
+                                        <% if (p.proofScreenshotUrl) { %>
+                                            <a href="<%= p.proofScreenshotUrl %>" target="_blank" rel="noopener noreferrer" class="ms-1 small">Proof</a>
+                                        <% } %>
+                                    </td>
+                                    <td>
+                                        <span class="status-pill pill-<%= p.approvalStatus || 'Approved' %>"><%= p.approvalStatus || 'Approved' %></span>
+                                        <% if (p.rejectionReason) { %><div class="text-danger" style="font-size:0.72rem;"><%= p.rejectionReason %></div><% } %>
+                                    </td>
+                                    <td class="text-end fw-bold text-success">INR <%= Number(p.amount).toFixed(2) %></td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12"
+        data-auto-sync-pending="<%= hasGuestPendingOnline ? 'true' : 'false' %>"
+        data-sync-url="/guest/onboarding-payments/sync-pending">
+        <div class="pro-card overflow-hidden">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Booking &amp; Registration Receipts (<%= (onboardingPayments || []).length %>)</h6>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr><th>Purpose</th><th>PG / Room &amp; Bed</th><th>Amount</th><th>Mode</th><th>Status</th><th>Ref</th><th class="text-end">Receipt</th></tr>
+                    </thead>
+                    <tbody>
+                        <% if (!onboardingPayments || onboardingPayments.length === 0) { %>
+                            <tr><td colspan="7" class="text-center text-muted py-3">No booking or registration payments found.</td></tr>
+                        <% } else { %>
+                            <% onboardingPayments.forEach(p => {
+                                const purposeLabel = p.paymentType === 'AdvanceBooking' ? 'Advance Booking' : 'Registration';
+                            %>
+                                <tr>
+                                    <td class="fw-semibold"><%= purposeLabel %></td>
+                                    <td><%= p.propertyName %> · <%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Portal Registration' %></td>
+                                    <td class="fw-bold">INR <%= Number(p.amount).toFixed(2) %></td>
+                                    <td><%= p.paymentMode %></td>
+                                    <td><span class="status-pill pill-<%= p.paymentStatus %>"><%= p.paymentStatus %></span></td>
+                                    <td><code><%= p.transactionId || p.cashfreeLinkId || 'Cash' %></code></td>
+                                    <td class="text-end">
+                                        <% if (p.paymentStatus === 'Paid') { %>
+                                            <button type="button" class="btn btn-outline-success btn-sm"
+                                                data-bs-toggle="modal" data-bs-target="#paymentReceiptModal"
+                                                data-receipt-id="REC-<%= String(p.id).padStart(5, '0') %>"
+                                                data-guest-name="<%= p.guestName %>"
+                                                data-guest-phone="<%= p.guestPhone %>"
+                                                data-property-name="<%= p.propertyName %>"
+                                                data-room-bed="<%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Portal Registration' %>"
+                                                data-purpose="<%= purposeLabel %>"
+                                                data-amount="<%= Number(p.amount).toFixed(2) %>"
+                                                data-mode="<%= p.paymentMode %>"
+                                                data-tx-id="<%= p.transactionId || p.cashfreeLinkId || 'Cash' %>"
+                                                data-paid-date="<%= p.paidDate ? new Date(p.paidDate).toLocaleString() : new Date(p.createdAt).toLocaleString() %>"
+                                                data-status="<%= p.paymentStatus %>">
+                                                <i class="bi bi-printer me-1"></i>Download
+                                            </button>
+                                        <% } else if (p.paymentMode === 'Online') { %>
+                                            <form method="POST" action="/guest/onboarding-payments/<%= p.id %>/verify" class="m-0 d-inline">
+                                                <button type="submit" class="btn btn-outline-primary btn-sm">Verify</button>
+                                            </form>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Raise Complaint Slide-Over Drawer -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="raiseComplaintDrawer" aria-labelledby="raiseComplaintDrawerLabel">
+    <div class="offcanvas-header border-bottom">
+        <h5 class="offcanvas-title fw-bold" id="raiseComplaintDrawerLabel"><i class="bi bi-tools me-2 text-danger"></i>Raise Maintenance Complaint</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+        <% if (activeStay && activeStay.isActive) { %>
+            <form method="POST" action="/guest/complaints" class="row g-3">
+                <input type="hidden" name="guestStayId" value="<%= activeStay.id %>" />
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Category</label>
+                    <select name="category" class="form-select" required>
+                        <option value="Plumbing">Plumbing</option>
+                        <option value="Electrical">Electrical</option>
+                        <option value="WiFi">WiFi</option>
+                        <option value="Housekeeping">Housekeeping</option>
+                        <option value="Furniture">Furniture</option>
+                        <option value="Appliance">Appliance</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Issue Title</label>
+                    <input type="text" name="title" class="form-control" placeholder="e.g. Tap leaking in bathroom" required />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Details</label>
+                    <textarea name="description" rows="4" class="form-control" placeholder="Describe the issue and convenient time for maintenance..." required></textarea>
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-danger w-100">Submit Complaint Ticket</button>
+                </div>
+            </form>
+        <% } else { %>
+            <div class="alert alert-info small">You need an active PG stay to submit a maintenance complaint.</div>
+        <% } %>
+    </div>
+</div>
+
+<!-- Offline UPI Proof Upload Modal -->
+<div class="modal fade" id="upiProofModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/guest/invoices/0/upi-proof" class="modal-content" id="upiProofForm">
+            <input type="hidden" name="proofImageBase64" id="upiProofImageBase64" value="" />
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-upload me-2 text-success"></i>Upload UPI Payment Proof · <span data-upi-month></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Amount Paid (INR)</label>
+                    <input type="number" step="0.01" min="0.01" name="amount" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">UPI UTR / Reference No.</label>
+                    <input type="text" name="utrReference" class="form-control form-control-sm" placeholder="e.g. 432198765432" required />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Upload Receipt Screenshot (PNG/JPG, max 3 MB)</label>
+                    <input type="file" id="upiProofFileInput" accept="image/*" class="form-control form-control-sm" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Or Paste Screenshot URL</label>
+                    <input type="url" name="proofScreenshotUrl" id="upiProofUrlInput" class="form-control form-control-sm" placeholder="https://..." />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-success btn-sm">Submit for Approval</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<% if (activeStay && activeStay.isActive) { %>
+<!-- Give Checkout Notice Modal -->
+<div class="modal fade" id="giveNoticeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="/guest/stays/<%= activeStay.id %>/give-notice" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold"><i class="bi bi-calendar-event me-2 text-warning"></i>Give Checkout Notice</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-2">
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Notice Given Date</label>
+                    <input type="date" name="noticeGivenDate" class="form-control form-control-sm" value="<%= activeStay.noticeGivenDate || new Date().toISOString().slice(0,10) %>" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Expected Checkout Date</label>
+                    <input type="date" name="expectedCheckoutDate" class="form-control form-control-sm" value="<%= activeStay.expectedCheckoutDate || '' %>" required />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-warning btn-sm">Submit Notice</button>
+            </div>
+        </form>
+    </div>
+</div>
+<% } %>
+
+<!-- Simulated Razorpay Checkout Modal -->
 <div class="modal fade" id="simulatedRazorpayModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
         <form method="POST" action="/guest/invoices/0/simulate-payment" class="modal-content">
@@ -248,21 +547,10 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <div class="alert alert-info small">
-                    Completing this payment sends an HMAC-SHA256 signed webhook to <code>/api/webhooks/razorpay</code>.
-                </div>
-                <div class="d-flex justify-content-between mb-2">
-                    <span class="text-muted">Billing Month:</span>
-                    <strong data-sim-month></strong>
-                </div>
-                <div class="d-flex justify-content-between mb-2">
-                    <span class="text-muted">Order ID:</span>
-                    <code data-sim-order-id></code>
-                </div>
-                <div class="d-flex justify-content-between mb-3">
-                    <span class="text-muted">Amount Payable:</span>
-                    <strong class="fs-5 text-primary" data-sim-amount></strong>
-                </div>
+                <div class="alert alert-info small">Completing this payment sends an HMAC-SHA256 signed webhook to <code>/api/webhooks/razorpay</code>.</div>
+                <div class="d-flex justify-content-between mb-2"><span class="text-muted">Billing Month:</span><strong data-sim-month></strong></div>
+                <div class="d-flex justify-content-between mb-2"><span class="text-muted">Order ID:</span><code data-sim-order-id></code></div>
+                <div class="d-flex justify-content-between mb-3"><span class="text-muted">Amount Payable:</span><strong class="fs-5 text-primary" data-sim-amount></strong></div>
                 <div>
                     <label class="form-label small fw-semibold">Payment Method</label>
                     <select name="method" class="form-select">
@@ -280,7 +568,7 @@
     </div>
 </div>
 
-<!-- Simulated Cashfree Checkout Modal (used when Cashfree AppId/SecretKey are not configured) -->
+<!-- Simulated Cashfree Checkout Modal -->
 <div class="modal fade" id="simulatedCashfreeModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
         <form method="POST" action="/guest/invoices/0/simulate-cashfree-payment" class="modal-content">
@@ -291,21 +579,10 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <div class="alert alert-info small">
-                    Completing this payment sends a Base64 HMAC-SHA256 signed webhook to <code>/api/webhooks/cashfree</code>.
-                </div>
-                <div class="d-flex justify-content-between mb-2">
-                    <span class="text-muted">Billing Month:</span>
-                    <strong data-cf-sim-month></strong>
-                </div>
-                <div class="d-flex justify-content-between mb-2">
-                    <span class="text-muted">Order ID:</span>
-                    <code data-cf-sim-order-id></code>
-                </div>
-                <div class="d-flex justify-content-between mb-3">
-                    <span class="text-muted">Amount Payable:</span>
-                    <strong class="fs-5 text-primary" data-cf-sim-amount></strong>
-                </div>
+                <div class="alert alert-info small">Completing this payment sends a Base64 HMAC-SHA256 signed webhook to <code>/api/webhooks/cashfree</code>.</div>
+                <div class="d-flex justify-content-between mb-2"><span class="text-muted">Billing Month:</span><strong data-cf-sim-month></strong></div>
+                <div class="d-flex justify-content-between mb-2"><span class="text-muted">Order ID:</span><code data-cf-sim-order-id></code></div>
+                <div class="d-flex justify-content-between mb-3"><span class="text-muted">Amount Payable:</span><strong class="fs-5 text-primary" data-cf-sim-amount></strong></div>
                 <div>
                     <label class="form-label small fw-semibold">Payment Group</label>
                     <select name="paymentGroup" class="form-select">
@@ -325,4 +602,4 @@
 
 <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-<%- include('../partials/footer') %>
+<%- include('../partials/layout-footer') %>

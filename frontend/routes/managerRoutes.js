@@ -14,6 +14,7 @@ router.get('/', async (req, res) => {
     const payStatus = req.query.payStatus || '';
     const payMode = req.query.payMode || '';
     const payType = req.query.payType || '';
+    const ledgerMonth = req.query.ledgerMonth || '';
     const api = createApiClient(req.authToken);
 
     try {
@@ -24,7 +25,16 @@ router.get('/', async (req, res) => {
             guestsRes,
             invoicesRes,
             communicationsRes,
-            onboardingPaymentsRes
+            onboardingPaymentsRes,
+            expensesRes,
+            profitLedgerRes,
+            electricityRes,
+            complaintsRes,
+            foodMenusRes,
+            noticesRes,
+            pendingApprovalsRes,
+            pendingVerificationsRes,
+            onboardingInvitesRes
         ] = await Promise.all([
             api.get('/api/properties'),
             api.get('/api/rooms/occupancy', {
@@ -44,7 +54,36 @@ router.get('/', async (req, res) => {
                     ...(payMode ? { mode: payMode } : {}),
                     ...(payType ? { type: payType } : {})
                 }
-            })
+            }),
+            api.get('/api/expenses', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(ledgerMonth ? { month: ledgerMonth } : {})
+                }
+            }),
+            api.get('/api/expenses/profit-ledger', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(ledgerMonth ? { month: ledgerMonth } : {})
+                }
+            }),
+            api.get('/api/electricity', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    ...(ledgerMonth ? { billingMonth: ledgerMonth } : {})
+                }
+            }),
+            api.get('/api/complaints', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/food-menus', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/notices', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/invoices/pending-approvals', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/guests/pending-verifications', { params: propertyId ? { propertyId } : {} }),
+            api.get('/api/onboarding-invites', {
+                params: {
+                    ...(propertyId ? { propertyId } : {}),
+                    frontendBaseUrl: `${req.protocol}://${req.get('host')}`
+                }
+            }).catch(() => ({ data: [] }))
         ]);
 
         return res.render('manager/dashboard', {
@@ -57,8 +96,17 @@ router.get('/', async (req, res) => {
             invoices: invoicesRes.data,
             communications: communicationsRes.data,
             onboardingPayments: onboardingPaymentsRes.data,
-            filters: { propertyId, status: bedStatus, payStatus, payMode, payType },
-            returnTo: `/manager?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
+            expenses: expensesRes.data,
+            profitLedger: profitLedgerRes.data,
+            electricityReadings: electricityRes.data,
+            complaints: complaintsRes.data,
+            foodMenus: foodMenusRes.data,
+            notices: noticesRes.data,
+            pendingApprovals: pendingApprovalsRes.data,
+            pendingVerifications: pendingVerificationsRes.data,
+            onboardingInvites: onboardingInvitesRes.data,
+            filters: { propertyId, status: bedStatus, payStatus, payMode, payType, ledgerMonth },
+            returnTo: `/manager?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to load Manager dashboard.'));
@@ -75,7 +123,16 @@ router.get('/', async (req, res) => {
             invoices: [],
             communications: [],
             onboardingPayments: [],
-            filters: { propertyId, status: bedStatus, payStatus, payMode, payType },
+            expenses: [],
+            profitLedger: null,
+            electricityReadings: [],
+            complaints: [],
+            foodMenus: [],
+            notices: [],
+            pendingApprovals: [],
+            pendingVerifications: [],
+            onboardingInvites: [],
+            filters: { propertyId, status: bedStatus, payStatus, payMode, payType, ledgerMonth },
             returnTo: '/manager'
         });
     }

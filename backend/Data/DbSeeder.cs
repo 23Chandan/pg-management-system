@@ -13,6 +13,20 @@ public static class DbSeeder
 
         await db.Database.MigrateAsync();
 
+        // Backfill missing PropertyCode for any pre-existing properties
+        var propsMissingCode = await db.PgProperties
+            .IgnoreQueryFilters()
+            .Where(p => p.PropertyCode == "")
+            .ToListAsync();
+        if (propsMissingCode.Count > 0)
+        {
+            foreach (var p in propsMissingCode)
+            {
+                p.PropertyCode = $"PG-{p.Id:D4}";
+            }
+            await db.SaveChangesAsync();
+        }
+
         if (await db.Users.IgnoreQueryFilters().AnyAsync())
         {
             return;
@@ -59,6 +73,7 @@ public static class DbSeeder
         var demoProperty = new PgProperty
         {
             OwnerId = demoOwner.Id,
+            PropertyCode = "SUNRISE-PG",
             Name = "Sunrise Co-Living PG",
             Address = "42, 4th Cross, Koramangala 6th Block",
             City = "Bengaluru",

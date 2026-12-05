@@ -1,3 +1,38 @@
+<!-- Quick Test WhatsApp Card (Meta Cloud API Sandbox) -->
+<div class="panel-card p-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-whatsapp me-2 text-success"></i>Send Test WhatsApp (Meta Cloud API Sandbox)</h6>
+            <div class="small text-muted">Verify live Meta Graph API delivery (<code>v25.0</code>), automatic <code>91</code> Indian prefixing, and <code>131047</code> template fallback.</div>
+        </div>
+    </div>
+    <form method="POST" action="/ops/communications/test-whatsapp" class="row g-2 align-items-end">
+        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Test Phone Number</label>
+            <input type="text" name="phone" class="form-control form-control-sm" placeholder="8416965093 or +91..." required />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Mode</label>
+            <select name="mode" class="form-select form-select-sm">
+                <option value="auto" selected>Auto (Text -&gt; Template on 131047)</option>
+                <option value="template">Template Only (hello_world)</option>
+                <option value="text">Free-Form Text Only</option>
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Message</label>
+            <input type="text" name="message" class="form-control form-control-sm"
+                value="Hello from PGMS! Meta WhatsApp Cloud API sandbox test." />
+        </div>
+        <div class="col-md-2">
+            <button type="submit" class="btn btn-success btn-sm w-100">
+                <i class="bi bi-whatsapp me-1"></i>Send Test WhatsApp
+            </button>
+        </div>
+    </form>
+</div>
+
 <div class="row g-4 mb-4">
     <div class="col-12 col-lg-7">
         <div class="panel-card p-4 h-100">

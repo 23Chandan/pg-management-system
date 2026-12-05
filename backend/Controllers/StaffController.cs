@@ -226,6 +226,100 @@ public partial class StaffController : ControllerBase
         return Ok(new { message = $"Staff member '{staff.FullName}' removed.", id = staff.Id });
     }
 
+    [HttpGet("salary-payments")]
+    public async Task<ActionResult<List<StaffSalaryPaymentDto>>> GetSalaryPayments(
+        [FromQuery] int? propertyId = null,
+        [FromQuery] int? staffMemberId = null,
+        [FromQuery] string? month = null)
+    {
+        var query = _db.StaffSalaryPayments
+            .AsNoTracking()
+            .Include(sp => sp.Property)
+            .Include(sp => sp.StaffMember)
+            .AsQueryable();
+
+        if (propertyId.HasValue)
+        {
+            query = query.Where(sp => sp.PropertyId == propertyId.Value);
+        }
+
+        if (staffMemberId.HasValue)
+        {
+            query = query.Where(sp => sp.StaffMemberId == staffMemberId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(month))
+        {
+            query = query.Where(sp => sp.Month == month.Trim());
+        }
+
+        var payments = await query
+            .OrderByDescending(sp => sp.PaidDate)
+            .ThenByDescending(sp => sp.Id)
+            .ToListAsync();
+
+        return Ok(payments.Select(sp => new StaffSalaryPaymentDto(
+            sp.Id,
+            sp.PgOwnerId,
+            sp.PropertyId,
+            sp.Property.Name,
+            sp.StaffMemberId,
+            sp.StaffMember.FullName,
+            sp.StaffMember.Role.ToString(),
+            sp.Month,
+            sp.AmountPaid,
+            sp.PaidDate,
+            sp.PaymentMode,
+            sp.Notes,
+            sp.CreatedAt)).ToList());
+    }
+
+    [HttpPost("{id:int}/pay-salary")]
+    public async Task<ActionResult<StaffSalaryPaymentDto>> PaySalary(
+        int id,
+        [FromBody] PayStaffSalaryRequest request)
+    {
+        var staff = await _db.StaffMembers
+            .Include(s => s.Property)
+            .FirstOrDefaultAsync(s => s.Id == id);
+
+        if (staff is null)
+        {
+            return NotFound(new { message = "Staff member not found in your scope." });
+        }
+
+        var payment = new StaffSalaryPayment
+        {
+            PgOwnerId = staff.PgOwnerId,
+            PropertyId = staff.PropertyId,
+            StaffMemberId = staff.Id,
+            Month = request.Month.Trim(),
+            AmountPaid = Math.Round(request.AmountPaid, 2, MidpointRounding.AwayFromZero),
+            PaidDate = request.PaidDate,
+            PaymentMode = request.PaymentMode,
+            Notes = TrimToNull(request.Notes),
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.StaffSalaryPayments.Add(payment);
+        await _db.SaveChangesAsync();
+
+        return Ok(new StaffSalaryPaymentDto(
+            payment.Id,
+            payment.PgOwnerId,
+            payment.PropertyId,
+            staff.Property.Name,
+            payment.StaffMemberId,
+            staff.FullName,
+            staff.Role.ToString(),
+            payment.Month,
+            payment.AmountPaid,
+            payment.PaidDate,
+            payment.PaymentMode,
+            payment.Notes,
+            payment.CreatedAt));
+    }
+
     private static string? TrimToNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

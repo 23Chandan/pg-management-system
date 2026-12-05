@@ -58,6 +58,35 @@ public record PaymentTransactionDto(
     string? GatewayPaymentId,
     decimal Amount,
     PaymentMode PaymentMode,
+    DateTime PaidAt,
+    string? ProofScreenshotUrl,
+    PaymentApprovalStatus ApprovalStatus,
+    string? RejectionReason,
+    DateTime? ReviewedAt);
+
+public record SubmitUpiProofRequest(
+    [Range(0.01, 5000000)] decimal Amount,
+    [Required, MaxLength(150)] string UtrReference,
+    [Required, MaxLength(1000)] string ProofScreenshotUrl);
+
+public record RejectUpiProofRequest(
+    [MaxLength(300)] string? RejectionReason = null);
+
+public record PendingPaymentApprovalDto(
+    int Id,
+    int PropertyId,
+    string PropertyName,
+    int InvoiceId,
+    string BillingMonth,
+    int GuestUserId,
+    string GuestName,
+    string GuestPhone,
+    string RoomNumber,
+    string BedLabel,
+    decimal Amount,
+    string? GatewayPaymentId,
+    string? ProofScreenshotUrl,
+    PaymentApprovalStatus ApprovalStatus,
     DateTime PaidAt);
 
 public record RentInvoiceDto(

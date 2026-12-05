@@ -1,0 +1,283 @@
+<%
+    const ledger = profitLedger || {
+        rentRevenue: 0,
+        onboardingRevenue: 0,
+        totalRevenue: 0,
+        propertyExpensesTotal: 0,
+        staffSalaryTotal: 0,
+        totalExpenses: 0,
+        netProfit: 0,
+        profitMarginPercent: 0,
+        categoryBreakdown: [],
+        propertyBreakdown: []
+    };
+    const expenseList = Array.isArray(expenses) ? expenses : [];
+    const readingList = Array.isArray(electricityReadings) ? electricityReadings : [];
+    const roomsList = occupancy && Array.isArray(occupancy.rooms) ? occupancy.rooms : [];
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const fmtInr = (val) => Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+%>
+
+<!-- Month / Property Filter Bar -->
+<div class="panel-card p-3 mb-4">
+    <form method="GET" action="<%= basePath %>" class="row g-2 align-items-end">
+        <input type="hidden" name="tab" value="operations" />
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Property</label>
+            <select name="propertyId" class="form-select form-select-sm">
+                <option value="">All Properties</option>
+                <% properties.forEach(p => { %>
+                    <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>
+                <% }) %>
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Ledger / Billing Month</label>
+            <input type="month" name="ledgerMonth" class="form-control form-control-sm" value="<%= filters?.ledgerMonth || '' %>" />
+        </div>
+        <div class="col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-funnel me-1"></i>Apply Filter</button>
+            <a href="<%= basePath %>?tab=operations" class="btn btn-outline-secondary btn-sm">All Time</a>
+        </div>
+    </form>
+</div>
+
+<!-- Profit Ledger KPI Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3 col-6">
+        <div class="kpi-card">
+            <div class="kpi-label">Total Revenue</div>
+            <div class="kpi-value text-success">INR <%= fmtInr(ledger.totalRevenue) %></div>
+            <div class="small text-muted mt-1">Rent: <%= fmtInr(ledger.rentRevenue) %> · Onb: <%= fmtInr(ledger.onboardingRevenue) %></div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="kpi-card">
+            <div class="kpi-label">Property Expenses</div>
+            <div class="kpi-value text-warning-emphasis">INR <%= fmtInr(ledger.propertyExpensesTotal) %></div>
+            <div class="small text-muted mt-1"><%= expenseList.length %> expense entries</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="kpi-card">
+            <div class="kpi-label">Staff Salaries Paid</div>
+            <div class="kpi-value text-secondary">INR <%= fmtInr(ledger.staffSalaryTotal) %></div>
+            <div class="small text-muted mt-1">Total Outflow: INR <%= fmtInr(ledger.totalExpenses) %></div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="kpi-card">
+            <div class="kpi-label">Net Profit (<%= Number(ledger.profitMarginPercent || 0).toFixed(1) %>%)</div>
+            <div class="kpi-value <%= Number(ledger.netProfit) >= 0 ? 'text-primary' : 'text-danger' %>">
+                INR <%= fmtInr(ledger.netProfit) %>
+            </div>
+            <div class="small text-muted mt-1"><%= filters?.ledgerMonth || 'All Months' %></div>
+        </div>
+    </div>
+</div>
+
+<!-- Category & Property Breakdown -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-5">
+        <div class="panel-card p-3 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-pie-chart me-2 text-primary"></i>Expense Breakdown by Category</h6>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead class="table-light"><tr><th>Category</th><th class="text-end">Total (INR)</th></tr></thead>
+                    <tbody>
+                        <% (ledger.categoryBreakdown || []).forEach(c => { %>
+                            <tr>
+                                <td><span class="badge bg-light text-dark border"><%= c.category %></span></td>
+                                <td class="text-end fw-semibold">INR <%= fmtInr(c.totalAmount) %></td>
+                            </tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="panel-card p-3 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-bar-chart-line me-2 text-success"></i>Property-Wise Profit Ledger</h6>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead class="table-light"><tr><th>Property</th><th class="text-end">Revenue</th><th class="text-end">Expenses</th><th class="text-end">Net Profit</th></tr></thead>
+                    <tbody>
+                        <% if (!ledger.propertyBreakdown || ledger.propertyBreakdown.length === 0) { %>
+                            <tr><td colspan="4" class="text-center text-muted py-3">No property data available.</td></tr>
+                        <% } else { %>
+                            <% ledger.propertyBreakdown.forEach(pb => { %>
+                                <tr>
+                                    <td class="fw-semibold"><%= pb.propertyName %></td>
+                                    <td class="text-end text-success">INR <%= fmtInr(pb.revenue) %></td>
+                                    <td class="text-end text-danger">INR <%= fmtInr(pb.expenses) %></td>
+                                    <td class="text-end fw-bold <%= Number(pb.netProfit) >= 0 ? 'text-primary' : 'text-danger' %>">INR <%= fmtInr(pb.netProfit) %></td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Property Expenses Section -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-4">
+        <div class="panel-card p-4">
+            <h6 class="fw-bold mb-3"><i class="bi bi-wallet2 me-2 text-warning"></i>Record Property Expense</h6>
+            <form method="POST" action="/ops/expenses" class="row g-2">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Property</label>
+                    <select name="propertyId" class="form-select form-select-sm" required>
+                        <% properties.forEach(p => { %>
+                            <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold mb-1">Category</label>
+                    <select name="category" class="form-select form-select-sm" required>
+                        <option value="Electricity">Electricity</option>
+                        <option value="Food">Food</option>
+                        <option value="Maintenance">Maintenance</option>
+                        <option value="Salary">Salary</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold mb-1">Amount (INR)</label>
+                    <input type="number" step="0.01" min="0.01" name="amount" class="form-control form-control-sm" placeholder="2500" required />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Expense Date</label>
+                    <input type="date" name="expenseDate" class="form-control form-control-sm" value="<%= todayIso %>" required />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Notes</label>
+                    <input type="text" name="notes" class="form-control form-control-sm" maxlength="500" placeholder="e.g. BESCOM bill, groceries, plumber..." />
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-warning btn-sm w-100 fw-semibold" <%= properties.length === 0 ? 'disabled' : '' %>>
+                        <i class="bi bi-plus-circle me-1"></i>Record Expense
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="panel-card p-3">
+            <h6 class="fw-bold mb-3"><i class="bi bi-journal-text me-2 text-primary"></i>Property Expense Ledger (<%= expenseList.length %>)</h6>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr><th>Date</th><th>Property</th><th>Category</th><th>Notes</th><th>Recorded By</th><th class="text-end">Amount</th><th class="text-end">Action</th></tr>
+                    </thead>
+                    <tbody>
+                        <% if (expenseList.length === 0) { %>
+                            <tr><td colspan="7" class="text-center text-muted py-4">No expenses recorded for the selected filters.</td></tr>
+                        <% } else { %>
+                            <% expenseList.forEach(exp => { %>
+                                <tr>
+                                    <td><%= exp.expenseDate %></td>
+                                    <td class="fw-semibold"><%= exp.propertyName %></td>
+                                    <td><span class="badge bg-light text-dark border"><%= exp.category %></span></td>
+                                    <td class="text-muted"><%= exp.notes || '-' %></td>
+                                    <td><%= exp.recordedByName %></td>
+                                    <td class="text-end fw-bold text-danger">INR <%= fmtInr(exp.amount) %></td>
+                                    <td class="text-end">
+                                        <% if (user && (user.role === 'PgOwner' || user.role === 'SuperAdmin')) { %>
+                                            <form method="POST" action="/ops/expenses/<%= exp.id %>/delete" class="d-inline">
+                                                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                                <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
+                                            </form>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Electricity Sub-Metering Section -->
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="panel-card p-4">
+            <h6 class="fw-bold mb-2"><i class="bi bi-lightning-charge-fill me-2 text-warning"></i>Record Room Electricity Meter</h6>
+            <p class="small text-muted mb-3">Calculates total room bill, splits across active room tenants, and updates unpaid/pending monthly invoices automatically.</p>
+            <form method="POST" action="/ops/electricity" class="row g-2">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1">Room</label>
+                    <select name="roomId" class="form-select form-select-sm" required>
+                        <% if (roomsList.length === 0) { %>
+                            <option value="">No rooms available</option>
+                        <% } else { %>
+                            <% roomsList.forEach(r => { %>
+                                <option value="<%= r.id %>"><%= r.propertyName %> · Room <%= r.roomNumber %> (<%= r.occupiedBeds %> active)</option>
+                            <% }) %>
+                        <% } %>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold mb-1">Billing Month</label>
+                    <input type="month" name="billingMonth" class="form-control form-control-sm" value="<%= filters?.ledgerMonth || currentMonth %>" required />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold mb-1">Rate / Unit (INR)</label>
+                    <input type="number" step="0.01" min="0" name="ratePerUnit" class="form-control form-control-sm" value="8.50" required />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold mb-1">Previous Reading</label>
+                    <input type="number" step="0.01" min="0" name="previousReading" class="form-control form-control-sm" placeholder="1200" required />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold mb-1">Current Reading</label>
+                    <input type="number" step="0.01" min="0" name="currentReading" class="form-control form-control-sm" placeholder="1350" required />
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-primary btn-sm w-100" <%= roomsList.length === 0 ? 'disabled' : '' %>>
+                        <i class="bi bi-calculator me-1"></i>Save Reading &amp; Split Bill
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="panel-card p-3">
+            <h6 class="fw-bold mb-3"><i class="bi bi-speedometer2 me-2 text-info"></i>Room Electricity Readings (<%= readingList.length %>)</h6>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr><th>Month</th><th>Property / Room</th><th>Prev → Curr</th><th>Units</th><th>Rate</th><th>Total Bill</th><th>Tenants</th><th>Split / Tenant</th></tr>
+                    </thead>
+                    <tbody>
+                        <% if (readingList.length === 0) { %>
+                            <tr><td colspan="8" class="text-center text-muted py-4">No electricity readings recorded yet.</td></tr>
+                        <% } else { %>
+                            <% readingList.forEach(er => { %>
+                                <tr>
+                                    <td class="fw-semibold"><%= er.billingMonth %></td>
+                                    <td><%= er.propertyName %><div class="text-muted">Room <%= er.roomNumber %></div></td>
+                                    <td><%= er.previousReading %> → <%= er.currentReading %></td>
+                                    <td><%= er.unitsConsumed %></td>
+                                    <td>INR <%= Number(er.ratePerUnit).toFixed(2) %></td>
+                                    <td class="fw-semibold">INR <%= fmtInr(er.totalBill) %></td>
+                                    <td><%= er.activeTenantsCount %></td>
+                                    <td class="fw-bold text-primary">INR <%= fmtInr(er.splitPerTenant) %></td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

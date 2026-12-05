@@ -242,9 +242,17 @@ public class GuestsController : ControllerBase
         }
 
         stay.IsActive = false;
+        stay.StayStatus = GuestStayStatus.CheckedOut;
         stay.CheckOutDate = request?.CheckOutDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var deduction = Math.Round(request?.DamageDeductionAmount ?? 0m, 2);
+        var refund = request?.DepositRefundedAmount.HasValue == true
+            ? Math.Round(request.DepositRefundedAmount.Value, 2)
+            : Math.Max(0m, Math.Round(stay.DepositPaid - deduction, 2));
+        stay.DamageDeductionAmount = deduction;
+        stay.DepositRefundedAmount = refund;
+        stay.CheckoutNotes = string.IsNullOrWhiteSpace(request?.CheckoutNotes) ? null : request.CheckoutNotes.Trim();
 
-        if (stay.Bed.Status == BedStatus.Occupied)
+        if (stay.Bed is not null && stay.Bed.Status == BedStatus.Occupied)
         {
             stay.Bed.Status = request?.MarkBedMaintenance == true
                 ? BedStatus.Maintenance
@@ -253,6 +261,172 @@ public class GuestsController : ControllerBase
 
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        return Ok(DomainMappers.ToGuestStayDto(stay));
+    }
+
+    [HttpPost("stays/{stayId:int}/give-notice")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager,Guest")]
+    public async Task<ActionResult<GuestStayDto>> GiveNotice(
+        int stayId,
+        [FromBody] GiveNoticeRequest request)
+    {
+        var stay = await _db.GuestStays
+            .Include(s => s.Property)
+            .Include(s => s.Bed)
+                .ThenInclude(b => b!.Room)
+            .Include(s => s.GuestUser)
+            .FirstOrDefaultAsync(s => s.Id == stayId);
+
+        if (stay is null)
+        {
+            return NotFound(new { message = "Guest stay not found in your scope." });
+        }
+
+        if (_tenantContext.CurrentRole == UserRole.Guest && stay.GuestUserId != _tenantContext.CurrentUserId)
+        {
+            return Forbid();
+        }
+
+        if (!stay.IsActive || stay.StayStatus != GuestStayStatus.Active)
+        {
+            return BadRequest(new { message = "Notice can only be given for an active stay." });
+        }
+
+        var noticeDate = request.NoticeGivenDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        if (request.ExpectedCheckoutDate < noticeDate)
+        {
+            return BadRequest(new { message = "Expected checkout date cannot be earlier than notice date." });
+        }
+
+        stay.NoticeGivenDate = noticeDate;
+        stay.ExpectedCheckoutDate = request.ExpectedCheckoutDate;
+
+        await _db.SaveChangesAsync();
+
+        return Ok(DomainMappers.ToGuestStayDto(stay));
+    }
+
+    [HttpGet("pending-verifications")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<List<GuestStayDto>>> GetPendingVerifications([FromQuery] int? propertyId = null)
+    {
+        if (propertyId.HasValue &&
+            _tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(propertyId.Value))
+        {
+            return Forbid();
+        }
+
+        var query = _db.GuestStays
+            .AsNoTracking()
+            .Include(s => s.Property)
+            .Include(s => s.Bed)
+                .ThenInclude(b => b!.Room)
+            .Include(s => s.GuestUser)
+            .Where(s => s.StayStatus == GuestStayStatus.PendingVerification);
+
+        if (propertyId.HasValue)
+        {
+            query = query.Where(s => s.PropertyId == propertyId.Value);
+        }
+
+        var list = await query
+            .OrderByDescending(s => s.CreatedAt)
+            .ToListAsync();
+
+        return Ok(list.Select(DomainMappers.ToGuestStayDto).ToList());
+    }
+
+    [HttpPost("stays/{stayId:int}/approve-onboarding")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<GuestStayDto>> ApproveOnboarding(
+        int stayId,
+        [FromBody] ApproveOnboardingRequest request)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        var stay = await _db.GuestStays
+            .Include(s => s.Property)
+            .Include(s => s.GuestUser)
+            .FirstOrDefaultAsync(s => s.Id == stayId);
+
+        if (stay is null)
+        {
+            return NotFound(new { message = "Onboarding request not found in your scope." });
+        }
+
+        if (stay.StayStatus != GuestStayStatus.PendingVerification)
+        {
+            return BadRequest(new { message = $"Stay is not pending verification (current status: {stay.StayStatus})." });
+        }
+
+        var bed = await _db.Beds
+            .Include(b => b.Room)
+            .FirstOrDefaultAsync(b => b.Id == request.BedId && b.PropertyId == stay.PropertyId);
+
+        if (bed is null)
+        {
+            return BadRequest(new { message = "Selected bed does not exist in this property." });
+        }
+
+        if (bed.Status != BedStatus.Available)
+        {
+            return Conflict(new { message = $"Bed '{bed.BedLabel}' is currently {bed.Status} and cannot be assigned." });
+        }
+
+        var hasOtherActiveStay = await _db.GuestStays
+            .IgnoreQueryFilters()
+            .AnyAsync(s => s.Id != stay.Id && s.GuestUserId == stay.GuestUserId && s.IsActive);
+
+        if (hasOtherActiveStay)
+        {
+            return Conflict(new { message = "This guest already has another active stay." });
+        }
+
+        stay.BedId = bed.Id;
+        stay.Bed = bed;
+        stay.CheckInDate = request.CheckInDate ?? stay.CheckInDate;
+        stay.AgreedMonthlyRent = request.AgreedMonthlyRent ?? bed.Room.BaseRent;
+        stay.DepositPaid = request.DepositPaid ?? (bed.Room.SecurityDeposit ?? 0m);
+        stay.StayStatus = GuestStayStatus.Active;
+        stay.IsActive = true;
+
+        bed.Status = BedStatus.Occupied;
+        stay.GuestUser.IsActive = true;
+        stay.GuestUser.PropertyId = stay.PropertyId;
+
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(DomainMappers.ToGuestStayDto(stay));
+    }
+
+    [HttpPost("stays/{stayId:int}/reject-onboarding")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<GuestStayDto>> RejectOnboarding(int stayId)
+    {
+        var stay = await _db.GuestStays
+            .Include(s => s.Property)
+            .Include(s => s.Bed)
+                .ThenInclude(b => b!.Room)
+            .Include(s => s.GuestUser)
+            .FirstOrDefaultAsync(s => s.Id == stayId);
+
+        if (stay is null)
+        {
+            return NotFound(new { message = "Onboarding request not found in your scope." });
+        }
+
+        if (stay.StayStatus != GuestStayStatus.PendingVerification)
+        {
+            return BadRequest(new { message = "Only pending verification stays can be rejected." });
+        }
+
+        stay.StayStatus = GuestStayStatus.Rejected;
+        stay.IsActive = false;
+
+        await _db.SaveChangesAsync();
 
         return Ok(DomainMappers.ToGuestStayDto(stay));
     }

@@ -28,6 +28,7 @@ const { flashMiddleware } = require('./middleware/flash');
 const { attachUserIfPresent } = require('./middleware/authMiddleware');
 
 const authRoutes = require('./routes/authRoutes');
+const publicRoutes = require('./routes/publicRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const ownerRoutes = require('./routes/ownerRoutes');
 const managerRoutes = require('./routes/managerRoutes');
@@ -41,8 +42,8 @@ const PORT = Number(process.env.PORT || 3000);
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -50,6 +51,7 @@ app.use(flashMiddleware);
 app.use(attachUserIfPresent);
 
 app.use('/', authRoutes);
+app.use('/', publicRoutes);
 app.use('/admin', adminRoutes);
 app.use('/owner', ownerRoutes);
 app.use('/manager', managerRoutes);

@@ -175,7 +175,119 @@ namespace PgManagement.Api.Migrations
                     b.ToTable("CommunicationLogs");
                 });
 
-            modelBuilder.Entity("PgManagement.Api.Domain.Entities.GuestStay", b =>
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.ElectricityReading", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActiveTenantsCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("BillingMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<decimal>("CurrentReading")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("PreviousReading")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("RatePerUnit")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RecordedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RoomId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("SplitPerTenant")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("TotalBill")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("RoomId", "BillingMonth")
+                        .IsUnique();
+
+                    b.HasIndex("PgOwnerId", "PropertyId", "BillingMonth");
+
+                    b.ToTable("ElectricityReadings", (string)null);
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.FoodMenu", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Breakfast")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("DayOfWeek")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Dinner")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Lunch")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PgOwnerId", "PropertyId");
+
+                    b.HasIndex("PropertyId", "DayOfWeek")
+                        .IsUnique();
+
+                    b.ToTable("FoodMenus", (string)null);
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.GuestOnboardingInvite", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -193,12 +305,137 @@ namespace PgManagement.Api.Migrations
                     b.Property<DateOnly>("CheckInDate")
                         .HasColumnType("date");
 
+                    b.Property<string>("CheckoutPaymentUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GuestName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int?>("GuestStayId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("InitialInvoiceId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("InitialPaymentOption")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("OnboardingStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("OnboardingToken")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RoomId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("SecurityDepositAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("WhatsAppNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BedId");
+
+                    b.HasIndex("GuestStayId");
+
+                    b.HasIndex("InitialInvoiceId");
+
+                    b.HasIndex("OnboardingToken")
+                        .IsUnique();
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("RoomId");
+
+                    b.HasIndex("PgOwnerId", "PropertyId", "OnboardingStatus");
+
+                    b.ToTable("GuestOnboardingInvites", (string)null);
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.GuestStay", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AgreedMonthlyRent")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int?>("BedId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("CheckInDate")
+                        .HasColumnType("date");
+
                     b.Property<DateOnly?>("CheckOutDate")
                         .HasColumnType("date");
+
+                    b.Property<string>("CheckoutNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal?>("DamageDeductionAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<decimal>("DepositPaid")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal?>("DepositRefundedAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("EmergencyContactName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("EmergencyContactPhone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly?>("ExpectedCheckoutDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Gender")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<int>("GuestUserId")
                         .HasColumnType("integer");
@@ -207,18 +444,43 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("IdProofType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<string>("IdProofUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("InitialPaymentOption")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("NoticeGivenDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("OccupationOrCollege")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("PermanentAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<int>("PgOwnerId")
                         .HasColumnType("integer");
 
                     b.Property<int>("PropertyId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("StayStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.HasKey("Id");
 
@@ -228,9 +490,69 @@ namespace PgManagement.Api.Migrations
 
                     b.HasIndex("PropertyId");
 
+                    b.HasIndex("StayStatus");
+
                     b.HasIndex("PgOwnerId", "PropertyId");
 
                     b.ToTable("GuestStays");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.MaintenanceComplaint", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int?>("GuestStayId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ResolutionNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GuestStayId");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("PgOwnerId", "PropertyId", "Status");
+
+                    b.ToTable("MaintenanceComplaints", (string)null);
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.ManagerAssignment", b =>
@@ -384,6 +706,11 @@ namespace PgManagement.Api.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("GatewayOrderId")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
@@ -406,14 +733,32 @@ namespace PgManagement.Api.Migrations
                     b.Property<int>("PgOwnerId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ProofScreenshotUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ReviewedByUserId")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ApprovalStatus");
+
                     b.HasIndex("InvoiceId");
 
                     b.HasIndex("PropertyId");
+
+                    b.HasIndex("ReviewedByUserId");
 
                     b.HasIndex("PgOwnerId", "PropertyId");
 
@@ -453,6 +798,11 @@ namespace PgManagement.Api.Migrations
                     b.Property<int>("OwnerId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("PropertyCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("RazorpayKeyId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -465,7 +815,98 @@ namespace PgManagement.Api.Migrations
 
                     b.HasIndex("OwnerId");
 
+                    b.HasIndex("PropertyCode")
+                        .IsUnique();
+
                     b.ToTable("PgProperties");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.PropertyExpense", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ExpenseDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RecordedByUserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("PgOwnerId", "PropertyId", "ExpenseDate");
+
+                    b.ToTable("PropertyExpenses", (string)null);
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.PropertyNotice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("PgOwnerId", "PropertyId", "CreatedAt");
+
+                    b.ToTable("PropertyNotices", (string)null);
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.RentInvoice", b =>
@@ -559,6 +1000,12 @@ namespace PgManagement.Api.Migrations
                     b.Property<int>("Floor")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("HasAttachedBathroom")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsAc")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("PgOwnerId")
                         .HasColumnType("integer");
 
@@ -570,7 +1017,7 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
-                    b.Property<decimal>("SecurityDeposit")
+                    b.Property<decimal?>("SecurityDeposit")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
@@ -665,6 +1112,58 @@ namespace PgManagement.Api.Migrations
                     b.HasIndex("PgOwnerId", "IsDeleted", "IsActive");
 
                     b.ToTable("Staff", (string)null);
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.StaffSalaryPayment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AmountPaid")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Month")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateOnly>("PaidDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("PaymentMode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("StaffMemberId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("StaffMemberId", "Month");
+
+                    b.HasIndex("PgOwnerId", "PropertyId", "Month");
+
+                    b.ToTable("StaffSalaryPayments", (string)null);
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.User", b =>
@@ -808,13 +1307,115 @@ namespace PgManagement.Api.Migrations
                     b.Navigation("Property");
                 });
 
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.ElectricityReading", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany("ElectricityReadings")
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "RecordedByUser")
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.Room", "Room")
+                        .WithMany("ElectricityReadings")
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+
+                    b.Navigation("RecordedByUser");
+
+                    b.Navigation("Room");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.FoodMenu", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany("FoodMenus")
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.GuestOnboardingInvite", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.Bed", "Bed")
+                        .WithMany()
+                        .HasForeignKey("BedId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.GuestStay", "GuestStay")
+                        .WithMany()
+                        .HasForeignKey("GuestStayId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.RentInvoice", "InitialInvoice")
+                        .WithMany()
+                        .HasForeignKey("InitialInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany()
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.Room", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Bed");
+
+                    b.Navigation("GuestStay");
+
+                    b.Navigation("InitialInvoice");
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+
+                    b.Navigation("Room");
+                });
+
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.GuestStay", b =>
                 {
                     b.HasOne("PgManagement.Api.Domain.Entities.Bed", "Bed")
                         .WithMany("GuestStays")
                         .HasForeignKey("BedId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("PgManagement.Api.Domain.Entities.User", "GuestUser")
                         .WithMany("GuestStays")
@@ -837,6 +1438,32 @@ namespace PgManagement.Api.Migrations
                     b.Navigation("Bed");
 
                     b.Navigation("GuestUser");
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.MaintenanceComplaint", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.GuestStay", "GuestStay")
+                        .WithMany("Complaints")
+                        .HasForeignKey("GuestStayId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany("MaintenanceComplaints")
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("GuestStay");
 
                     b.Navigation("PgOwner");
 
@@ -930,11 +1557,18 @@ namespace PgManagement.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "ReviewedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Invoice");
 
                     b.Navigation("PgOwner");
 
                     b.Navigation("Property");
+
+                    b.Navigation("ReviewedByUser");
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.PgProperty", b =>
@@ -946,6 +1580,60 @@ namespace PgManagement.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.PropertyExpense", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany("PropertyExpenses")
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "RecordedByUser")
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+
+                    b.Navigation("RecordedByUser");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.PropertyNotice", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany("PropertyNotices")
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.RentInvoice", b =>
@@ -1013,6 +1701,33 @@ namespace PgManagement.Api.Migrations
                     b.Navigation("Property");
                 });
 
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.StaffSalaryPayment", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany("StaffSalaryPayments")
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.Staff", "StaffMember")
+                        .WithMany("SalaryPayments")
+                        .HasForeignKey("StaffMemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+
+                    b.Navigation("StaffMember");
+                });
+
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.User", b =>
                 {
                     b.HasOne("PgManagement.Api.Domain.Entities.User", "ParentOwner")
@@ -1044,6 +1759,8 @@ namespace PgManagement.Api.Migrations
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.GuestStay", b =>
                 {
+                    b.Navigation("Complaints");
+
                     b.Navigation("RentInvoices");
                 });
 
@@ -1055,17 +1772,29 @@ namespace PgManagement.Api.Migrations
 
                     b.Navigation("CommunicationLogs");
 
+                    b.Navigation("ElectricityReadings");
+
+                    b.Navigation("FoodMenus");
+
                     b.Navigation("GuestStays");
+
+                    b.Navigation("MaintenanceComplaints");
 
                     b.Navigation("ManagerAssignments");
 
                     b.Navigation("PaymentTransactions");
+
+                    b.Navigation("PropertyExpenses");
+
+                    b.Navigation("PropertyNotices");
 
                     b.Navigation("RentInvoices");
 
                     b.Navigation("Rooms");
 
                     b.Navigation("StaffMembers");
+
+                    b.Navigation("StaffSalaryPayments");
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.RentInvoice", b =>
@@ -1076,6 +1805,13 @@ namespace PgManagement.Api.Migrations
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.Room", b =>
                 {
                     b.Navigation("Beds");
+
+                    b.Navigation("ElectricityReadings");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.Staff", b =>
+                {
+                    b.Navigation("SalaryPayments");
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.User", b =>

@@ -59,10 +59,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // Check-Out Modal
     const checkOutModal = document.getElementById('checkOutModal');
     if (checkOutModal) {
+        let heldDeposit = 0;
+        const deductionInput = checkOutModal.querySelector('[name="damageDeductionAmount"]');
+        const refundInput = checkOutModal.querySelector('[name="depositRefundedAmount"]');
+
+        if (deductionInput && refundInput) {
+            deductionInput.addEventListener('input', () => {
+                const ded = Math.max(0, Number(deductionInput.value || 0));
+                refundInput.value = Math.max(0, heldDeposit - ded).toFixed(2);
+            });
+        }
+
         checkOutModal.addEventListener('show.bs.modal', (event) => {
             const btn = event.relatedTarget;
             if (!btn) return;
             const stayId = btn.getAttribute('data-stay-id');
+            heldDeposit = Number(btn.getAttribute('data-deposit-paid') || 0);
             const form = checkOutModal.querySelector('form');
             if (form) {
                 form.action = `/ops/stays/${stayId}/check-out`;
@@ -71,6 +83,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (infoEl) {
                 infoEl.textContent = `${btn.getAttribute('data-guest-name') || ''} (${btn.getAttribute('data-bed-label') || ''})`;
             }
+            const depositHeldEl = checkOutModal.querySelector('[data-deposit-held]');
+            if (depositHeldEl) {
+                depositHeldEl.textContent = `INR ${heldDeposit.toFixed(2)}`;
+            }
+            if (deductionInput) deductionInput.value = '0';
+            if (refundInput) refundInput.value = heldDeposit.toFixed(2);
         });
     }
 
@@ -505,6 +523,475 @@ document.addEventListener('DOMContentLoaded', () => {
             setText('[data-rcpt-date]', btn.getAttribute('data-paid-date'));
             setText('[data-rcpt-amount]', btn.getAttribute('data-amount'));
             setText('[data-rcpt-status]', btn.getAttribute('data-status') || 'Paid');
+        });
+    }
+
+    // Auto-sync pending Cashfree online payments across dashboards
+    const autoSyncContainer = document.querySelector('[data-auto-sync-pending="true"]');
+    if (autoSyncContainer) {
+        const syncUrl = autoSyncContainer.getAttribute('data-sync-url');
+        if (syncUrl) {
+            let syncInFlight = false;
+            const pollPendingPayments = async () => {
+                if (syncInFlight || document.hidden) return;
+                syncInFlight = true;
+                try {
+                    const resp = await fetch(syncUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' }
+                    });
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        if (data && Number(data.newlyPaidCount) > 0) {
+                            window.location.reload();
+                            return;
+                        }
+                    }
+                } catch {
+                    // Ignore transient network errors during background poll
+                } finally {
+                    syncInFlight = false;
+                }
+            };
+
+            setTimeout(pollPendingPayments, 2500);
+            setInterval(pollPendingPayments, 5000);
+        }
+    }
+
+    // Pay Staff Salary Modal
+    const paySalaryModal = document.getElementById('paySalaryModal');
+    if (paySalaryModal) {
+        paySalaryModal.addEventListener('show.bs.modal', (event) => {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const staffId = btn.getAttribute('data-staff-id');
+            const form = document.getElementById('paySalaryForm');
+            if (form) {
+                form.action = `/owner/staff/${staffId}/pay-salary`;
+            }
+            const nameEl = document.getElementById('paySalaryStaffName');
+            if (nameEl) nameEl.textContent = btn.getAttribute('data-staff-name') || '';
+            const amountEl = document.getElementById('paySalaryAmount');
+            if (amountEl) amountEl.value = btn.getAttribute('data-monthly-salary') || '';
+        });
+    }
+
+    // Offline UPI Proof Modal & Base64 Image Reader
+    const upiProofModal = document.getElementById('upiProofModal');
+    if (upiProofModal) {
+        upiProofModal.addEventListener('show.bs.modal', (event) => {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const invoiceId = btn.getAttribute('data-invoice-id');
+            const form = document.getElementById('upiProofForm');
+            if (form) form.action = `/guest/invoices/${invoiceId}/upi-proof`;
+            const monthEl = upiProofModal.querySelector('[data-upi-month]');
+            if (monthEl) monthEl.textContent = btn.getAttribute('data-billing-month') || '';
+            const amountEl = upiProofModal.querySelector('[name="amount"]');
+            if (amountEl) amountEl.value = btn.getAttribute('data-balance-due') || '';
+            const hiddenBase64 = document.getElementById('upiProofImageBase64');
+            if (hiddenBase64) hiddenBase64.value = '';
+            const fileInput = document.getElementById('upiProofFileInput');
+            if (fileInput) fileInput.value = '';
+        });
+
+        const fileInput = document.getElementById('upiProofFileInput');
+        const hiddenBase64 = document.getElementById('upiProofImageBase64');
+        if (fileInput && hiddenBase64) {
+            fileInput.addEventListener('change', () => {
+                const file = fileInput.files && fileInput.files[0];
+                if (!file) {
+                    hiddenBase64.value = '';
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                    hiddenBase64.value = typeof reader.result === 'string' ? reader.result : '';
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+    }
+
+    // Initialize Lucide icons
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+    }
+
+    // Collapsible Sidebar persistence
+    const shell = document.getElementById('pgmsAppShell');
+    const collapseBtn = document.getElementById('sidebarCollapseBtn');
+    if (shell && localStorage.getItem('pgmsSidebarCollapsed') === 'true') {
+        shell.classList.add('sidebar-collapsed');
+    }
+    if (shell && collapseBtn) {
+        collapseBtn.addEventListener('click', () => {
+            shell.classList.toggle('sidebar-collapsed');
+            localStorage.setItem('pgmsSidebarCollapsed', shell.classList.contains('sidebar-collapsed') ? 'true' : 'false');
+        });
+    }
+
+    // Owner Revenue vs Expense Chart.js
+    const ownerChartCanvas = document.getElementById('ownerRevenueExpenseChart');
+    if (ownerChartCanvas && window.Chart) {
+        try {
+            const labels = JSON.parse(ownerChartCanvas.getAttribute('data-labels') || '[]');
+            const revenue = JSON.parse(ownerChartCanvas.getAttribute('data-revenue') || '[]');
+            const expenses = JSON.parse(ownerChartCanvas.getAttribute('data-expenses') || '[]');
+            new window.Chart(ownerChartCanvas, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'Revenue (INR)',
+                            data: revenue,
+                            backgroundColor: '#4F46E5',
+                            borderRadius: 6
+                        },
+                        {
+                            label: 'Expenses & Payroll (INR)',
+                            data: expenses,
+                            backgroundColor: '#F59E0B',
+                            borderRadius: 6
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom' }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#E2E8F0' }
+                        },
+                        x: {
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+        } catch {
+            // Ignore chart parse errors
+        }
+    }
+
+    // SuperAdmin Assign Guest Modal
+    const assignGuestModal = document.getElementById('assignGuestModal');
+    if (assignGuestModal) {
+        assignGuestModal.addEventListener('show.bs.modal', (event) => {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const ownerNameEl = document.getElementById('assignGuestOwnerName');
+            if (ownerNameEl) ownerNameEl.textContent = btn.getAttribute('data-owner-name') || '';
+        });
+    }
+
+    // Visual Bed Matrix Slide-Over Drawer
+    const bedDrawerEl = document.getElementById('bedDetailDrawer');
+    if (bedDrawerEl && window.bootstrap) {
+        const bedDrawer = bootstrap.Offcanvas.getOrCreateInstance(bedDrawerEl);
+        const setDrawerText = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text || '-';
+        };
+        const makePostForm = (actionUrl, hiddenFields, btnClass, btnText) => {
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = actionUrl;
+            Object.entries(hiddenFields).forEach(([k, v]) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = k;
+                input.value = v;
+                form.appendChild(input);
+            });
+            const submitBtn = document.createElement('button');
+            submitBtn.type = 'submit';
+            submitBtn.className = btnClass;
+            submitBtn.textContent = btnText;
+            form.appendChild(submitBtn);
+            return form;
+        };
+        const makeModalButton = (modalSelector, attrs, btnClass, btnText) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = btnClass;
+            b.textContent = btnText;
+            b.setAttribute('data-bs-toggle', 'modal');
+            b.setAttribute('data-bs-target', modalSelector);
+            Object.entries(attrs).forEach(([k, v]) => b.setAttribute(k, v));
+            b.addEventListener('click', () => bedDrawer.hide());
+            return b;
+        };
+
+        const openBedDrawer = (tile) => {
+            const bedId = tile.getAttribute('data-bed-id') || '';
+            const bedLabel = tile.getAttribute('data-bed-label') || '';
+            const status = tile.getAttribute('data-bed-status') || 'Available';
+            const roomNumber = tile.getAttribute('data-room-number') || '';
+            const propertyName = tile.getAttribute('data-property-name') || '';
+            const sharing = tile.getAttribute('data-sharing-type') || '';
+            const baseRent = tile.getAttribute('data-base-rent') || '0';
+            const depositRaw = tile.getAttribute('data-security-deposit') || '';
+            const deposit = depositRaw !== '' ? depositRaw : '0';
+            const isAc = tile.getAttribute('data-is-ac') === 'true';
+            const hasAttachedBath = tile.getAttribute('data-attached-bath') === 'true';
+            const returnTo = tile.getAttribute('data-return-to') || '/';
+
+            const statusPill = document.getElementById('drawerBedStatusPill');
+            if (statusPill) {
+                statusPill.className = `status-pill pill-${status} mb-1`;
+                statusPill.textContent = status;
+            }
+            const facTags = [sharing, isAc ? 'AC' : 'Non-AC', hasAttachedBath ? 'Attached Bath' : 'Common Bath'].filter(Boolean).join(' · ');
+            setDrawerText('bedDetailDrawerLabel', `Bed ${bedLabel}`);
+            setDrawerText('drawerBedSub', `${propertyName} · Room ${roomNumber}`);
+            setDrawerText('drawerSharing', facTags);
+            setDrawerText('drawerRent', `INR ${Number(baseRent).toLocaleString('en-IN')}`);
+            setDrawerText('drawerDeposit', depositRaw !== '' ? `INR ${Number(depositRaw).toLocaleString('en-IN')}` : 'Set per guest');
+            setDrawerText('drawerProperty', propertyName);
+
+            const occPanel = document.getElementById('drawerOccupantPanel');
+            const actionsPanel = document.getElementById('drawerActionsPanel');
+            if (actionsPanel) actionsPanel.innerHTML = '';
+
+            if (status === 'Occupied') {
+                const stayId = tile.getAttribute('data-stay-id') || '';
+                const guestName = tile.getAttribute('data-guest-name') || '';
+                const guestPhone = tile.getAttribute('data-guest-phone') || '';
+                const checkInDate = tile.getAttribute('data-checkin-date') || '';
+                const agreedRent = tile.getAttribute('data-agreed-rent') || baseRent;
+
+                if (occPanel) occPanel.classList.remove('d-none');
+                setDrawerText('drawerOccupantHeading', 'Active Tenant');
+                setDrawerText('drawerPersonName', guestName);
+                setDrawerText('drawerPersonPhone', guestPhone);
+                setDrawerText('drawerPersonMeta', `Checked in: ${checkInDate} · Agreed Rent: INR ${Number(agreedRent).toLocaleString('en-IN')}/mo`);
+
+                if (actionsPanel && stayId) {
+                    actionsPanel.appendChild(makeModalButton('#checkOutModal', {
+                        'data-stay-id': stayId,
+                        'data-guest-name': guestName,
+                        'data-bed-label': bedLabel,
+                        'data-deposit-paid': deposit
+                    }, 'btn btn-danger', 'Check-Out & Deposit Settlement'));
+                }
+            } else if (status === 'Reserved') {
+                const bookingId = tile.getAttribute('data-booking-id') || '';
+                const inviteId = tile.getAttribute('data-invite-id') || '';
+                if (bookingId) {
+                    const bGuest = tile.getAttribute('data-booking-guest') || '';
+                    const bPhone = tile.getAttribute('data-booking-phone') || '';
+                    const bDate = tile.getAttribute('data-booking-date') || '';
+                    const bToken = tile.getAttribute('data-booking-token') || '0';
+                    const bPayStatus = tile.getAttribute('data-booking-pay-status') || 'Pending';
+
+                    if (occPanel) occPanel.classList.remove('d-none');
+                    setDrawerText('drawerOccupantHeading', 'Reserved Advance Booking');
+                    setDrawerText('drawerPersonName', bGuest);
+                    setDrawerText('drawerPersonPhone', bPhone);
+                    setDrawerText('drawerPersonMeta', `Expected: ${bDate} · Token: INR ${Number(bToken).toLocaleString('en-IN')} (${bPayStatus})`);
+
+                    if (actionsPanel) {
+                        actionsPanel.appendChild(makeModalButton('#convertBookingModal', {
+                            'data-booking-id': bookingId,
+                            'data-bed-label': bedLabel,
+                            'data-guest-name': bGuest,
+                            'data-guest-phone': bPhone,
+                            'data-base-rent': baseRent,
+                            'data-token-amount': bToken
+                        }, 'btn btn-success', 'Convert Booking to Check-In'));
+                        actionsPanel.appendChild(makePostForm(`/ops/bookings/${bookingId}/cancel`, { returnTo }, 'btn btn-outline-danger w-100', 'Cancel Booking'));
+                    }
+                } else if (inviteId) {
+                    const iGuest = tile.getAttribute('data-invite-guest') || '';
+                    const iPhone = tile.getAttribute('data-invite-phone') || '';
+                    const iDate = tile.getAttribute('data-invite-date') || '';
+                    const iToken = tile.getAttribute('data-invite-token') || '';
+
+                    if (occPanel) occPanel.classList.remove('d-none');
+                    setDrawerText('drawerOccupantHeading', 'Pending WhatsApp Self-Onboarding');
+                    setDrawerText('drawerPersonName', iGuest);
+                    setDrawerText('drawerPersonPhone', iPhone);
+                    setDrawerText('drawerPersonMeta', `Check-In: ${iDate} · Awaiting guest KYC submission`);
+
+                    if (actionsPanel) {
+                        const openLink = document.createElement('a');
+                        openLink.href = `/onboard/${encodeURIComponent(iToken)}`;
+                        openLink.target = '_blank';
+                        openLink.className = 'btn btn-outline-primary w-100';
+                        openLink.textContent = 'Open Self-Onboarding Link';
+                        actionsPanel.appendChild(openLink);
+                        actionsPanel.appendChild(makePostForm(`/ops/onboarding/${inviteId}/resend`, { returnTo }, 'btn btn-outline-success w-100', 'Resend WhatsApp Invite'));
+                        actionsPanel.appendChild(makePostForm(`/ops/onboarding/${inviteId}/cancel`, { returnTo }, 'btn btn-outline-danger w-100', 'Cancel Invite & Release Bed'));
+                    }
+                }
+            } else if (status === 'Available') {
+                if (occPanel) occPanel.classList.add('d-none');
+                if (actionsPanel) {
+                    actionsPanel.appendChild(makeModalButton('#walkInCheckInModal', {
+                        'data-bed-id': bedId,
+                        'data-bed-label': bedLabel,
+                        'data-base-rent': baseRent,
+                        'data-security-deposit': deposit
+                    }, 'btn btn-primary', 'Direct Walk-In Check-In'));
+                    actionsPanel.appendChild(makeModalButton('#bookBedModal', {
+                        'data-bed-id': bedId,
+                        'data-bed-label': bedLabel
+                    }, 'btn btn-warning', 'Reserve Bed (Advance Booking)'));
+                    actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Maintenance' }, 'btn btn-outline-secondary w-100', 'Mark Under Maintenance'));
+                }
+            } else {
+                if (occPanel) occPanel.classList.add('d-none');
+                if (actionsPanel) {
+                    actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Available' }, 'btn btn-success w-100', 'Mark Bed Available'));
+                }
+            }
+
+            bedDrawer.show();
+        };
+
+        document.querySelectorAll('[data-bed-drawer-trigger]').forEach((tile) => {
+            tile.addEventListener('click', () => openBedDrawer(tile));
+            tile.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openBedDrawer(tile);
+                }
+            });
+        });
+    }
+
+    // Add Room & Beds: Sync Sharing Type -> Number of Beds
+    document.querySelectorAll('[data-add-room-form]').forEach((form) => {
+        const sharingSel = form.querySelector('[data-sharing-select]');
+        const bedCountInput = form.querySelector('[data-bed-count-input]');
+        if (sharingSel && bedCountInput) {
+            const syncBeds = () => {
+                const selectedOpt = sharingSel.options[sharingSel.selectedIndex];
+                const bedsVal = selectedOpt ? selectedOpt.getAttribute('data-beds') : '';
+                if (bedsVal) {
+                    bedCountInput.value = bedsVal;
+                }
+            };
+            sharingSel.addEventListener('change', syncBeds);
+            syncBeds();
+        }
+    });
+
+    // Two-Mode Guest Onboarding Wizard
+    const onboardForm = document.getElementById('twoModeOnboardingForm');
+    if (onboardForm) {
+        const propSelect = document.getElementById('onbPropertySelect');
+        const bedSelect = document.getElementById('onbBedSelect');
+        const rentInput = document.getElementById('onbMonthlyRent');
+        const depositInput = document.getElementById('onbSecurityDeposit');
+        const nameInput = onboardForm.querySelector('[data-guest-name-input]');
+        const manualSection = document.getElementById('manualOnboardingDetailsSection');
+        const selfSection = document.getElementById('selfOnboardingInfoSection');
+        const summaryEl = document.getElementById('onbPayableSummaryText');
+        const submitBtn = document.getElementById('onbSubmitBtn');
+        const manualRequiredFields = onboardForm.querySelectorAll('[data-manual-required]');
+
+        const allBedOptions = bedSelect
+            ? Array.from(bedSelect.querySelectorAll('option')).filter(opt => opt.value !== '')
+            : [];
+
+        const filterBedsByProperty = () => {
+            if (!bedSelect || !propSelect) return;
+            const selectedProp = propSelect.value;
+            let firstVisible = null;
+            allBedOptions.forEach((opt) => {
+                const matches = !selectedProp || opt.getAttribute('data-property-id') === selectedProp;
+                opt.hidden = !matches;
+                opt.disabled = !matches;
+                if (matches && !firstVisible) firstVisible = opt;
+            });
+            const currentOpt = bedSelect.options[bedSelect.selectedIndex];
+            if (!currentOpt || currentOpt.hidden) {
+                bedSelect.value = firstVisible ? firstVisible.value : '';
+            }
+            syncBedRent();
+        };
+
+        const syncBedRent = () => {
+            if (!bedSelect || !rentInput) return;
+            const selectedOpt = bedSelect.options[bedSelect.selectedIndex];
+            const rent = selectedOpt ? selectedOpt.getAttribute('data-rent') : '';
+            if (rent) {
+                rentInput.value = rent;
+            }
+            updatePayableSummary();
+        };
+
+        const updatePayableSummary = () => {
+            if (!summaryEl) return;
+            const rent = Number(rentInput?.value || 0);
+            const deposit = Number(depositInput?.value || 0);
+            const optRadio = onboardForm.querySelector('input[name="initialPaymentOption"]:checked');
+            const isRentAndDep = !optRadio || optRadio.value === 'RentAndDeposit';
+            const total = isRentAndDep ? rent + deposit : rent;
+            summaryEl.textContent = isRentAndDep
+                ? `Initial Payable Summary (Rent + Deposit): INR ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                : `Initial Payable Summary (Rent Only): INR ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        };
+
+        const updateOnboardingMode = () => {
+            const modeRadio = onboardForm.querySelector('input[name="onboardingModeChoice"]:checked');
+            const isInvite = modeRadio && modeRadio.value === 'invite';
+
+            onboardForm.action = isInvite ? '/ops/onboarding/invite' : '/ops/onboarding/manual';
+            if (nameInput) nameInput.name = isInvite ? 'guestName' : 'fullName';
+            if (manualSection) manualSection.classList.toggle('d-none', isInvite);
+            if (selfSection) selfSection.classList.toggle('d-none', !isInvite);
+
+            manualRequiredFields.forEach((el) => {
+                el.required = !isInvite;
+            });
+
+            if (submitBtn) {
+                submitBtn.innerHTML = isInvite
+                    ? '<i class="bi bi-whatsapp me-1"></i>Reserve Bed &amp; Send WhatsApp Self-Onboarding Link'
+                    : '<i class="bi bi-check2-circle me-1"></i>Activate Stay &amp; Generate Invoice';
+                submitBtn.className = isInvite ? 'btn btn-success fw-semibold' : 'btn btn-primary fw-semibold';
+            }
+        };
+
+        if (propSelect) propSelect.addEventListener('change', filterBedsByProperty);
+        if (bedSelect) bedSelect.addEventListener('change', syncBedRent);
+        if (rentInput) rentInput.addEventListener('input', updatePayableSummary);
+        if (depositInput) depositInput.addEventListener('input', updatePayableSummary);
+        onboardForm.querySelectorAll('input[name="initialPaymentOption"]').forEach((r) => {
+            r.addEventListener('change', updatePayableSummary);
+        });
+        onboardForm.querySelectorAll('input[name="onboardingModeChoice"]').forEach((r) => {
+            r.addEventListener('change', updateOnboardingMode);
+        });
+
+        filterBedsByProperty();
+        updateOnboardingMode();
+    }
+
+    // Public Self-Onboarding ID Proof Image Reader
+    const selfIdFile = document.getElementById('soIdFile');
+    const selfIdBase64 = document.getElementById('selfOnboardIdBase64');
+    if (selfIdFile && selfIdBase64) {
+        selfIdFile.addEventListener('change', () => {
+            const file = selfIdFile.files && selfIdFile.files[0];
+            if (!file) {
+                selfIdBase64.value = '';
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = () => {
+                selfIdBase64.value = typeof reader.result === 'string' ? reader.result : '';
+            };
+            reader.readAsDataURL(file);
         });
     }
 });
