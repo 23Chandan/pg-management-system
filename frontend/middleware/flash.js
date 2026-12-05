@@ -3,6 +3,7 @@ const { cookieOptions, clearCookieOptions } = require('./cookieConfig');
 const FLASH_COOKIE = 'pgms_flash';
 const PAYMENT_CONFIRM_COOKIE = 'pgms_payment_confirm';
 const PAID_RECEIPT_COOKIE = 'pgms_paid_receipt';
+const WHATSAPP_SHARE_COOKIE = 'pgms_wa_share';
 
 function setFlash(res, type, message) {
     res.cookie(FLASH_COOKIE, JSON.stringify({ type, message }), cookieOptions(60 * 1000));
@@ -16,6 +17,11 @@ function setPaymentConfirmation(res, payment) {
 function setPaidReceipt(res, payment) {
     if (!payment) return;
     res.cookie(PAID_RECEIPT_COOKIE, JSON.stringify(payment), cookieOptions(5 * 60 * 1000));
+}
+
+function setWhatsAppShareBanner(res, payload) {
+    if (!payload || !payload.whatsappShareUrl) return;
+    res.cookie(WHATSAPP_SHARE_COOKIE, JSON.stringify(payload), cookieOptions(5 * 60 * 1000));
 }
 
 function flashMiddleware(req, res, next) {
@@ -52,6 +58,17 @@ function flashMiddleware(req, res, next) {
         res.clearCookie(PAID_RECEIPT_COOKIE, clearCookieOptions());
     }
 
+    res.locals.whatsAppShareBanner = null;
+    const rawWaShare = req.cookies?.[WHATSAPP_SHARE_COOKIE];
+    if (rawWaShare) {
+        try {
+            res.locals.whatsAppShareBanner = JSON.parse(rawWaShare);
+        } catch {
+            res.locals.whatsAppShareBanner = null;
+        }
+        res.clearCookie(WHATSAPP_SHARE_COOKIE, clearCookieOptions());
+    }
+
     res.locals.currentPath = req.path;
     next();
 }
@@ -60,5 +77,6 @@ module.exports = {
     setFlash,
     setPaymentConfirmation,
     setPaidReceipt,
+    setWhatsAppShareBanner,
     flashMiddleware
 };

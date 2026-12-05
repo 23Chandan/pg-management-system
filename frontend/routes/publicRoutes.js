@@ -4,6 +4,7 @@ const path = require('path');
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { setFlash } = require('../middleware/flash');
+const { buildWhatsAppLink } = require('../services/whatsappHelper');
 
 const router = express.Router();
 
@@ -97,16 +98,31 @@ router.get('/onboard/:token', async (req, res) => {
     const completed = req.query.completed === 'true';
     const payUrl = req.query.payUrl ? String(req.query.payUrl) : '';
     const invoiceId = req.query.invoiceId ? String(req.query.invoiceId) : '';
+    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
     const api = createApiClient();
 
     try {
-        const { data } = await api.get(`/api/public/onboard/${encodeURIComponent(token)}`);
+        const { data } = await api.get(`/api/public/onboard/${encodeURIComponent(token)}`, {
+            params: { frontendBaseUrl }
+        });
+        const resolvedInvoiceId = invoiceId || data.initialInvoiceId || '';
+        const directPayUrl = resolvedInvoiceId
+            ? `${frontendBaseUrl}/pay/${resolvedInvoiceId}`
+            : (data.directPayPageUrl || payUrl || '');
+        const guestPhone = (req.query.phone ? String(req.query.phone) : '') || data.guestPhone || data.whatsAppNumber;
+        const waPaymentMsg = `PG Payment Link - ${data.propertyName} (Room ${data.roomNumber}-${data.bedLabel}): Total Amount Payable INR ${Number(data.totalPayableAmount).toFixed(2)}. Complete your payment online here: ${directPayUrl}`;
+        const whatsappPaymentShareUrl = (req.query.waShare ? String(req.query.waShare) : '')
+            || data.whatsappShareUrl
+            || (directPayUrl ? buildWhatsAppLink(guestPhone, waPaymentMsg) : '');
+
         return res.render('public/onboard-guest', {
             title: `Guest Self-Onboarding · ${data.propertyName}`,
             invite: data,
             completed: completed || data.onboardingStatus === 'Completed',
-            payUrl: payUrl || data.checkoutPaymentUrl || (data.initialInvoiceId ? `/pay/${data.initialInvoiceId}` : ''),
-            invoiceId: invoiceId || data.initialInvoiceId || '',
+            payUrl: payUrl || data.checkoutPaymentUrl || directPayUrl,
+            directPayUrl,
+            whatsappPaymentShareUrl,
+            invoiceId: resolvedInvoiceId,
             errorMessage: null
         });
     } catch (err) {
@@ -115,6 +131,8 @@ router.get('/onboard/:token', async (req, res) => {
             invite: null,
             completed: false,
             payUrl: '',
+            directPayUrl: '',
+            whatsappPaymentShareUrl: '',
             invoiceId: '',
             errorMessage: extractApiError(err, 'This onboarding link is invalid or has expired.')
         });
@@ -165,9 +183,12 @@ router.post('/onboard/:token', async (req, res) => {
             frontendBaseUrl
         });
 
-        setFlash(res, 'success', data.message || 'Registration completed! Your payment link has been sent to WhatsApp.');
-        const payParam = encodeURIComponent(data.checkoutPaymentUrl || data.directPayPageUrl || '');
-        return res.redirect(`/onboard/${encodeURIComponent(token)}?completed=true&invoiceId=${data.invoiceId}&payUrl=${payParam}`);
+        setFlash(res, 'success', data.message || 'Registration complete! Pay online below or save your payment link on WhatsApp.');
+        const directPayUrl = data.directPayPageUrl || `${frontendBaseUrl}/pay/${data.invoiceId}`;
+        const payParam = encodeURIComponent(directPayUrl);
+        const waShareParam = data.whatsappShareUrl ? `&waShare=${encodeURIComponent(data.whatsappShareUrl)}` : '';
+        const phoneParam = req.body.phone ? `&phone=${encodeURIComponent(req.body.phone)}` : '';
+        return res.redirect(`/onboard/${encodeURIComponent(token)}?completed=true&invoiceId=${data.invoiceId}&payUrl=${payParam}${phoneParam}${waShareParam}`);
     } catch (err) {
         setFlash(res, 'danger', extractApiError(err, 'Failed to complete self-onboarding.'));
         return res.redirect(`/onboard/${encodeURIComponent(token)}`);

@@ -206,6 +206,8 @@ public class CommunicationsController : ControllerBase
             delivery.UsedTemplateFallback,
             delivery.MetaErrorCode,
             delivery.ErrorMessage,
-            modeUsed));
+            modeUsed,
+            delivery.WhatsAppShareUrl ?? WhatsAppLinkHelper.BuildWhatsAppLink(request.Phone, body),
+            delivery.Provider));
     }
 }

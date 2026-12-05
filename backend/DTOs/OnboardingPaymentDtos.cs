@@ -66,7 +66,9 @@ public record WhatsAppDispatchResponseDto(
     bool UsedTemplateFallback,
     int? MetaErrorCode,
     string? ErrorMessage,
-    string MessageBody);
+    string MessageBody,
+    string? WhatsappShareUrl = null,
+    string Provider = "WaLink");
 
 public record PendingPaymentRemindersBatchResultDto(
     int TotalPending,

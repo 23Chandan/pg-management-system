@@ -1,4 +1,33 @@
+window.normalizeWhatsAppPhone = function (phone) {
+    let cleanPhone = String(phone || '').replace(/[\s+\-()]/g, '').replace(/\D/g, '');
+    if (cleanPhone.length === 11 && cleanPhone.startsWith('0')) {
+        cleanPhone = cleanPhone.slice(1);
+    }
+    if (cleanPhone.length === 10) {
+        cleanPhone = `91${cleanPhone}`;
+    }
+    return cleanPhone;
+};
+
+window.buildWhatsAppLink = function (phone, message) {
+    const cleanPhone = window.normalizeWhatsAppPhone(phone);
+    if (!cleanPhone) return '';
+    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(String(message || ''))}`;
+};
+
 document.addEventListener('DOMContentLoaded', () => {
+    // Optionally auto-open wa.me share link after invite submission
+    const waShareBanner = document.getElementById('whatsAppShareBanner');
+    if (waShareBanner && waShareBanner.getAttribute('data-auto-open-wa-link') === 'true') {
+        const waUrl = waShareBanner.getAttribute('data-wa-url');
+        if (waUrl) {
+            try {
+                window.open(waUrl, '_blank', 'noopener,noreferrer');
+            } catch {
+                // Popup blockers are handled gracefully via the prominent green button
+            }
+        }
+    }
     // Book Bed Modal
     const bookModal = document.getElementById('bookBedModal');
     if (bookModal) {
@@ -821,13 +850,24 @@ document.addEventListener('DOMContentLoaded', () => {
                     setDrawerText('drawerPersonMeta', `Check-In: ${iDate} · Awaiting guest KYC submission`);
 
                     if (actionsPanel) {
+                        const onboardUrl = `${window.location.origin}/onboard/${encodeURIComponent(iToken)}`;
+                        const inviteMsg = `Welcome to ${propertyName}, ${iGuest}! Your bed (${roomNumber}-${bedLabel}) is reserved. Please complete your registration here: ${onboardUrl}`;
+                        const waShareUrl = window.buildWhatsAppLink(iPhone, inviteMsg);
+                        if (waShareUrl) {
+                            const waBtn = document.createElement('a');
+                            waBtn.href = waShareUrl;
+                            waBtn.target = '_blank';
+                            waBtn.rel = 'noopener noreferrer';
+                            waBtn.className = 'btn btn-success fw-semibold w-100';
+                            waBtn.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Send on WhatsApp';
+                            actionsPanel.appendChild(waBtn);
+                        }
                         const openLink = document.createElement('a');
                         openLink.href = `/onboard/${encodeURIComponent(iToken)}`;
                         openLink.target = '_blank';
                         openLink.className = 'btn btn-outline-primary w-100';
                         openLink.textContent = 'Open Self-Onboarding Link';
                         actionsPanel.appendChild(openLink);
-                        actionsPanel.appendChild(makePostForm(`/ops/onboarding/${inviteId}/resend`, { returnTo }, 'btn btn-outline-success w-100', 'Resend WhatsApp Invite'));
                         actionsPanel.appendChild(makePostForm(`/ops/onboarding/${inviteId}/cancel`, { returnTo }, 'btn btn-outline-danger w-100', 'Cancel Invite & Release Bed'));
                     }
                 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Zero-API WhatsApp Click-to-Chat (`wa.me`) Flow] - 2026-12-05
+### Added & Changed
+- **WhatsApp Link Helpers:** Added `WhatsAppLinkHelper.BuildWhatsAppLink` (`backend/Services/WhatsAppLinkHelper.cs`) and `buildWhatsAppLink` (`frontend/services/whatsappHelper.js` + `window.buildWhatsAppLink` in `frontend/public/js/app.js`) to strip formatting characters, prepend `91` for 10-digit Indian numbers, and build `https://wa.me/{cleanPhone}?text=...` URLs.
+- **`WhatsApp:Provider = "WaLink"` Default:** Added `Provider` (default `"WaLink"`) to `WhatsAppOptions`, `backend/appsettings.json`, and `backend/appsettings.Development.json`. `MetaWhatsAppService` now returns `Success = true` with `WhatsAppShareUrl` without calling Meta Graph API when `Provider` is `"WaLink"`, preventing `401`/`131031` error banners.
+- **Self-Onboarding Invite `Send on WhatsApp` UI:** `GuestOnboardingService` & `GuestOnboardingDtos` now return `whatsappShareUrl` with the welcome/reservation message. Added `frontend/views/partials/whatsapp-share-banner.ejs` (with optional new-tab auto-open), prominent green **"Send on WhatsApp"** buttons in the Pending Onboarding table (`onboarding-wizard.ejs`) and Bed Matrix drawer (`app.js`), and updated `opsRoutes.js`.
+- **Guest Self-Registration Payment Confirmation (`/onboard/:token`):** Updated `CompleteSelfOnboardingResponseDto`, `PublicOnboardingInviteDetailDto`, `publicRoutes.js`, and `frontend/views/public/onboard-guest.ejs` to render **"Pay Now Online"** (`{FRONTEND_URL}/pay/{invoiceId}`) and **"Share Payment Link on WhatsApp"** (`https://wa.me/{guestPhone}?text=...`) buttons.
+
 ## [Room Facilities & Two-Mode Guest Onboarding] - 2026-12-05
 ### Added & Changed
 - **Room Schema & Form Fixes:** Added `IsAc` and `HasAttachedBathroom` to `Room`, made `Room.SecurityDeposit` nullable (`decimal?`), and created/applied EF Core migration `20261205063626_RoomFacilitiesAndTwoModeOnboarding`. Extracted `frontend/views/partials/add-room-card.ejs` with explicit `<label>` elements above every input, Sharing Type -> Bed Count JS auto-sync, AC & Attached Bathroom checkboxes, and removed the deposit field from room creation.

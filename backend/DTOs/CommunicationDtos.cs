@@ -62,4 +62,6 @@ public record TestWhatsAppResultDto(
     bool UsedTemplateFallback,
     int? MetaErrorCode,
     string? ErrorMessage,
-    string ModeUsed);
+    string ModeUsed,
+    string? WhatsappShareUrl = null,
+    string Provider = "WaLink");

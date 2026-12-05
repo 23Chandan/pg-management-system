@@ -13,7 +13,9 @@ public record NotificationDeliveryResult(
     int? HttpStatusCode = null,
     int? MetaErrorCode = null,
     bool UsedTemplateFallback = false,
-    string? NormalizedPhone = null);
+    string? NormalizedPhone = null,
+    string? WhatsAppShareUrl = null,
+    string Provider = "MetaCloudApi");
 
 public interface IWhatsAppService
 {
@@ -86,7 +88,24 @@ public class MetaWhatsAppService : IWhatsAppService
             return new NotificationDeliveryResult(false, false, null, "Recipient phone number is empty or invalid.");
         }
 
-        if (!IsLiveConfigured(opts, out var disabledResult, normalizedPhone, messageBody))
+        var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(normalizedPhone, messageBody, opts.DefaultCountryCode);
+        if (opts.IsWaLinkProvider)
+        {
+            _logger.LogInformation("[WhatsApp WaLink] To={Phone} ShareUrl={ShareUrl}", normalizedPhone, shareUrl);
+            return new NotificationDeliveryResult(
+                Success: true,
+                Simulated: false,
+                ExternalId: $"walink_{Guid.NewGuid():N}"[..20],
+                ErrorMessage: null,
+                HttpStatusCode: 200,
+                MetaErrorCode: null,
+                UsedTemplateFallback: false,
+                NormalizedPhone: normalizedPhone,
+                WhatsAppShareUrl: shareUrl,
+                Provider: "WaLink");
+        }
+
+        if (!IsLiveConfigured(opts, out var disabledResult, normalizedPhone, messageBody, shareUrl))
         {
             return disabledResult!;
         }
@@ -165,7 +184,28 @@ public class MetaWhatsAppService : IWhatsAppService
             ? (opts.DefaultTemplateLanguage ?? "en_US")
             : languageCode.Trim();
 
-        if (!IsLiveConfigured(opts, out var disabledResult, normalizedPhone, $"[template:{resolvedTemplate}]"))
+        var templatePreviewText = bodyParameters is { Count: > 0 }
+            ? string.Join(" ", bodyParameters)
+            : $"[{resolvedTemplate}]";
+        var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(normalizedPhone, templatePreviewText, opts.DefaultCountryCode);
+
+        if (opts.IsWaLinkProvider)
+        {
+            _logger.LogInformation("[WhatsApp WaLink Template] To={Phone} Template={Template}", normalizedPhone, resolvedTemplate);
+            return new NotificationDeliveryResult(
+                Success: true,
+                Simulated: false,
+                ExternalId: $"walink_{Guid.NewGuid():N}"[..20],
+                ErrorMessage: null,
+                HttpStatusCode: 200,
+                MetaErrorCode: null,
+                UsedTemplateFallback: false,
+                NormalizedPhone: normalizedPhone,
+                WhatsAppShareUrl: shareUrl,
+                Provider: "WaLink");
+        }
+
+        if (!IsLiveConfigured(opts, out var disabledResult, normalizedPhone, $"[template:{resolvedTemplate}]", shareUrl))
         {
             return disabledResult!;
         }
@@ -204,7 +244,8 @@ public class MetaWhatsAppService : IWhatsAppService
         WhatsAppOptions opts,
         out NotificationDeliveryResult? disabledResult,
         string normalizedPhone,
-        string logSummary)
+        string logSummary,
+        string? shareUrl = null)
     {
         if (!opts.Enabled ||
             string.IsNullOrWhiteSpace(opts.PhoneNumberId) ||
@@ -228,7 +269,9 @@ public class MetaWhatsAppService : IWhatsAppService
                     ExternalId: $"wa_sim_{Guid.NewGuid():N}"[..20],
                     ErrorMessage: null,
                     HttpStatusCode: 200,
-                    NormalizedPhone: normalizedPhone);
+                    NormalizedPhone: normalizedPhone,
+                    WhatsAppShareUrl: shareUrl,
+                    Provider: opts.Provider);
                 return false;
             }
 
@@ -242,7 +285,9 @@ public class MetaWhatsAppService : IWhatsAppService
                 Simulated: false,
                 ExternalId: null,
                 ErrorMessage: $"Meta WhatsApp Cloud API is disabled or missing credentials ({reason}).",
-                NormalizedPhone: normalizedPhone);
+                NormalizedPhone: normalizedPhone,
+                WhatsAppShareUrl: shareUrl,
+                Provider: opts.Provider);
             return false;
         }
 
@@ -329,27 +374,11 @@ public class MetaWhatsAppService : IWhatsAppService
         }
     }
 
-    public static string NormalizePhoneNumber(string? phone, string defaultCountryCode = "91")
-    {
-        var digits = new string((phone ?? string.Empty).Where(char.IsDigit).ToArray());
-        if (digits.Length == 0)
-        {
-            return string.Empty;
-        }
+    public static string NormalizePhoneNumber(string? phone, string defaultCountryCode = "91") =>
+        WhatsAppLinkHelper.NormalizePhoneNumber(phone, defaultCountryCode);
 
-        if (digits.Length == 11 && digits.StartsWith("0", StringComparison.Ordinal))
-        {
-            digits = digits[1..];
-        }
-
-        var cc = new string((defaultCountryCode ?? "91").Where(char.IsDigit).ToArray());
-        if (digits.Length == 10 && !string.IsNullOrWhiteSpace(cc))
-        {
-            return $"{cc}{digits}";
-        }
-
-        return digits;
-    }
+    public static string BuildWhatsAppLink(string? phone, string? message, string defaultCountryCode = "91") =>
+        WhatsAppLinkHelper.BuildWhatsAppLink(phone, message, defaultCountryCode);
 
     private static string? TryParseMessageId(string responseBody)
     {

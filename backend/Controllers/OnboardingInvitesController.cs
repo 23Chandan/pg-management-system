@@ -15,15 +15,18 @@ public class OnboardingInvitesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IGuestOnboardingService _onboardingService;
+    private readonly IConfiguration _configuration;
 
     public OnboardingInvitesController(
         AppDbContext db,
         ITenantContext tenantContext,
-        IGuestOnboardingService onboardingService)
+        IGuestOnboardingService onboardingService,
+        IConfiguration configuration)
     {
         _db = db;
         _tenantContext = tenantContext;
         _onboardingService = onboardingService;
+        _configuration = configuration;
     }
 
     [HttpGet]
@@ -54,8 +57,24 @@ public class OnboardingInvitesController : ControllerBase
             .OrderByDescending(i => i.CreatedAt)
             .ToListAsync();
 
-        var baseUrl = string.IsNullOrWhiteSpace(frontendBaseUrl) ? "http://localhost:3000" : frontendBaseUrl;
+        var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
         return Ok(list.Select(i => GuestOnboardingService.ToInviteDto(i, baseUrl)).ToList());
+    }
+
+    private string ResolveFrontendBaseUrl(string? candidate)
+    {
+        if (!string.IsNullOrWhiteSpace(candidate))
+        {
+            return candidate.Trim().TrimEnd('/');
+        }
+
+        var configured = (_configuration["FRONTEND_URL"] ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .FirstOrDefault();
+
+        return !string.IsNullOrWhiteSpace(configured)
+            ? configured.TrimEnd('/')
+            : "http://localhost:3000";
     }
 
     [HttpPost("manual")]
@@ -65,7 +84,7 @@ public class OnboardingInvitesController : ControllerBase
         {
             var result = await _onboardingService.OnboardManualAsync(
                 request,
-                request.FrontendBaseUrl ?? "http://localhost:3000");
+                request.FrontendBaseUrl ?? string.Empty);
             return Ok(result);
         }
         catch (KeyNotFoundException ex)
@@ -85,7 +104,7 @@ public class OnboardingInvitesController : ControllerBase
         {
             var dto = await _onboardingService.CreateSelfOnboardingInviteAsync(
                 request,
-                request.FrontendBaseUrl ?? "http://localhost:3000",
+                request.FrontendBaseUrl ?? string.Empty,
                 _tenantContext.CurrentUserId);
             return Ok(dto);
         }
@@ -108,7 +127,7 @@ public class OnboardingInvitesController : ControllerBase
         {
             var dto = await _onboardingService.ResendInviteWhatsAppAsync(
                 id,
-                frontendBaseUrl ?? "http://localhost:3000");
+                frontendBaseUrl ?? string.Empty);
             return Ok(dto);
         }
         catch (KeyNotFoundException ex)
