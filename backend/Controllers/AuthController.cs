@@ -161,9 +161,9 @@ public class AuthController : ControllerBase
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == _tenantContext.CurrentUserId.Value);
 
-        if (user is null)
+        if (user is null || !user.IsActive)
         {
-            return NotFound(new { message = "User not found." });
+            return Unauthorized(new { message = "Session has been logged out or revoked." });
         }
 
         var (dbOwnerId, propertyIds) = await ResolveUserScopeAsync(user.Id, user.Role, user.ParentOwnerId, user.PropertyId);

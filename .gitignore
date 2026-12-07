@@ -23,3 +23,7 @@ yarn-debug.log*
 .DS_Store
 Thumbs.db
 *.log
+
+# Environment-specific files may contain credentials; keep only the safe template.
+frontend/.env.*
+!frontend/.env.example

@@ -88,7 +88,9 @@ router.post('/invoices/:id/razorpay-order', async (req, res) => {
 });
 
 router.post('/invoices/:id/simulate-payment', async (req, res) => {
-    const secret = process.env.RAZORPAY_WEBHOOK_SECRET || 'pgms_dev_razorpay_webhook_secret_2026';
+    if (process.env.NODE_ENV !== 'development') return res.sendStatus(404);
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!secret) return res.status(503).json({ message: 'Payment simulation is not configured.' });
     const orderId = req.body.orderId;
     const amountInPaise = Number(req.body.amountInPaise);
     const method = req.body.method || 'upi';
@@ -184,7 +186,9 @@ router.get('/payments/cashfree/return', async (req, res) => {
 });
 
 router.post('/invoices/:id/simulate-cashfree-payment', async (req, res) => {
-    const secret = process.env.CASHFREE_WEBHOOK_SECRET || 'pgms_dev_cashfree_webhook_secret_2026';
+    if (process.env.NODE_ENV !== 'development') return res.sendStatus(404);
+    const secret = process.env.CASHFREE_WEBHOOK_SECRET;
+    if (!secret) return res.status(503).json({ message: 'Payment simulation is not configured.' });
     const orderId = String(req.body.orderId || '').trim();
     const amount = Number(req.body.amount);
     const paymentGroup = String(req.body.paymentGroup || 'upi').trim();

@@ -31,6 +31,7 @@ const {
     handleApiUnauthorized
 } = require('./middleware/authMiddleware');
 const { buildWhatsAppLink, normalizeWhatsAppPhone } = require('./services/whatsappHelper');
+const { createCsrfProtection } = require('./middleware/csrfProtection');
 
 const authRoutes = require('./routes/authRoutes');
 const publicRoutes = require('./routes/publicRoutes');
@@ -52,6 +53,17 @@ app.locals.normalizeWhatsAppPhone = normalizeWhatsAppPhone;
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(cookieParser());
+
+const allowedBrowserOrigins = (process.env.FRONTEND_ORIGIN ||
+    (activeEnv === 'development' ? 'http://localhost:3000' : ''))
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+if (allowedBrowserOrigins.length === 0) {
+    throw new Error('FRONTEND_ORIGIN must contain at least one trusted origin outside Development.');
+}
+app.use(createCsrfProtection(allowedBrowserOrigins));
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.use(flashMiddleware);

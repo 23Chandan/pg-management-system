@@ -38,13 +38,24 @@ public static class DbSeeder
 
         var now = DateTime.UtcNow;
 
+        var configuration = serviceProvider.GetRequiredService<IConfiguration>();
+        var superAdminPassword = configuration["SUPERADMIN_INITIAL_PASSWORD"];
+        var demoOwnerPassword = configuration["DEMO_OWNER_INITIAL_PASSWORD"];
+        var demoManagerPassword = configuration["DEMO_MANAGER_INITIAL_PASSWORD"];
+        if (string.IsNullOrWhiteSpace(superAdminPassword) ||
+            string.IsNullOrWhiteSpace(demoOwnerPassword) ||
+            string.IsNullOrWhiteSpace(demoManagerPassword))
+        {
+            throw new InvalidOperationException("Initial seed passwords are required. Configure SUPERADMIN_INITIAL_PASSWORD, DEMO_OWNER_INITIAL_PASSWORD, and DEMO_MANAGER_INITIAL_PASSWORD using User Secrets or a deployment secret manager before first startup.");
+        }
+
         // 1. SuperAdmin
         var superAdmin = new User
         {
             FullName = "Platform Super Admin",
             Email = "superadmin@pgms.local",
             Phone = "+919000000001",
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword("Admin@123"),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(superAdminPassword),
             Role = UserRole.SuperAdmin,
             ParentOwnerId = null,
             PropertyId = null,
@@ -58,7 +69,7 @@ public static class DbSeeder
             FullName = "Demo PG Owner",
             Email = "owner@demo.local",
             Phone = "+919000000002",
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword("Owner@123"),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(demoOwnerPassword),
             Role = UserRole.PgOwner,
             ParentOwnerId = null,
             PropertyId = null,
@@ -90,7 +101,7 @@ public static class DbSeeder
             FullName = "Demo PG Manager",
             Email = "manager@demo.local",
             Phone = "+919000000003",
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword("Manager@123"),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(demoManagerPassword),
             Role = UserRole.PgManager,
             ParentOwnerId = demoOwner.Id,
             PropertyId = null,
