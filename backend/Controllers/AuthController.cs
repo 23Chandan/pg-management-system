@@ -44,7 +44,7 @@ public class AuthController : ControllerBase
 
         if (!user.IsActive)
         {
-            return Unauthorized(new { message = "User account is inactive." });
+            return Unauthorized(new { message = "Invalid email or password." });
         }
 
         user.LastActivityAtUtc = DateTime.UtcNow;

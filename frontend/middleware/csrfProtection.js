@@ -1,7 +1,9 @@
 function createCsrfProtection(allowedOrigins) {
     const origins = new Set((allowedOrigins || []).map((value) => String(value).trim().replace(/\/$/, '')).filter(Boolean));
     return function csrfProtection(req, res, next) {
-        if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+        const isStateChanging = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ||
+            (req.method === 'GET' && req.path === '/logout');
+        if (!isStateChanging) return next();
         const origin = req.get('origin');
         const referer = req.get('referer');
         let requestOrigin = origin;

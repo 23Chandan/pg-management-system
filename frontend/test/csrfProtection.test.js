@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createCsrfProtection } = require('../middleware/csrfProtection');
 
 function invoke(middleware, method, headers = {}) {
-    const req = { method, get: (name) => headers[name.toLowerCase()] };
+    const req = { method, path: headers.path, get: (name) => headers[name.toLowerCase()] };
     const res = {
         statusCode: 200,
         body: null,
