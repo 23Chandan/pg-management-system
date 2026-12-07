@@ -254,6 +254,10 @@ public class UsersController : ControllerBase
         }
 
         user.IsActive = request.IsActive;
+        if (!request.IsActive)
+        {
+            user.TokenVersion += 1;
+        }
         await _db.SaveChangesAsync();
 
         return Ok(MapToResponse(user));

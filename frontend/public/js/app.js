@@ -167,9 +167,13 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 const resp = await fetch('/ops/invoices/preview-pro-rata', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                     body: JSON.stringify(payload)
                 });
+                if (resp.status === 401) {
+                    window.location.href = '/login?msg=session_expired';
+                    return;
+                }
                 const data = await resp.json();
                 if (!resp.ok) {
                     resultBox.innerHTML = `<div class="alert alert-danger py-2 mb-0">${data.message || 'Calculation failed'}</div>`;
@@ -198,8 +202,12 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 const resp = await fetch(`/guest/invoices/${invoiceId}/cashfree-order`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' }
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
                 });
+                if (resp.status === 401) {
+                    window.location.href = '/login?msg=session_expired';
+                    return;
+                }
                 const order = await resp.json();
                 if (!resp.ok) {
                     alert(order.message || 'Could not initiate Cashfree payment.');
@@ -253,8 +261,12 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 const resp = await fetch(`/guest/invoices/${invoiceId}/razorpay-order`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' }
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
                 });
+                if (resp.status === 401) {
+                    window.location.href = '/login?msg=session_expired';
+                    return;
+                }
                 const order = await resp.json();
                 if (!resp.ok) {
                     alert(order.message || 'Could not initiate payment.');
@@ -421,10 +433,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const staffStatusFilter = document.getElementById('staffStatusFilter');
     const staffResetBtn = document.getElementById('staffResetFiltersBtn');
     const staffRows = document.querySelectorAll('#staffTableBody tr.staff-row');
+    const staffMobileCards = document.querySelectorAll('.pgms-mobile-summary-card.staff-row');
     const staffVisibleCount = document.getElementById('staffVisibleCount');
     const staffFilterEmptyRow = document.getElementById('staffFilterEmptyRow');
 
-    if (staffRows.length > 0) {
+    if (staffRows.length > 0 || staffMobileCards.length > 0) {
+        const matchesFilter = (el, query, propId, role, status) => {
+            const matchSearch = !query || (el.getAttribute('data-search') || '').includes(query);
+            const matchProp = !propId || el.getAttribute('data-property-id') === propId;
+            const matchRole = !role || el.getAttribute('data-role') === role;
+            const matchStatus = !status || el.getAttribute('data-status') === status;
+            return matchSearch && matchProp && matchRole && matchStatus;
+        };
         const applyStaffFilters = () => {
             const query = (staffSearchInput?.value || '').trim().toLowerCase();
             const propId = staffPropertyFilter?.value || '';
@@ -433,14 +453,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
             let visible = 0;
             staffRows.forEach((row) => {
-                const matchSearch = !query || (row.getAttribute('data-search') || '').includes(query);
-                const matchProp = !propId || row.getAttribute('data-property-id') === propId;
-                const matchRole = !role || row.getAttribute('data-role') === role;
-                const matchStatus = !status || row.getAttribute('data-status') === status;
-
-                const show = matchSearch && matchProp && matchRole && matchStatus;
+                const show = matchesFilter(row, query, propId, role, status);
                 row.classList.toggle('d-none', !show);
                 if (show) visible += 1;
+            });
+            staffMobileCards.forEach((card) => {
+                const show = matchesFilter(card, query, propId, role, status);
+                card.classList.toggle('d-none', !show);
             });
 
             if (staffVisibleCount) staffVisibleCount.textContent = String(visible);
@@ -567,8 +586,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 try {
                     const resp = await fetch(syncUrl, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' }
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
                     });
+                    if (resp.status === 401) {
+                        window.location.href = '/login?msg=session_expired';
+                        return;
+                    }
                     if (resp.ok) {
                         const data = await resp.json();
                         if (data && Number(data.newlyPaidCount) > 0) {
@@ -661,14 +684,22 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Owner Revenue vs Expense Chart.js
+    // Owner Revenue vs Expense Chart.js (Theme-Aware)
     const ownerChartCanvas = document.getElementById('ownerRevenueExpenseChart');
     if (ownerChartCanvas && window.Chart) {
         try {
             const labels = JSON.parse(ownerChartCanvas.getAttribute('data-labels') || '[]');
             const revenue = JSON.parse(ownerChartCanvas.getAttribute('data-revenue') || '[]');
             const expenses = JSON.parse(ownerChartCanvas.getAttribute('data-expenses') || '[]');
-            new window.Chart(ownerChartCanvas, {
+            const getChartColors = () => {
+                const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+                return {
+                    text: isDark ? '#94A3B8' : '#475569',
+                    grid: isDark ? '#1F2937' : '#E2E8F0'
+                };
+            };
+            const initialColors = getChartColors();
+            const ownerChart = new window.Chart(ownerChartCanvas, {
                 type: 'bar',
                 data: {
                     labels,
@@ -676,7 +707,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         {
                             label: 'Revenue (INR)',
                             data: revenue,
-                            backgroundColor: '#4F46E5',
+                            backgroundColor: '#6366F1',
                             borderRadius: 6
                         },
                         {
@@ -691,18 +722,32 @@ document.addEventListener('DOMContentLoaded', () => {
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
-                        legend: { position: 'bottom' }
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: initialColors.text }
+                        }
                     },
                     scales: {
                         y: {
                             beginAtZero: true,
-                            grid: { color: '#E2E8F0' }
+                            ticks: { color: initialColors.text },
+                            grid: { color: initialColors.grid }
                         },
                         x: {
+                            ticks: { color: initialColors.text },
                             grid: { display: false }
                         }
                     }
                 }
+            });
+
+            window.addEventListener('pgms:themechange', () => {
+                const c = getChartColors();
+                ownerChart.options.plugins.legend.labels.color = c.text;
+                ownerChart.options.scales.y.ticks.color = c.text;
+                ownerChart.options.scales.y.grid.color = c.grid;
+                ownerChart.options.scales.x.ticks.color = c.text;
+                ownerChart.update();
             });
         } catch {
             // Ignore chart parse errors
@@ -720,10 +765,32 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Visual Bed Matrix Slide-Over Drawer
+    // Instant Guest & Bed Detail Slide-Over Drawer (Bottom Sheet on Mobile)
     const bedDrawerEl = document.getElementById('bedDetailDrawer');
     if (bedDrawerEl && window.bootstrap) {
         const bedDrawer = bootstrap.Offcanvas.getOrCreateInstance(bedDrawerEl);
+        let drawerCtx = { returnTo: '/', guests: [], openInvoices: [] };
+        const ctxEl = document.getElementById('pgmsGuestDrawerContext');
+        if (ctxEl) {
+            try {
+                drawerCtx = JSON.parse(ctxEl.textContent || '{}') || drawerCtx;
+            } catch {
+                // ignore malformed json
+            }
+        }
+        const guestsById = new Map((drawerCtx.guests || []).map(g => [String(g.id), g]));
+        const guestsByStayId = new Map(
+            (drawerCtx.guests || [])
+                .filter(g => g.activeStay && g.activeStay.id)
+                .map(g => [String(g.activeStay.id), g])
+        );
+        const openInvoicesByStayId = new Map();
+        (drawerCtx.openInvoices || []).forEach((inv) => {
+            const key = String(inv.stayId);
+            if (!openInvoicesByStayId.has(key)) openInvoicesByStayId.set(key, []);
+            openInvoicesByStayId.get(key).push(inv);
+        });
+
         const setDrawerText = (id, text) => {
             const el = document.getElementById(id);
             if (el) el.textContent = text || '-';
@@ -757,6 +824,86 @@ document.addEventListener('DOMContentLoaded', () => {
             b.addEventListener('click', () => bedDrawer.hide());
             return b;
         };
+        const makeWhatsAppAction = (phone, message, label) => {
+            const url = window.buildWhatsAppLink(phone, message);
+            if (!url) return null;
+            const a = document.createElement('a');
+            a.href = url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.className = 'btn btn-success fw-semibold w-100';
+            a.innerHTML = `<i class="bi bi-whatsapp me-2"></i>${label || 'Send WhatsApp Link'}`;
+            return a;
+        };
+        const renderKycPanel = (guestRecord, stayObj) => {
+            const kycBadge = document.getElementById('drawerKycBadge');
+            const kycBox = document.getElementById('drawerKycDetails');
+            if (!kycBox || !kycBadge) return;
+
+            kycBox.innerHTML = '';
+            const hasId = Boolean(stayObj && (stayObj.idProofNumber || stayObj.idProofUrl));
+            kycBadge.classList.remove('d-none', 'pill-Available', 'pill-Reserved');
+            kycBadge.classList.add(hasId ? 'pill-Available' : 'pill-Reserved');
+            kycBadge.textContent = hasId ? 'KYC On File' : 'KYC Pending';
+
+            const lines = [];
+            if (guestRecord?.email) lines.push(`<div><span class="text-muted">Email:</span> <strong>${guestRecord.email}</strong></div>`);
+            if (stayObj) {
+                const idText = [stayObj.idProofType || 'ID', stayObj.idProofNumber || 'Not recorded'].join(': ');
+                lines.push(`<div><span class="text-muted">ID Proof:</span> <strong>${idText}</strong></div>`);
+                if (stayObj.emergencyContactName || stayObj.emergencyContactPhone) {
+                    lines.push(`<div><span class="text-muted">Emergency:</span> <strong>${stayObj.emergencyContactName || 'Contact'} ${stayObj.emergencyContactPhone ? `(${stayObj.emergencyContactPhone})` : ''}</strong></div>`);
+                }
+                if (stayObj.expectedCheckoutDate) {
+                    lines.push(`<div><span class="text-muted">Checkout Notice:</span> <strong class="text-warning-emphasis">${stayObj.expectedCheckoutDate}</strong></div>`);
+                }
+                if (stayObj.idProofUrl) {
+                    lines.push(`<div class="mt-1"><a href="${stayObj.idProofUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm"><i class="bi bi-file-earmark-image me-1"></i>View ID Document</a></div>`);
+                }
+            }
+            if (lines.length > 0) {
+                kycBox.innerHTML = lines.join('');
+                kycBox.classList.remove('d-none');
+            } else {
+                kycBox.classList.add('d-none');
+            }
+        };
+
+        const populateOccupiedGuestActions = (actionsPanel, stayId, guestName, guestPhone, bedLabel, deposit, propertyName, returnTo) => {
+            if (!actionsPanel) return;
+            const stayInvoices = openInvoicesByStayId.get(String(stayId)) || [];
+            const totalOpenDue = stayInvoices.reduce((sum, i) => sum + Number(i.balanceDue || 0), 0);
+            const primaryInv = stayInvoices[0] || null;
+
+            const waMsg = primaryInv
+                ? `Hi ${guestName}, reminder from ${propertyName}: your rent balance of INR ${totalOpenDue.toFixed(2)} for ${primaryInv.billingMonth} is due on ${primaryInv.dueDate}.`
+                : `Hi ${guestName}, greeting from ${propertyName} (Bed ${bedLabel}). Let us know if you need any assistance!`;
+            const waBtn = makeWhatsAppAction(guestPhone, waMsg, 'Send WhatsApp Link');
+            if (waBtn) actionsPanel.appendChild(waBtn);
+
+            if (primaryInv) {
+                actionsPanel.appendChild(makeModalButton('#manualPaymentModal', {
+                    'data-invoice-id': primaryInv.id,
+                    'data-guest-name': guestName,
+                    'data-billing-month': primaryInv.billingMonth,
+                    'data-balance-due': primaryInv.balanceDue
+                }, 'btn btn-primary fw-semibold w-100', `Record Payment (INR ${Number(primaryInv.balanceDue).toFixed(0)})`));
+            } else if (stayId) {
+                actionsPanel.appendChild(makePostForm('/ops/invoices/generate-for-stay', {
+                    stayId,
+                    returnTo
+                }, 'btn btn-outline-primary w-100', 'Generate Current Bill'));
+            }
+
+            if (stayId) {
+                actionsPanel.appendChild(makeModalButton('#checkOutModal', {
+                    'data-stay-id': stayId,
+                    'data-guest-name': guestName,
+                    'data-bed-label': bedLabel,
+                    'data-deposit-paid': deposit
+                }, 'btn btn-outline-danger w-100', 'Check-Out & Deposit Settlement'));
+            }
+        };
 
         const openBedDrawer = (tile) => {
             const bedId = tile.getAttribute('data-bed-id') || '';
@@ -770,7 +917,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const deposit = depositRaw !== '' ? depositRaw : '0';
             const isAc = tile.getAttribute('data-is-ac') === 'true';
             const hasAttachedBath = tile.getAttribute('data-attached-bath') === 'true';
-            const returnTo = tile.getAttribute('data-return-to') || '/';
+            const returnTo = tile.getAttribute('data-return-to') || drawerCtx.returnTo || '/';
 
             const statusPill = document.getElementById('drawerBedStatusPill');
             if (statusPill) {
@@ -783,11 +930,16 @@ document.addEventListener('DOMContentLoaded', () => {
             setDrawerText('drawerSharing', facTags);
             setDrawerText('drawerRent', `INR ${Number(baseRent).toLocaleString('en-IN')}`);
             setDrawerText('drawerDeposit', depositRaw !== '' ? `INR ${Number(depositRaw).toLocaleString('en-IN')}` : 'Set per guest');
+            setDrawerText('drawerBalanceDue', '-');
             setDrawerText('drawerProperty', propertyName);
 
             const occPanel = document.getElementById('drawerOccupantPanel');
+            const kycBadge = document.getElementById('drawerKycBadge');
+            const kycBox = document.getElementById('drawerKycDetails');
             const actionsPanel = document.getElementById('drawerActionsPanel');
             if (actionsPanel) actionsPanel.innerHTML = '';
+            if (kycBadge) kycBadge.classList.add('d-none');
+            if (kycBox) kycBox.classList.add('d-none');
 
             if (status === 'Occupied') {
                 const stayId = tile.getAttribute('data-stay-id') || '';
@@ -796,20 +948,28 @@ document.addEventListener('DOMContentLoaded', () => {
                 const checkInDate = tile.getAttribute('data-checkin-date') || '';
                 const agreedRent = tile.getAttribute('data-agreed-rent') || baseRent;
 
+                const guestRecord = guestsByStayId.get(String(stayId));
+                const stayObj = guestRecord?.activeStay || null;
+                const resolvedDeposit = stayObj ? stayObj.depositPaid : deposit;
+                const stayInvoices = openInvoicesByStayId.get(String(stayId)) || [];
+                const totalOpenDue = stayInvoices.reduce((sum, i) => sum + Number(i.balanceDue || 0), 0);
+
+                setDrawerText('drawerRent', `INR ${Number(agreedRent).toLocaleString('en-IN')}`);
+                setDrawerText('drawerDeposit', `INR ${Number(resolvedDeposit).toLocaleString('en-IN')}`);
+                const balEl = document.getElementById('drawerBalanceDue');
+                if (balEl) {
+                    balEl.textContent = totalOpenDue > 0 ? `INR ${totalOpenDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : 'Settled (INR 0)';
+                    balEl.className = totalOpenDue > 0 ? 'text-danger' : 'text-success';
+                }
+
                 if (occPanel) occPanel.classList.remove('d-none');
-                setDrawerText('drawerOccupantHeading', 'Active Tenant');
+                setDrawerText('drawerOccupantHeading', 'Active Tenant & KYC');
                 setDrawerText('drawerPersonName', guestName);
                 setDrawerText('drawerPersonPhone', guestPhone);
-                setDrawerText('drawerPersonMeta', `Checked in: ${checkInDate} · Agreed Rent: INR ${Number(agreedRent).toLocaleString('en-IN')}/mo`);
+                setDrawerText('drawerPersonMeta', `Checked in: ${checkInDate} · Rent: INR ${Number(agreedRent).toLocaleString('en-IN')}/mo`);
+                renderKycPanel(guestRecord, stayObj);
 
-                if (actionsPanel && stayId) {
-                    actionsPanel.appendChild(makeModalButton('#checkOutModal', {
-                        'data-stay-id': stayId,
-                        'data-guest-name': guestName,
-                        'data-bed-label': bedLabel,
-                        'data-deposit-paid': deposit
-                    }, 'btn btn-danger', 'Check-Out & Deposit Settlement'));
-                }
+                populateOccupiedGuestActions(actionsPanel, stayId, guestName, guestPhone, bedLabel, resolvedDeposit, propertyName, returnTo);
             } else if (status === 'Reserved') {
                 const bookingId = tile.getAttribute('data-booking-id') || '';
                 const inviteId = tile.getAttribute('data-invite-id') || '';
@@ -827,6 +987,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     setDrawerText('drawerPersonMeta', `Expected: ${bDate} · Token: INR ${Number(bToken).toLocaleString('en-IN')} (${bPayStatus})`);
 
                     if (actionsPanel) {
+                        const waBtn = makeWhatsAppAction(bPhone, `Hi ${bGuest}, your advance booking for ${propertyName} (Bed ${bedLabel}) is confirmed for ${bDate}.`, 'Send WhatsApp Link');
+                        if (waBtn) actionsPanel.appendChild(waBtn);
                         actionsPanel.appendChild(makeModalButton('#convertBookingModal', {
                             'data-booking-id': bookingId,
                             'data-bed-label': bedLabel,
@@ -834,7 +996,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             'data-guest-phone': bPhone,
                             'data-base-rent': baseRent,
                             'data-token-amount': bToken
-                        }, 'btn btn-success', 'Convert Booking to Check-In'));
+                        }, 'btn btn-primary w-100', 'Convert Booking to Check-In'));
                         actionsPanel.appendChild(makePostForm(`/ops/bookings/${bookingId}/cancel`, { returnTo }, 'btn btn-outline-danger w-100', 'Cancel Booking'));
                     }
                 } else if (inviteId) {
@@ -852,16 +1014,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (actionsPanel) {
                         const onboardUrl = `${window.location.origin}/onboard/${encodeURIComponent(iToken)}`;
                         const inviteMsg = `Welcome to ${propertyName}, ${iGuest}! Your bed (${roomNumber}-${bedLabel}) is reserved. Please complete your registration here: ${onboardUrl}`;
-                        const waShareUrl = window.buildWhatsAppLink(iPhone, inviteMsg);
-                        if (waShareUrl) {
-                            const waBtn = document.createElement('a');
-                            waBtn.href = waShareUrl;
-                            waBtn.target = '_blank';
-                            waBtn.rel = 'noopener noreferrer';
-                            waBtn.className = 'btn btn-success fw-semibold w-100';
-                            waBtn.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Send on WhatsApp';
-                            actionsPanel.appendChild(waBtn);
-                        }
+                        const waBtn = makeWhatsAppAction(iPhone, inviteMsg, 'Send on WhatsApp');
+                        if (waBtn) actionsPanel.appendChild(waBtn);
                         const openLink = document.createElement('a');
                         openLink.href = `/onboard/${encodeURIComponent(iToken)}`;
                         openLink.target = '_blank';
@@ -879,17 +1033,77 @@ document.addEventListener('DOMContentLoaded', () => {
                         'data-bed-label': bedLabel,
                         'data-base-rent': baseRent,
                         'data-security-deposit': deposit
-                    }, 'btn btn-primary', 'Direct Walk-In Check-In'));
+                    }, 'btn btn-primary w-100', 'Direct Walk-In Check-In'));
                     actionsPanel.appendChild(makeModalButton('#bookBedModal', {
                         'data-bed-id': bedId,
                         'data-bed-label': bedLabel
-                    }, 'btn btn-warning', 'Reserve Bed (Advance Booking)'));
+                    }, 'btn btn-warning w-100', 'Reserve Bed (Advance Booking)'));
                     actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Maintenance' }, 'btn btn-outline-secondary w-100', 'Mark Under Maintenance'));
                 }
             } else {
                 if (occPanel) occPanel.classList.add('d-none');
                 if (actionsPanel) {
                     actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Available' }, 'btn btn-success w-100', 'Mark Bed Available'));
+                }
+            }
+
+            bedDrawer.show();
+        };
+
+        const openGuestDrawer = (trigger) => {
+            const guestId = trigger.getAttribute('data-guest-id') || '';
+            const guestRecord = guestsById.get(String(guestId));
+            if (!guestRecord) return;
+
+            const stay = guestRecord.activeStay;
+            const status = stay ? (stay.stayStatus || 'Active') : 'Unassigned';
+            const statusPill = document.getElementById('drawerBedStatusPill');
+            if (statusPill) {
+                statusPill.className = `status-pill ${stay ? 'pill-Occupied' : 'pill-Maintenance'} mb-1`;
+                statusPill.textContent = status;
+            }
+
+            setDrawerText('bedDetailDrawerLabel', guestRecord.fullName);
+            setDrawerText('drawerBedSub', stay ? `${stay.propertyName} · Room ${stay.roomNumber} · ${stay.bedLabel}` : 'Unassigned Guest Account');
+
+            if (stay) {
+                const facTags = [`Room ${stay.roomNumber}`, stay.isAc ? 'AC' : 'Non-AC', stay.hasAttachedBathroom ? 'Attached Bath' : 'Common Bath'].join(' · ');
+                setDrawerText('drawerSharing', facTags);
+                setDrawerText('drawerRent', `INR ${Number(stay.agreedMonthlyRent).toLocaleString('en-IN')}`);
+                setDrawerText('drawerDeposit', `INR ${Number(stay.depositPaid).toLocaleString('en-IN')}`);
+                setDrawerText('drawerProperty', stay.propertyName);
+
+                const stayInvoices = openInvoicesByStayId.get(String(stay.id)) || [];
+                const totalOpenDue = stayInvoices.reduce((sum, i) => sum + Number(i.balanceDue || 0), 0);
+                const balEl = document.getElementById('drawerBalanceDue');
+                if (balEl) {
+                    balEl.textContent = totalOpenDue > 0 ? `INR ${totalOpenDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : 'Settled (INR 0)';
+                    balEl.className = totalOpenDue > 0 ? 'text-danger' : 'text-success';
+                }
+            } else {
+                setDrawerText('drawerSharing', 'Not checked in');
+                setDrawerText('drawerRent', '-');
+                setDrawerText('drawerDeposit', '-');
+                setDrawerText('drawerBalanceDue', '-');
+                setDrawerText('drawerProperty', '-');
+            }
+
+            const occPanel = document.getElementById('drawerOccupantPanel');
+            if (occPanel) occPanel.classList.remove('d-none');
+            setDrawerText('drawerOccupantHeading', 'Guest Profile & KYC');
+            setDrawerText('drawerPersonName', guestRecord.fullName);
+            setDrawerText('drawerPersonPhone', guestRecord.phone);
+            setDrawerText('drawerPersonMeta', stay ? `Checked in: ${stay.checkInDate}` : 'Account ready for bed check-in');
+            renderKycPanel(guestRecord, stay);
+
+            const actionsPanel = document.getElementById('drawerActionsPanel');
+            if (actionsPanel) {
+                actionsPanel.innerHTML = '';
+                if (stay) {
+                    populateOccupiedGuestActions(actionsPanel, stay.id, guestRecord.fullName, guestRecord.phone, stay.bedLabel, stay.depositPaid, stay.propertyName, drawerCtx.returnTo || '/');
+                } else {
+                    const waBtn = makeWhatsAppAction(guestRecord.phone, `Hi ${guestRecord.fullName}, your PGMS account is ready. Please reach out to complete your bed check-in.`, 'Send WhatsApp Link');
+                    if (waBtn) actionsPanel.appendChild(waBtn);
                 }
             }
 
@@ -903,6 +1117,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     e.preventDefault();
                     openBedDrawer(tile);
                 }
+            });
+        });
+
+        document.querySelectorAll('[data-guest-drawer-trigger]').forEach((el) => {
+            el.addEventListener('click', (e) => {
+                if (e.target.closest('button, a, form, input, select')) return;
+                openGuestDrawer(el);
+            });
+        });
+
+        document.querySelectorAll('[data-guest-drawer-btn]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openGuestDrawer(btn);
             });
         });
     }
@@ -1017,21 +1245,24 @@ document.addEventListener('DOMContentLoaded', () => {
         updateOnboardingMode();
     }
 
-    // Public Self-Onboarding ID Proof Image Reader
-    const selfIdFile = document.getElementById('soIdFile');
-    const selfIdBase64 = document.getElementById('selfOnboardIdBase64');
-    if (selfIdFile && selfIdBase64) {
-        selfIdFile.addEventListener('change', () => {
-            const file = selfIdFile.files && selfIdFile.files[0];
+    // Public Self-Onboarding & Guest Profile ID Proof Image Readers
+    const bindImageBase64Input = (fileInputId, hiddenInputId) => {
+        const fileEl = document.getElementById(fileInputId);
+        const hiddenEl = document.getElementById(hiddenInputId);
+        if (!fileEl || !hiddenEl) return;
+        fileEl.addEventListener('change', () => {
+            const file = fileEl.files && fileEl.files[0];
             if (!file) {
-                selfIdBase64.value = '';
+                hiddenEl.value = '';
                 return;
             }
             const reader = new FileReader();
             reader.onload = () => {
-                selfIdBase64.value = typeof reader.result === 'string' ? reader.result : '';
+                hiddenEl.value = typeof reader.result === 'string' ? reader.result : '';
             };
             reader.readAsDataURL(file);
         });
-    }
+    };
+    bindImageBase64Input('soIdFile', 'selfOnboardIdBase64');
+    bindImageBase64Input('gpIdFile', 'guestProfileIdBase64');
 });

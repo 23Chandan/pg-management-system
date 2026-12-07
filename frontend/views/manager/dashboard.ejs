@@ -170,11 +170,26 @@
                             <% } %>
                         </select>
                     </div>
-                    <div class="col-12"><input type="text" name="guestName" class="form-control form-control-sm" placeholder="Guest Name" required /></div>
-                    <div class="col-6"><input type="text" name="guestPhone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                    <div class="col-6"><input type="email" name="guestEmail" class="form-control form-control-sm" placeholder="Email (opt)" /></div>
-                    <div class="col-6"><input type="date" name="expectedCheckInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" required /></div>
-                    <div class="col-6"><input type="number" step="0.01" min="0" name="tokenAmount" class="form-control form-control-sm" placeholder="Token Amount" value="3000" required /></div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Guest Full Name <span class="text-danger">*</span></label>
+                        <input type="text" name="guestName" class="form-control form-control-sm" placeholder="Full Name" required />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Phone <span class="text-danger">*</span></label>
+                        <input type="tel" name="guestPhone" class="form-control form-control-sm" placeholder="+91 98765 43210" required />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Email (optional)</label>
+                        <input type="email" name="guestEmail" class="form-control form-control-sm" placeholder="guest@example.com" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Expected Check-In <span class="text-danger">*</span></label>
+                        <input type="date" name="expectedCheckInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" required />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Token Amount (INR) <span class="text-danger">*</span></label>
+                        <input type="number" step="0.01" min="0" name="tokenAmount" class="form-control form-control-sm" value="3000" required />
+                    </div>
                     <div class="col-12">
                         <%- include('../partials/payment-mode-step', { prefix: 'mgrBooking', defaultMode: 'Cash', compact: true }) %>
                     </div>
@@ -184,9 +199,43 @@
         </div>
 
         <div class="col-lg-8">
-            <div class="pro-card p-3">
+            <div class="pro-card p-3 p-md-4">
                 <h6 class="fw-bold mb-3">All Bookings (<%= bookings.length %>)</h6>
-                <div class="table-responsive">
+                <div class="d-md-none d-flex flex-column gap-3">
+                    <% if (bookings.length === 0) { %>
+                        <div class="text-center text-muted small py-3">No bookings yet.</div>
+                    <% } else { %>
+                        <% bookings.forEach(b => { %>
+                            <div class="pgms-mobile-summary-card">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                    <div>
+                                        <div class="fw-bold"><%= b.guestName %></div>
+                                        <div class="small text-muted"><%= b.guestPhone %> · Room <%= b.roomNumber %> · <%= b.bedLabel %></div>
+                                    </div>
+                                    <span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span>
+                                </div>
+                                <div class="d-flex justify-content-between small mb-3">
+                                    <span>Check-In: <strong><%= b.expectedCheckInDate %></strong></span>
+                                    <span>Token: <strong>&#8377;<%= Number(b.tokenAmount).toFixed(0) %></strong></span>
+                                </div>
+                                <% if (b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed') { %>
+                                    <div class="d-flex gap-2">
+                                        <button type="button" class="btn btn-success btn-sm flex-fill"
+                                            data-bs-toggle="modal" data-bs-target="#convertBookingModal"
+                                            data-booking-id="<%= b.id %>" data-bed-label="<%= b.bedLabel %>"
+                                            data-guest-name="<%= b.guestName %>" data-guest-phone="<%= b.guestPhone %>"
+                                            data-token-amount="<%= b.tokenAmount %>">Check-In</button>
+                                        <form method="POST" action="/ops/bookings/<%= b.id %>/cancel" class="m-0 flex-fill">
+                                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                            <button type="submit" class="btn btn-outline-danger btn-sm w-100">Cancel</button>
+                                        </form>
+                                    </div>
+                                <% } %>
+                            </div>
+                        <% }) %>
+                    <% } %>
+                </div>
+                <div class="table-responsive d-none d-md-block">
                     <table class="table table-hover align-middle mb-0 small">
                         <thead class="table-light"><tr><th>Guest</th><th>Bed</th><th>Check-In</th><th>Token</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
                         <tbody>
@@ -247,15 +296,42 @@
                             <% }) %>
                         </select>
                     </div>
-                    <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Full Name (for new guest)" /></div>
-                    <div class="col-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" /></div>
-                    <div class="col-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" /></div>
-                    <div class="col-6"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password (opt)" /></div>
-                    <div class="col-6"><input type="date" name="checkInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" /></div>
-                    <div class="col-6"><input type="number" step="0.01" min="0" name="agreedMonthlyRent" class="form-control form-control-sm" placeholder="Monthly Rent (opt)" /></div>
-                    <div class="col-6"><input type="number" step="0.01" min="0" name="depositPaid" class="form-control form-control-sm" placeholder="Deposit Paid (opt)" /></div>
-                    <div class="col-6"><input type="text" name="idProofNumber" class="form-control form-control-sm" placeholder="ID Proof Number" /></div>
-                    <div class="col-6"><input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="Payment Amt (INR)" /></div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Full Name</label>
+                        <input type="text" name="fullName" class="form-control form-control-sm" placeholder="Required for new guest" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Email</label>
+                        <input type="email" name="email" class="form-control form-control-sm" placeholder="guest@example.com" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Phone</label>
+                        <input type="tel" name="phone" class="form-control form-control-sm" placeholder="+91..." />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Password (optional)</label>
+                        <input type="password" name="password" class="form-control form-control-sm" placeholder="Auto if blank" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Check-In Date</label>
+                        <input type="date" name="checkInDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Monthly Rent (INR)</label>
+                        <input type="number" step="0.01" min="0" name="agreedMonthlyRent" class="form-control form-control-sm" placeholder="Optional" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Deposit Paid (INR)</label>
+                        <input type="number" step="0.01" min="0" name="depositPaid" class="form-control form-control-sm" placeholder="Optional" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">ID Proof Number</label>
+                        <input type="text" name="idProofNumber" class="form-control form-control-sm" placeholder="Aadhaar / PAN" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Payment Amount (INR)</label>
+                        <input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="0" />
+                    </div>
                     <div class="col-12">
                         <%- include('../partials/payment-mode-step', { prefix: 'mgrWalkIn', defaultMode: 'Cash', compact: true }) %>
                     </div>
@@ -268,17 +344,33 @@
                 <form method="POST" action="/ops/guests/register" class="row g-2">
                     <input type="hidden" name="returnTo" value="/manager?tab=guests" />
                     <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Property <span class="text-danger">*</span></label>
                         <select name="propertyId" class="form-select form-select-sm" required>
                             <% properties.forEach(p => { %>
                                 <option value="<%= p.id %>"><%= p.name %></option>
                             <% }) %>
                         </select>
                     </div>
-                    <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Guest Full Name" required /></div>
-                    <div class="col-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
-                    <div class="col-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                    <div class="col-6"><input type="password" name="password" class="form-control form-control-sm" placeholder="Portal Password (min 6)" required /></div>
-                    <div class="col-6"><input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" placeholder="Reg. Fee (INR)" value="1000" /></div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Guest Full Name <span class="text-danger">*</span></label>
+                        <input type="text" name="fullName" class="form-control form-control-sm" placeholder="Full Name" required />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Email <span class="text-danger">*</span></label>
+                        <input type="email" name="email" class="form-control form-control-sm" placeholder="guest@example.com" required />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Phone <span class="text-danger">*</span></label>
+                        <input type="tel" name="phone" class="form-control form-control-sm" placeholder="+91..." required />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Portal Password <span class="text-danger">*</span></label>
+                        <input type="password" name="password" class="form-control form-control-sm" placeholder="Min 6 chars" required />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold mb-1">Reg. Fee (INR)</label>
+                        <input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" value="1000" />
+                    </div>
                     <div class="col-12">
                         <%- include('../partials/payment-mode-step', { prefix: 'mgrPreReg', defaultMode: 'Cash', compact: true }) %>
                     </div>
@@ -288,9 +380,51 @@
         </div>
 
         <div class="col-lg-7">
-            <div class="pro-card p-3">
-                <h6 class="fw-bold mb-3">Guests &amp; Active Stays (<%= guests.length %>)</h6>
-                <div class="table-responsive">
+            <div class="pro-card p-3 p-md-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="fw-bold mb-0">Guests &amp; Active Stays (<%= guests.length %>)</h6>
+                    <span class="small text-muted">Tap for KYC &amp; payment details</span>
+                </div>
+                <div class="d-md-none d-flex flex-column gap-3">
+                    <% if (guests.length === 0) { %>
+                        <div class="text-center text-muted small py-3">No guests registered yet.</div>
+                    <% } else { %>
+                        <% guests.forEach(g => { %>
+                            <div class="pgms-mobile-summary-card" role="button" data-guest-drawer-trigger data-guest-id="<%= g.id %>">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                    <div>
+                                        <div class="fw-bold"><%= g.fullName %></div>
+                                        <div class="small text-muted"><%= g.phone %> · <%= g.email %></div>
+                                    </div>
+                                    <span class="status-pill <%= g.activeStay ? 'pill-Occupied' : 'pill-Maintenance' %>">
+                                        <%= g.activeStay ? g.activeStay.bedLabel : 'Unassigned' %>
+                                    </span>
+                                </div>
+                                <% if (g.activeStay) { %>
+                                    <div class="small text-muted mb-2"><%= g.activeStay.propertyName %> · &#8377;<%= Number(g.activeStay.agreedMonthlyRent).toFixed(0) %>/mo</div>
+                                <% } %>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="button" class="btn btn-outline-primary btn-sm flex-fill" data-guest-drawer-btn data-guest-id="<%= g.id %>">
+                                        <i class="bi bi-person-lines-fill me-1"></i>Details
+                                    </button>
+                                    <% if (g.activeStay) { %>
+                                        <form method="POST" action="/ops/invoices/generate-for-stay" class="m-0 flex-fill">
+                                            <input type="hidden" name="returnTo" value="/manager?tab=billing" />
+                                            <input type="hidden" name="stayId" value="<%= g.activeStay.id %>" />
+                                            <button type="submit" class="btn btn-primary btn-sm w-100">Bill Now</button>
+                                        </form>
+                                        <button type="button" class="btn btn-outline-danger btn-sm flex-fill"
+                                            data-bs-toggle="modal" data-bs-target="#checkOutModal"
+                                            data-stay-id="<%= g.activeStay.id %>" data-guest-name="<%= g.fullName %>"
+                                            data-bed-label="<%= g.activeStay.bedLabel %>"
+                                            data-deposit-paid="<%= g.activeStay.depositPaid %>">Check-Out</button>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }) %>
+                    <% } %>
+                </div>
+                <div class="table-responsive d-none d-md-block">
                     <table class="table table-hover align-middle mb-0 small">
                         <thead class="table-light"><tr><th>Guest</th><th>Bed / Property</th><th>Rent / Deposit</th><th class="text-end">Actions</th></tr></thead>
                         <tbody>
@@ -298,7 +432,7 @@
                                 <tr><td colspan="4" class="text-center text-muted py-4">No guests registered yet.</td></tr>
                             <% } else { %>
                                 <% guests.forEach(g => { %>
-                                    <tr>
+                                    <tr style="cursor: pointer;" data-guest-drawer-trigger data-guest-id="<%= g.id %>">
                                         <td>
                                             <strong><%= g.fullName %></strong>
                                             <div class="text-muted"><%= g.email %> · <%= g.phone %></div>
@@ -322,7 +456,8 @@
                                                 -
                                             <% } %>
                                         </td>
-                                        <td class="text-end">
+                                        <td class="text-end text-nowrap">
+                                            <button type="button" class="btn btn-outline-primary btn-sm" data-guest-drawer-btn data-guest-id="<%= g.id %>">Details</button>
                                             <% if (g.activeStay) { %>
                                                 <form method="POST" action="/ops/invoices/generate-for-stay" class="d-inline">
                                                     <input type="hidden" name="returnTo" value="/manager?tab=billing" />

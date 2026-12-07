@@ -14,64 +14,64 @@
 <nav class="pgms-mobile-bottom-nav" aria-label="Mobile Navigation">
     <% if (footerRole === 'SuperAdmin') { %>
         <a href="/admin?tab=overview" class="pgms-mobile-bottom-item <%= footerTab === 'overview' ? 'active' : '' %>">
-            <i data-lucide="layout-dashboard" style="width:18px;height:18px;"></i><span>Console</span>
+            <i data-lucide="home" style="width:18px;height:18px;"></i><span>Home</span>
         </a>
-        <a href="/admin?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' ? 'active' : '' %>">
-            <i data-lucide="grid-3x3" style="width:18px;height:18px;"></i><span>Beds</span>
+        <a href="/admin?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' || footerTab === 'properties' ? 'active' : '' %>">
+            <i data-lucide="bed-double" style="width:18px;height:18px;"></i><span>Rooms &amp; Beds</span>
         </a>
-        <a href="/admin?tab=owners" class="pgms-mobile-bottom-item <%= footerTab === 'owners' ? 'active' : '' %>">
-            <i data-lucide="users" style="width:18px;height:18px;"></i><span>Owners</span>
+        <a href="/admin?tab=onboarding" class="pgms-mobile-bottom-item <%= footerTab === 'onboarding' ? 'active' : '' %>">
+            <i data-lucide="users" style="width:18px;height:18px;"></i><span>Guests</span>
         </a>
-        <a href="/admin?tab=operations" class="pgms-mobile-bottom-item <%= footerTab === 'operations' ? 'active' : '' %>">
-            <i data-lucide="trending-up" style="width:18px;height:18px;"></i><span>Ledger</span>
-        </a>
-        <a href="/admin?tab=community" class="pgms-mobile-bottom-item <%= footerTab === 'community' ? 'active' : '' %>">
-            <i data-lucide="wrench" style="width:18px;height:18px;"></i><span>Ops</span>
-        </a>
-    <% } else if (footerRole === 'PgOwner') { %>
-        <a href="/owner?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' ? 'active' : '' %>">
-            <i data-lucide="layout-dashboard" style="width:18px;height:18px;"></i><span>Dashboard</span>
-        </a>
-        <a href="/owner?tab=bookings" class="pgms-mobile-bottom-item <%= footerTab === 'bookings' ? 'active' : '' %>">
-            <i data-lucide="calendar-check" style="width:18px;height:18px;"></i><span>Guests</span>
-        </a>
-        <a href="/owner?tab=billing" class="pgms-mobile-bottom-item <%= footerTab === 'billing' ? 'active' : '' %>">
+        <a href="/admin?tab=billing" class="pgms-mobile-bottom-item <%= footerTab === 'billing' || footerTab === 'payments' ? 'active' : '' %>">
             <i data-lucide="receipt" style="width:18px;height:18px;"></i><span>Billing</span>
         </a>
-        <a href="/owner?tab=operations" class="pgms-mobile-bottom-item <%= footerTab === 'operations' ? 'active' : '' %>">
-            <i data-lucide="trending-up" style="width:18px;height:18px;"></i><span>Profit</span>
+        <button type="button" class="pgms-mobile-bottom-item border-0 bg-transparent" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarDrawer">
+            <i data-lucide="menu" style="width:18px;height:18px;"></i><span>More</span>
+        </button>
+    <% } else if (footerRole === 'PgOwner') { %>
+        <a href="/owner?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' || footerTab === 'overview' ? 'active' : '' %>">
+            <i data-lucide="home" style="width:18px;height:18px;"></i><span>Home</span>
         </a>
-        <a href="/owner?tab=community" class="pgms-mobile-bottom-item <%= footerTab === 'community' ? 'active' : '' %>">
-            <i data-lucide="wrench" style="width:18px;height:18px;"></i><span>Ops</span>
+        <a href="/owner?tab=properties" class="pgms-mobile-bottom-item <%= footerTab === 'properties' ? 'active' : '' %>">
+            <i data-lucide="bed-double" style="width:18px;height:18px;"></i><span>Rooms &amp; Beds</span>
         </a>
+        <a href="/owner?tab=bookings" class="pgms-mobile-bottom-item <%= footerTab === 'bookings' || footerTab === 'onboarding' ? 'active' : '' %>">
+            <i data-lucide="users" style="width:18px;height:18px;"></i><span>Guests</span>
+        </a>
+        <a href="/owner?tab=billing" class="pgms-mobile-bottom-item <%= footerTab === 'billing' || footerTab === 'payments' ? 'active' : '' %>">
+            <i data-lucide="receipt" style="width:18px;height:18px;"></i><span>Billing</span>
+        </a>
+        <button type="button" class="pgms-mobile-bottom-item border-0 bg-transparent" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarDrawer">
+            <i data-lucide="menu" style="width:18px;height:18px;"></i><span>More</span>
+        </button>
     <% } else if (footerRole === 'PgManager') { %>
         <a href="/manager?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' ? 'active' : '' %>">
-            <i data-lucide="grid-3x3" style="width:18px;height:18px;"></i><span>Beds</span>
+            <i data-lucide="home" style="width:18px;height:18px;"></i><span>Home</span>
         </a>
         <a href="/manager?tab=bookings" class="pgms-mobile-bottom-item <%= footerTab === 'bookings' ? 'active' : '' %>">
-            <i data-lucide="calendar-check" style="width:18px;height:18px;"></i><span>Bookings</span>
+            <i data-lucide="bed-double" style="width:18px;height:18px;"></i><span>Rooms &amp; Beds</span>
         </a>
-        <a href="/manager?tab=guests" class="pgms-mobile-bottom-item <%= footerTab === 'guests' ? 'active' : '' %>">
-            <i data-lucide="user-plus" style="width:18px;height:18px;"></i><span>Check-In</span>
+        <a href="/manager?tab=guests" class="pgms-mobile-bottom-item <%= footerTab === 'guests' || footerTab === 'onboarding' ? 'active' : '' %>">
+            <i data-lucide="users" style="width:18px;height:18px;"></i><span>Guests</span>
         </a>
-        <a href="/manager?tab=billing" class="pgms-mobile-bottom-item <%= footerTab === 'billing' ? 'active' : '' %>">
-            <i data-lucide="receipt" style="width:18px;height:18px;"></i><span>Rent</span>
+        <a href="/manager?tab=billing" class="pgms-mobile-bottom-item <%= footerTab === 'billing' || footerTab === 'payments' ? 'active' : '' %>">
+            <i data-lucide="receipt" style="width:18px;height:18px;"></i><span>Billing</span>
         </a>
-        <a href="/manager?tab=community" class="pgms-mobile-bottom-item <%= footerTab === 'community' ? 'active' : '' %>">
-            <i data-lucide="wrench" style="width:18px;height:18px;"></i><span>Ops</span>
-        </a>
+        <button type="button" class="pgms-mobile-bottom-item border-0 bg-transparent" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarDrawer">
+            <i data-lucide="menu" style="width:18px;height:18px;"></i><span>More</span>
+        </button>
     <% } else if (footerRole === 'Guest') { %>
-        <a href="/guest#pg-id-card" class="pgms-mobile-bottom-item active">
-            <i data-lucide="id-card" style="width:18px;height:18px;"></i><span>PG ID</span>
+        <a href="/guest?tab=stay" class="pgms-mobile-bottom-item <%= footerTab === 'stay' || footerTab === 'guest-home' ? 'active' : '' %>">
+            <i data-lucide="id-card" style="width:18px;height:18px;"></i><span>My Stay</span>
         </a>
-        <a href="/guest#rent-invoices" class="pgms-mobile-bottom-item">
-            <i data-lucide="credit-card" style="width:18px;height:18px;"></i><span>Pay Rent</span>
+        <a href="/guest?tab=payments" class="pgms-mobile-bottom-item <%= footerTab === 'payments' ? 'active' : '' %>">
+            <i data-lucide="credit-card" style="width:18px;height:18px;"></i><span>Payments</span>
         </a>
-        <a href="/guest#food-menu" class="pgms-mobile-bottom-item">
-            <i data-lucide="utensils" style="width:18px;height:18px;"></i><span>Menu</span>
+        <a href="/guest?tab=support" class="pgms-mobile-bottom-item <%= footerTab === 'support' ? 'active' : '' %>">
+            <i data-lucide="utensils" style="width:18px;height:18px;"></i><span>Food &amp; Help</span>
         </a>
-        <a href="/guest#notices-complaints" class="pgms-mobile-bottom-item">
-            <i data-lucide="bell" style="width:18px;height:18px;"></i><span>Notices</span>
+        <a href="/guest?tab=profile" class="pgms-mobile-bottom-item <%= footerTab === 'profile' ? 'active' : '' %>">
+            <i data-lucide="user-check" style="width:18px;height:18px;"></i><span>Profile</span>
         </a>
     <% } %>
 </nav>

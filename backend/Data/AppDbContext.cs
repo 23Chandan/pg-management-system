@@ -121,6 +121,7 @@ public class AppDbContext : DbContext
             entity.Property(u => u.Phone).HasMaxLength(20).IsRequired();
             entity.Property(u => u.PasswordHash).HasMaxLength(256).IsRequired();
             entity.Property(u => u.Role).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(u => u.TokenVersion).HasDefaultValue(1).IsRequired();
 
             entity.HasIndex(u => u.Email).IsUnique();
 

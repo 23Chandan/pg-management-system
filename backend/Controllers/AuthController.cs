@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,9 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "User account is inactive." });
         }
 
+        user.LastActivityAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
         var (ownerId, propertyIds) = await ResolveUserScopeAsync(user.Id, user.Role, user.ParentOwnerId, user.PropertyId);
 
         var (token, expiresAt) = _jwtTokenService.GenerateToken(user, ownerId, propertyIds);
@@ -62,6 +66,86 @@ public class AuthController : ControllerBase
                 OwnerId: ownerId,
                 PropertyIds: propertyIds,
                 IsActive: user.IsActive)));
+    }
+
+    [HttpPost("logout")]
+    [Authorize]
+    public async Task<IActionResult> Logout()
+    {
+        var userId = ResolveCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized(new { message = "Invalid user context." });
+        }
+
+        var user = await _db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Id == userId.Value);
+
+        if (user is not null)
+        {
+            user.TokenVersion += 1;
+            user.LastActivityAtUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
+
+        return Ok(new { message = "Logged out successfully." });
+    }
+
+    [HttpPost("refresh")]
+    [Authorize]
+    public async Task<ActionResult<LoginResponse>> Refresh()
+    {
+        var userId = ResolveCurrentUserId();
+        var tvRaw = User.FindFirstValue("tv");
+
+        if (!userId.HasValue || !int.TryParse(tvRaw, out var tokenVersion))
+        {
+            return Unauthorized(new { message = "Session has been logged out or revoked." });
+        }
+
+        var user = await _db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Id == userId.Value);
+
+        if (user is null || !user.IsActive || user.TokenVersion != tokenVersion)
+        {
+            return Unauthorized(new { message = "Session has been logged out or revoked." });
+        }
+
+        user.LastActivityAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        var (dbOwnerId, propertyIds) = await ResolveUserScopeAsync(user.Id, user.Role, user.ParentOwnerId, user.PropertyId);
+        var effectiveOwnerId = user.Role == UserRole.SuperAdmin
+            ? _tenantContext.EffectiveOwnerId
+            : dbOwnerId;
+
+        var (token, expiresAt) = _jwtTokenService.GenerateToken(user, effectiveOwnerId, propertyIds);
+
+        return Ok(new LoginResponse(
+            Token: token,
+            ExpiresAt: expiresAt,
+            User: new AuthenticatedUserDto(
+                Id: user.Id,
+                FullName: user.FullName,
+                Email: user.Email,
+                Phone: user.Phone,
+                Role: user.Role,
+                OwnerId: effectiveOwnerId,
+                PropertyIds: propertyIds,
+                IsActive: user.IsActive)));
+    }
+
+    private int? ResolveCurrentUserId()
+    {
+        if (_tenantContext.CurrentUserId.HasValue)
+        {
+            return _tenantContext.CurrentUserId.Value;
+        }
+
+        var raw = User.FindFirstValue("UserId") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return int.TryParse(raw, out var parsed) ? parsed : null;
     }
 
     [HttpGet("me")]

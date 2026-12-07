@@ -220,7 +220,43 @@
             <h6 class="fw-bold mb-3">
                 <i class="bi bi-whatsapp me-2 text-success"></i>Guest Self-Onboarding Invites (<%= invitesList.length %>)
             </h6>
-            <div class="table-responsive">
+            <!-- Mobile Self-Onboarding Invite Cards (< 768px) -->
+            <div class="d-md-none d-flex flex-column gap-3">
+                <% if (invitesList.length === 0) { %>
+                    <div class="text-center text-muted small py-3">No WhatsApp self-onboarding invites sent yet.</div>
+                <% } else { %>
+                    <% invitesList.forEach(inv => {
+                        const rowWaMsg = `Welcome to ${inv.propertyName}, ${inv.guestName}! Your bed (${inv.roomNumber}-${inv.bedLabel}) is reserved. Please complete your registration here: ${inv.onboardingUrl}`;
+                        const rowWaUrl = inv.whatsappShareUrl || buildWhatsAppLink(inv.whatsAppNumber, rowWaMsg);
+                    %>
+                        <div class="pgms-mobile-summary-card">
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                <div>
+                                    <div class="fw-bold"><%= inv.guestName %></div>
+                                    <div class="small text-muted"><%= inv.whatsAppNumber %> · Room <%= inv.roomNumber %> · <%= inv.bedLabel %></div>
+                                </div>
+                                <span class="status-pill <%= inv.onboardingStatus === 'Completed' ? 'pill-Paid' : (inv.onboardingStatus === 'Cancelled' ? 'pill-Cancelled' : 'pill-Reserved') %>">
+                                    <%= inv.onboardingStatus %>
+                                </span>
+                            </div>
+                            <div class="d-flex justify-content-between small mb-3">
+                                <span>Check-In: <strong><%= inv.checkInDate %></strong></span>
+                                <strong class="text-primary">&#8377;<%= Number(inv.initialPayableAmount).toFixed(0) %></strong>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <% if (inv.onboardingStatus === 'PendingSelfRegistration' && rowWaUrl) { %>
+                                    <a href="<%= rowWaUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm flex-fill fw-semibold">
+                                        <i class="bi bi-whatsapp me-1"></i>WhatsApp
+                                    </a>
+                                <% } %>
+                                <a href="<%= inv.onboardingUrl %>" target="_blank" class="btn btn-outline-primary btn-sm flex-fill">Open Link</a>
+                            </div>
+                        </div>
+                    <% }) %>
+                <% } %>
+            </div>
+
+            <div class="table-responsive d-none d-md-block">
                 <table class="table table-hover align-middle mb-0 small">
                     <thead class="table-light">
                         <tr>

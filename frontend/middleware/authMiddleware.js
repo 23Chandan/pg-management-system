@@ -20,9 +20,39 @@ function getDashboardPathForRole(role) {
     }
 }
 
+function noCacheProtectedRoutes(req, res, next) {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    next();
+}
+
+function handleApiUnauthorized(err, req, res) {
+    if (err?.response?.status !== 401) {
+        return false;
+    }
+
+    res.clearCookie(TOKEN_COOKIE, clearCookieOptions());
+    res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
+
+    if (!res.headersSent) {
+        if (req.headers.accept?.includes('application/json') || req.xhr) {
+            res.status(401).json({
+                message: 'Session expired. Please sign in again.',
+                redirectTo: '/login?msg=session_expired'
+            });
+        } else {
+            res.redirect('/login?msg=session_expired');
+        }
+    }
+
+    return true;
+}
+
 async function attachUserIfPresent(req, res, next) {
     res.locals.user = null;
     res.locals.selectedOwnerId = null;
+    req.sessionExpired = false;
 
     const token = req.cookies?.[TOKEN_COOKIE];
     if (!token) {
@@ -47,6 +77,7 @@ async function attachUserIfPresent(req, res, next) {
         if (err.response?.status === 401) {
             res.clearCookie(TOKEN_COOKIE, clearCookieOptions());
             res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
+            req.sessionExpired = true;
         }
     }
 
@@ -54,9 +85,16 @@ async function attachUserIfPresent(req, res, next) {
 }
 
 function requireAuth(req, res, next) {
+    noCacheProtectedRoutes(req, res, () => {});
     if (!req.user || !req.authToken) {
         if (req.headers.accept?.includes('application/json') || req.xhr) {
-            return res.status(401).json({ message: 'Authentication required.' });
+            return res.status(401).json({
+                message: req.sessionExpired ? 'Session expired. Please sign in again.' : 'Authentication required.',
+                redirectTo: req.sessionExpired ? '/login?msg=session_expired' : '/login'
+            });
+        }
+        if (req.sessionExpired) {
+            return res.redirect('/login?msg=session_expired');
         }
         setFlash(res, 'warning', 'Please sign in to continue.');
         return res.redirect('/login');
@@ -86,6 +124,8 @@ module.exports = {
     cookieOptions,
     clearCookieOptions,
     getDashboardPathForRole,
+    noCacheProtectedRoutes,
+    handleApiUnauthorized,
     attachUserIfPresent,
     requireAuth,
     requireRole

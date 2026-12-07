@@ -117,12 +117,48 @@
     <div class="row g-4 mb-4">
         <!-- Owner Approval & Subscription Table -->
         <div class="col-lg-8">
-            <div class="pro-card p-3 h-100">
+            <div class="pro-card p-3 p-md-4 h-100">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h6 class="fw-bold mb-0"><i class="bi bi-shield-check me-2 text-primary"></i>Owner Approval &amp; Subscription Accounts</h6>
                     <a href="/admin?tab=owners" class="btn btn-outline-primary btn-sm">Manage Team</a>
                 </div>
-                <div class="table-responsive">
+                <div class="d-md-none d-flex flex-column gap-3">
+                    <% if (owners.length === 0) { %>
+                        <div class="text-center text-muted small py-3">No PG owners registered yet.</div>
+                    <% } else { %>
+                        <% owners.forEach(o => { %>
+                            <div class="pgms-mobile-summary-card">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                    <div>
+                                        <div class="fw-bold">#<%= o.id %> · <%= o.fullName %></div>
+                                        <div class="small text-muted"><%= o.email %> · <%= o.phone %></div>
+                                    </div>
+                                    <span class="status-pill <%= o.isActive ? 'pill-Available' : 'pill-Maintenance' %>">
+                                        <%= o.isActive ? 'Active' : 'Inactive' %>
+                                    </span>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2 mt-2">
+                                    <form method="POST" action="/admin/select-owner" class="m-0 flex-fill">
+                                        <input type="hidden" name="ownerId" value="<%= o.id %>" />
+                                        <button type="submit" class="btn btn-outline-primary btn-sm w-100">Impersonate</button>
+                                    </form>
+                                    <button type="button" class="btn btn-outline-success btn-sm flex-fill"
+                                        data-bs-toggle="modal" data-bs-target="#assignGuestModal"
+                                        data-owner-id="<%= o.id %>" data-owner-name="<%= o.fullName %>">
+                                        Assign Guest
+                                    </button>
+                                    <form method="POST" action="/admin/users/<%= o.id %>/status" class="m-0 flex-fill">
+                                        <input type="hidden" name="isActive" value="<%= !o.isActive %>" />
+                                        <button type="submit" class="btn btn-sm w-100 <%= o.isActive ? 'btn-outline-warning' : 'btn-outline-success' %>">
+                                            <%= o.isActive ? 'Suspend' : 'Approve' %>
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        <% }) %>
+                    <% } %>
+                </div>
+                <div class="table-responsive d-none d-md-block">
                     <table class="table table-hover align-middle mb-0 small">
                         <thead class="table-light">
                             <tr><th>Owner</th><th>Contact</th><th>Plan</th><th>Status</th><th class="text-end">Actions</th></tr>
@@ -203,32 +239,56 @@
         <div class="col-lg-5">
             <div class="pro-card p-4 mb-4">
                 <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-2 text-primary"></i>Create PG Owner</h6>
-                <form method="POST" action="/admin/owners" class="row g-2">
-                    <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Owner Full Name" required /></div>
-                    <div class="col-md-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
-                    <div class="col-md-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                    <div class="col-12"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password (min 6 chars)" required /></div>
-                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100">Create PG Owner</button></div>
+                <form method="POST" action="/admin/owners" class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Owner Full Name <span class="text-danger">*</span></label>
+                        <input type="text" name="fullName" class="form-control form-control-sm" placeholder="Owner Full Name" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">Email <span class="text-danger">*</span></label>
+                        <input type="email" name="email" class="form-control form-control-sm" placeholder="owner@example.com" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">Phone <span class="text-danger">*</span></label>
+                        <input type="tel" name="phone" class="form-control form-control-sm" placeholder="+91..." required />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Password <span class="text-danger">*</span></label>
+                        <input type="password" name="password" class="form-control form-control-sm" placeholder="Min 6 chars" required />
+                    </div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Create PG Owner</button></div>
                 </form>
             </div>
 
             <div class="pro-card p-4">
                 <h6 class="fw-bold mb-3"><i class="bi bi-person-badge me-2 text-success"></i>Create PG Manager</h6>
-                <form method="POST" action="/admin/managers" class="row g-2">
+                <form method="POST" action="/admin/managers" class="row g-3">
                     <div class="col-12">
-                        <label class="form-label small mb-1">Target Owner</label>
+                        <label class="form-label small fw-semibold mb-1">Target Owner <span class="text-danger">*</span></label>
                         <select name="ownerId" class="form-select form-select-sm" required>
                             <% owners.forEach(o => { %>
                                 <option value="<%= o.id %>" <%= selectedOwnerId === o.id ? 'selected' : '' %>><%= o.fullName %></option>
                             <% }) %>
                         </select>
                     </div>
-                    <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Manager Name" required /></div>
-                    <div class="col-md-6"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
-                    <div class="col-md-6"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                    <div class="col-12"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password" required /></div>
                     <div class="col-12">
-                        <label class="form-label small mb-1">Assign Properties (in current scope)</label>
+                        <label class="form-label small fw-semibold mb-1">Manager Name <span class="text-danger">*</span></label>
+                        <input type="text" name="fullName" class="form-control form-control-sm" placeholder="Manager Name" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">Email <span class="text-danger">*</span></label>
+                        <input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">Phone <span class="text-danger">*</span></label>
+                        <input type="tel" name="phone" class="form-control form-control-sm" placeholder="Phone" required />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Password <span class="text-danger">*</span></label>
+                        <input type="password" name="password" class="form-control form-control-sm" placeholder="Password" required />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Assign Properties (in current scope)</label>
                         <div class="border rounded p-2" style="max-height: 120px; overflow-y: auto;">
                             <% properties.forEach(p => { %>
                                 <div class="form-check">
@@ -238,7 +298,7 @@
                             <% }) %>
                         </div>
                     </div>
-                    <div class="col-12"><button type="submit" class="btn btn-success btn-sm w-100">Create Manager</button></div>
+                    <div class="col-12"><button type="submit" class="btn btn-success btn-sm w-100 fw-semibold">Create Manager</button></div>
                 </form>
             </div>
         </div>
@@ -309,8 +369,9 @@
         <div class="col-lg-4">
             <div class="pro-card p-4 mb-4">
                 <h6 class="fw-bold mb-3"><i class="bi bi-building-add me-2 text-primary"></i>Create Property</h6>
-                <form method="POST" action="/admin/properties" class="row g-2">
+                <form method="POST" action="/admin/properties" class="row g-3">
                     <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">PG Owner <span class="text-danger">*</span></label>
                         <select name="ownerId" class="form-select form-select-sm" required>
                             <option value="">Select Owner...</option>
                             <% owners.forEach(o => { %>
@@ -318,11 +379,23 @@
                             <% }) %>
                         </select>
                     </div>
-                    <div class="col-12"><input type="text" name="name" class="form-control form-control-sm" placeholder="Property Name" required /></div>
-                    <div class="col-12"><input type="text" name="address" class="form-control form-control-sm" placeholder="Address" required /></div>
-                    <div class="col-md-6"><input type="text" name="city" class="form-control form-control-sm" placeholder="City" required /></div>
-                    <div class="col-md-6"><input type="text" name="gstin" class="form-control form-control-sm" placeholder="GSTIN (optional)" /></div>
-                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100">Create Property</button></div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Property Name <span class="text-danger">*</span></label>
+                        <input type="text" name="name" class="form-control form-control-sm" placeholder="Property Name" required />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Address <span class="text-danger">*</span></label>
+                        <input type="text" name="address" class="form-control form-control-sm" placeholder="Address" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">City <span class="text-danger">*</span></label>
+                        <input type="text" name="city" class="form-control form-control-sm" placeholder="City" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">GSTIN (optional)</label>
+                        <input type="text" name="gstin" class="form-control form-control-sm" placeholder="Optional" />
+                    </div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Create Property</button></div>
                 </form>
             </div>
 

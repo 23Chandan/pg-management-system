@@ -1,0 +1,14 @@
+<div class="theme-pill-group" data-theme-toggle role="group" aria-label="Color theme">
+    <button type="button" class="theme-pill-btn" data-theme-value="light" aria-pressed="false" title="Light theme">
+        <i class="bi bi-sun-fill"></i>
+        <span class="<%= typeof compactTheme !== 'undefined' && compactTheme ? 'd-none d-xl-inline' : '' %>">Light</span>
+    </button>
+    <button type="button" class="theme-pill-btn" data-theme-value="dark" aria-pressed="false" title="Dark theme">
+        <i class="bi bi-moon-stars-fill"></i>
+        <span class="<%= typeof compactTheme !== 'undefined' && compactTheme ? 'd-none d-xl-inline' : '' %>">Dark</span>
+    </button>
+    <button type="button" class="theme-pill-btn" data-theme-value="system" aria-pressed="false" title="Follow system theme">
+        <i class="bi bi-circle-half"></i>
+        <span class="<%= typeof compactTheme !== 'undefined' && compactTheme ? 'd-none d-xl-inline' : '' %>">Auto</span>
+    </button>
+</div>

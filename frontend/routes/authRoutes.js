@@ -5,27 +5,43 @@ const {
     ADMIN_OWNER_COOKIE,
     cookieOptions,
     clearCookieOptions,
-    getDashboardPathForRole
+    getDashboardPathForRole,
+    noCacheProtectedRoutes,
+    handleApiUnauthorized,
+    requireAuth
 } = require('../middleware/authMiddleware');
 const { setFlash, setPaidReceipt } = require('../middleware/flash');
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
+router.get('/', noCacheProtectedRoutes, (req, res) => {
     if (req.user) {
         return res.redirect(getDashboardPathForRole(req.user.role));
     }
     return res.redirect('/login');
 });
 
-router.get('/login', (req, res) => {
+router.get('/login', noCacheProtectedRoutes, (req, res) => {
     if (req.user) {
         return res.redirect(getDashboardPathForRole(req.user.role));
     }
-    return res.render('auth/login', { title: 'Sign In' });
+    const msg = String(req.query.msg || '').trim();
+    let statusBanner = null;
+    if (msg === 'logged_out') {
+        statusBanner = {
+            type: 'info',
+            message: 'You have been logged out securely. Please sign in again.'
+        };
+    } else if (msg === 'session_expired') {
+        statusBanner = {
+            type: 'warning',
+            message: 'You were logged out due to 10 minutes of inactivity.'
+        };
+    }
+    return res.render('auth/login', { title: 'Sign In', statusBanner });
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', noCacheProtectedRoutes, async (req, res) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
@@ -37,7 +53,7 @@ router.post('/login', async (req, res) => {
         const api = createApiClient();
         const { data } = await api.post('/api/auth/login', { email, password });
 
-        res.cookie(TOKEN_COOKIE, data.token, cookieOptions());
+        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(10 * 60 * 1000));
         res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
 
         setFlash(res, 'success', `Welcome back, ${data.user.fullName}!`);
@@ -48,11 +64,54 @@ router.post('/login', async (req, res) => {
     }
 });
 
-router.post('/logout', (req, res) => {
+async function handleLogout(req, res) {
+    const token = req.authToken || req.cookies?.[TOKEN_COOKIE];
+    if (token) {
+        try {
+            const api = createApiClient(token, req.selectedOwnerId);
+            await api.post('/api/auth/logout');
+        } catch {
+            // Complete cookie clearing and redirect even if token already expired or API is unreachable
+        }
+    }
+
     res.clearCookie(TOKEN_COOKIE, clearCookieOptions());
     res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
-    setFlash(res, 'info', 'You have been signed out.');
-    return res.redirect('/login');
+
+    const reason = String(req.query.reason || req.body?.reason || '').trim().toLowerCase();
+    const redirectTarget = reason === 'timeout'
+        ? '/login?msg=session_expired'
+        : '/login?msg=logged_out';
+
+    if (req.headers.accept?.includes('application/json') || req.xhr) {
+        return res.json({ ok: true, redirectTo: redirectTarget });
+    }
+    return res.redirect(redirectTarget);
+}
+
+router.post('/logout', noCacheProtectedRoutes, handleLogout);
+router.get('/logout', noCacheProtectedRoutes, handleLogout);
+
+router.post('/session/keepalive', noCacheProtectedRoutes, requireAuth, async (req, res) => {
+    try {
+        const api = createApiClient(req.authToken, req.selectedOwnerId);
+        const { data } = await api.post('/api/auth/refresh');
+
+        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(10 * 60 * 1000));
+        if (req.cookies?.[ADMIN_OWNER_COOKIE]) {
+            res.cookie(ADMIN_OWNER_COOKIE, String(req.cookies[ADMIN_OWNER_COOKIE]), cookieOptions(10 * 60 * 1000));
+        }
+
+        return res.json({
+            ok: true,
+            expiresAt: data.expiresAt
+        });
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        return res.status(err.response?.status || 500).json({
+            message: extractApiError(err, 'Unable to refresh session.')
+        });
+    }
 });
 
 router.get('/payments/cashfree-link/return', async (req, res) => {

@@ -139,6 +139,75 @@ public class GuestsController : ControllerBase
         return Ok(stays.Select(DomainMappers.ToGuestStayDto).ToList());
     }
 
+    [HttpPut("my-profile")]
+    [Authorize(Roles = "Guest")]
+    public async Task<ActionResult<object>> UpdateMyProfile([FromBody] UpdateGuestProfileRequest request)
+    {
+        var guestUserId = _tenantContext.CurrentUserId!.Value;
+        var user = await _db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Id == guestUserId);
+
+        if (user is null)
+        {
+            return NotFound(new { message = "Guest account not found." });
+        }
+
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        if (!string.Equals(user.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase))
+        {
+            var emailTaken = await _db.Users
+                .IgnoreQueryFilters()
+                .AnyAsync(u => u.Id != user.Id && u.Email.ToLower() == normalizedEmail);
+            if (emailTaken)
+            {
+                return Conflict(new { message = "Another account already uses this email address." });
+            }
+            user.Email = normalizedEmail;
+        }
+
+        user.Phone = request.Phone.Trim();
+
+        var activeStay = await _db.GuestStays
+            .Include(s => s.Property)
+            .Include(s => s.Bed)
+                .ThenInclude(b => b!.Room)
+            .Include(s => s.GuestUser)
+            .Where(s => s.GuestUserId == guestUserId && s.IsActive)
+            .OrderByDescending(s => s.CheckInDate)
+            .FirstOrDefaultAsync();
+
+        if (activeStay is not null)
+        {
+            activeStay.EmergencyContactName = string.IsNullOrWhiteSpace(request.EmergencyContactName)
+                ? null
+                : request.EmergencyContactName.Trim();
+            activeStay.EmergencyContactPhone = string.IsNullOrWhiteSpace(request.EmergencyContactPhone)
+                ? null
+                : request.EmergencyContactPhone.Trim();
+            activeStay.IdProofType = string.IsNullOrWhiteSpace(request.IdProofType)
+                ? activeStay.IdProofType
+                : request.IdProofType.Trim();
+            activeStay.IdProofNumber = string.IsNullOrWhiteSpace(request.IdProofNumber)
+                ? activeStay.IdProofNumber
+                : request.IdProofNumber.Trim();
+            if (!string.IsNullOrWhiteSpace(request.IdProofUrl))
+            {
+                activeStay.IdProofUrl = request.IdProofUrl.Trim();
+            }
+        }
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            message = "Profile and KYC details updated successfully.",
+            phone = user.Phone,
+            email = user.Email,
+            stay = activeStay is null ? null : DomainMappers.ToGuestStayDto(activeStay)
+        });
+    }
+
     [HttpGet("stays")]
     [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
     public async Task<ActionResult<List<GuestStayDto>>> GetStays(

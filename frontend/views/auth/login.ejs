@@ -26,6 +26,14 @@
                 <h3 class="fw-bold mb-1">Sign in to PGMS</h3>
                 <p class="text-muted small mb-4">JWT session is stored securely via HTTP-only cookies.</p>
 
+                <% if (typeof statusBanner !== 'undefined' && statusBanner && statusBanner.message) { %>
+                    <div class="alert alert-<%= statusBanner.type || 'info' %> alert-dismissible fade show shadow-sm" role="alert">
+                        <i class="bi <%= statusBanner.type === 'warning' ? 'bi-clock-history' : 'bi-shield-check' %> me-2"></i>
+                        <%= statusBanner.message %>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
+                <% } %>
+
                 <%- include('../partials/alerts') %>
 
                 <form method="POST" action="/login" id="loginForm">

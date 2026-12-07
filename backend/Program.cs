@@ -76,7 +76,38 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAudience = jwtSection["Audience"],
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
             RoleClaimType = ClaimTypes.Role,
-            NameClaimType = ClaimTypes.Name
+            NameClaimType = ClaimTypes.Name,
+            ClockSkew = TimeSpan.Zero
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var userIdRaw = context.Principal?.FindFirstValue("UserId")
+                    ?? context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                var tvRaw = context.Principal?.FindFirstValue("tv");
+
+                if (!int.TryParse(userIdRaw, out var userId) ||
+                    !int.TryParse(tvRaw, out var tokenVersion))
+                {
+                    context.Fail("Session has been logged out or revoked.");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var currentUser = await db.Users
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(u => u.Id == userId)
+                    .Select(u => new { u.TokenVersion, u.IsActive })
+                    .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                if (currentUser is null || !currentUser.IsActive || currentUser.TokenVersion != tokenVersion)
+                {
+                    context.Fail("Session has been logged out or revoked.");
+                }
+            }
         };
     });
 

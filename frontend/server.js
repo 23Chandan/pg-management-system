@@ -25,7 +25,11 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 
 const { flashMiddleware } = require('./middleware/flash');
-const { attachUserIfPresent } = require('./middleware/authMiddleware');
+const {
+    attachUserIfPresent,
+    noCacheProtectedRoutes,
+    handleApiUnauthorized
+} = require('./middleware/authMiddleware');
 const { buildWhatsAppLink, normalizeWhatsAppPhone } = require('./services/whatsappHelper');
 
 const authRoutes = require('./routes/authRoutes');
@@ -55,11 +59,12 @@ app.use(attachUserIfPresent);
 
 app.use('/', authRoutes);
 app.use('/', publicRoutes);
-app.use('/admin', adminRoutes);
-app.use('/owner', ownerRoutes);
-app.use('/manager', managerRoutes);
-app.use('/guest', guestRoutes);
-app.use('/ops', opsRoutes);
+app.use('/admin', noCacheProtectedRoutes, adminRoutes);
+app.use('/owner', noCacheProtectedRoutes, ownerRoutes);
+app.use('/manager', noCacheProtectedRoutes, managerRoutes);
+app.use('/guest', noCacheProtectedRoutes, guestRoutes);
+app.use('/ops', noCacheProtectedRoutes, opsRoutes);
+app.use(['/rooms', '/guests', '/billing'], noCacheProtectedRoutes);
 
 app.use((req, res) => {
     res.status(404).render('error', {
@@ -70,6 +75,7 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
+    if (handleApiUnauthorized(err, req, res)) return;
     console.error('Unhandled BFF error:', err);
     res.status(500).render('error', {
         title: 'Server Error',

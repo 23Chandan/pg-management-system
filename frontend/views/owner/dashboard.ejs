@@ -170,15 +170,36 @@
         <div class="col-lg-4">
             <div class="pro-card p-4 mb-4">
                 <h6 class="fw-bold mb-3"><i class="bi bi-building-add me-2 text-primary"></i>Add Property</h6>
-                <form method="POST" action="/owner/properties" class="row g-2">
-                    <div class="col-12"><input type="text" name="name" class="form-control form-control-sm" placeholder="Property Name" required /></div>
-                    <div class="col-12"><input type="text" name="address" class="form-control form-control-sm" placeholder="Full Address" required /></div>
-                    <div class="col-md-6"><input type="text" name="city" class="form-control form-control-sm" placeholder="City" required /></div>
-                    <div class="col-md-6"><input type="text" name="gstin" class="form-control form-control-sm" placeholder="GSTIN (optional)" /></div>
-                    <div class="col-12"><input type="text" name="propertyCode" class="form-control form-control-sm" placeholder="QR Code Slug (auto if blank, e.g. SUNRISE-PG)" /></div>
-                    <div class="col-md-6"><input type="text" name="razorpayKeyId" class="form-control form-control-sm" placeholder="Razorpay Key ID (opt)" /></div>
-                    <div class="col-md-6"><input type="text" name="razorpayKeySecret" class="form-control form-control-sm" placeholder="Razorpay Secret (opt)" /></div>
-                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100">Create Property</button></div>
+                <form method="POST" action="/owner/properties" class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Property Name <span class="text-danger">*</span></label>
+                        <input type="text" name="name" class="form-control form-control-sm" placeholder="e.g. Sunrise Comfort PG" required />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Full Address <span class="text-danger">*</span></label>
+                        <input type="text" name="address" class="form-control form-control-sm" placeholder="Street, Area, Landmark" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">City <span class="text-danger">*</span></label>
+                        <input type="text" name="city" class="form-control form-control-sm" placeholder="Bengaluru" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">GSTIN (optional)</label>
+                        <input type="text" name="gstin" class="form-control form-control-sm" placeholder="29ABCDE1234F1Z5" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">QR Code Slug (optional)</label>
+                        <input type="text" name="propertyCode" class="form-control form-control-sm" placeholder="Auto if blank, e.g. SUNRISE-PG" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">Razorpay Key ID</label>
+                        <input type="text" name="razorpayKeyId" class="form-control form-control-sm" placeholder="Optional" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold mb-1">Razorpay Secret</label>
+                        <input type="text" name="razorpayKeySecret" class="form-control form-control-sm" placeholder="Optional" />
+                    </div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Create Property</button></div>
                 </form>
             </div>
 
@@ -222,11 +243,23 @@
         <div class="col-lg-4">
             <div class="pro-card p-4">
                 <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-2 text-primary"></i>Create PG Manager</h6>
-                <form method="POST" action="/owner/managers" class="row g-2">
-                    <div class="col-12"><input type="text" name="fullName" class="form-control form-control-sm" placeholder="Full Name" required /></div>
-                    <div class="col-12"><input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required /></div>
-                    <div class="col-12"><input type="text" name="phone" class="form-control form-control-sm" placeholder="Phone" required /></div>
-                    <div class="col-12"><input type="password" name="password" class="form-control form-control-sm" placeholder="Password (min 6)" required /></div>
+                <form method="POST" action="/owner/managers" class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Full Name <span class="text-danger">*</span></label>
+                        <input type="text" name="fullName" class="form-control form-control-sm" placeholder="Manager Name" required />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Email <span class="text-danger">*</span></label>
+                        <input type="email" name="email" class="form-control form-control-sm" placeholder="manager@example.com" required />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Phone <span class="text-danger">*</span></label>
+                        <input type="tel" name="phone" class="form-control form-control-sm" placeholder="+91 98765 43210" required />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Password <span class="text-danger">*</span></label>
+                        <input type="password" name="password" class="form-control form-control-sm" placeholder="Minimum 6 characters" required />
+                    </div>
                     <div class="col-12">
                         <label class="form-label small fw-semibold mb-1">Assign Properties</label>
                         <div class="border rounded p-2">
@@ -238,7 +271,7 @@
                             <% }) %>
                         </div>
                     </div>
-                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100">Create Manager</button></div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Create Manager</button></div>
                 </form>
             </div>
         </div>
@@ -277,9 +310,45 @@
 <% } else if (activeTab === 'bookings') { %>
     <div class="row g-4">
         <div class="col-12">
-            <div class="pro-card p-3">
+            <div class="pro-card p-3 p-md-4">
                 <h6 class="fw-bold mb-3">Advance Bookings (<%= bookings.length %>)</h6>
-                <div class="table-responsive">
+                <div class="d-md-none d-flex flex-column gap-3">
+                    <% if (bookings.length === 0) { %>
+                        <div class="text-center text-muted small py-3">No advance bookings yet.</div>
+                    <% } else { %>
+                        <% bookings.forEach(b => { %>
+                            <div class="pgms-mobile-summary-card">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                    <div>
+                                        <div class="fw-bold"><%= b.guestName %></div>
+                                        <div class="small text-muted"><%= b.guestPhone %> · <%= b.propertyName %></div>
+                                    </div>
+                                    <span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span>
+                                </div>
+                                <div class="row g-2 small mb-3">
+                                    <div class="col-6"><span class="text-muted d-block">Bed</span><strong>Room <%= b.roomNumber %> · <%= b.bedLabel %></strong></div>
+                                    <div class="col-6"><span class="text-muted d-block">Expected</span><strong><%= b.expectedCheckInDate %></strong></div>
+                                    <div class="col-6"><span class="text-muted d-block">Token</span><strong>&#8377;<%= Number(b.tokenAmount).toFixed(2) %></strong></div>
+                                    <div class="col-6"><span class="text-muted d-block">Payment</span><span class="status-pill pill-<%= b.paymentStatus %>"><%= b.paymentStatus %></span></div>
+                                </div>
+                                <% if (b.bookingStatus === 'Pending' || b.bookingStatus === 'Confirmed') { %>
+                                    <div class="d-flex gap-2">
+                                        <button type="button" class="btn btn-success btn-sm flex-fill"
+                                            data-bs-toggle="modal" data-bs-target="#convertBookingModal"
+                                            data-booking-id="<%= b.id %>" data-bed-label="<%= b.bedLabel %>"
+                                            data-guest-name="<%= b.guestName %>" data-guest-phone="<%= b.guestPhone %>"
+                                            data-token-amount="<%= b.tokenAmount %>">Check-In</button>
+                                        <form method="POST" action="/ops/bookings/<%= b.id %>/cancel" class="m-0 flex-fill">
+                                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                            <button type="submit" class="btn btn-outline-danger btn-sm w-100">Cancel</button>
+                                        </form>
+                                    </div>
+                                <% } %>
+                            </div>
+                        <% }) %>
+                    <% } %>
+                </div>
+                <div class="table-responsive d-none d-md-block">
                     <table class="table table-hover align-middle mb-0 small">
                         <thead class="table-light"><tr><th>Guest</th><th>Property / Bed</th><th>Expected</th><th>Token</th><th>Payment</th><th>Status</th><th class="text-end">Action</th></tr></thead>
                         <tbody>
@@ -312,14 +381,51 @@
             </div>
         </div>
         <div class="col-12">
-            <div class="pro-card p-3">
-                <h6 class="fw-bold mb-3">Registered Guests (<%= guests.length %>)</h6>
-                <div class="table-responsive">
+            <div class="pro-card p-3 p-md-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="fw-bold mb-0">Registered Guests (<%= guests.length %>)</h6>
+                    <span class="small text-muted">Tap any guest for KYC, balance &amp; WhatsApp actions</span>
+                </div>
+                <div class="d-md-none d-flex flex-column gap-3">
+                    <% if (guests.length === 0) { %>
+                        <div class="text-center text-muted small py-3">No guests registered yet.</div>
+                    <% } else { %>
+                        <% guests.forEach(g => { %>
+                            <div class="pgms-mobile-summary-card" role="button" data-guest-drawer-trigger data-guest-id="<%= g.id %>">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                    <div>
+                                        <div class="fw-bold"><%= g.fullName %></div>
+                                        <div class="small text-muted"><%= g.phone %> · <%= g.email %></div>
+                                    </div>
+                                    <span class="status-pill <%= g.activeStay ? 'pill-Occupied' : 'pill-Maintenance' %>">
+                                        <%= g.activeStay ? g.activeStay.bedLabel : 'Unassigned' %>
+                                    </span>
+                                </div>
+                                <% if (g.activeStay) { %>
+                                    <div class="small text-muted mb-2"><%= g.activeStay.propertyName %> · Rent &#8377;<%= Number(g.activeStay.agreedMonthlyRent).toFixed(0) %>/mo</div>
+                                <% } %>
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-outline-primary btn-sm flex-fill" data-guest-drawer-btn data-guest-id="<%= g.id %>">
+                                        <i class="bi bi-person-lines-fill me-1"></i>Details
+                                    </button>
+                                    <% if (g.activeStay) { %>
+                                        <button type="button" class="btn btn-outline-danger btn-sm flex-fill"
+                                            data-bs-toggle="modal" data-bs-target="#checkOutModal"
+                                            data-stay-id="<%= g.activeStay.id %>" data-guest-name="<%= g.fullName %>"
+                                            data-bed-label="<%= g.activeStay.bedLabel %>"
+                                            data-deposit-paid="<%= g.activeStay.depositPaid %>">Check-Out</button>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }) %>
+                    <% } %>
+                </div>
+                <div class="table-responsive d-none d-md-block">
                     <table class="table table-hover align-middle mb-0 small">
                         <thead class="table-light"><tr><th>Name</th><th>Contact</th><th>Current Bed</th><th>Monthly Rent</th><th class="text-end">Action</th></tr></thead>
                         <tbody>
                             <% guests.forEach(g => { %>
-                                <tr>
+                                <tr style="cursor: pointer;" data-guest-drawer-trigger data-guest-id="<%= g.id %>">
                                     <td class="fw-semibold"><%= g.fullName %></td>
                                     <td><%= g.email %><div class="text-muted"><%= g.phone %></div></td>
                                     <td>
@@ -329,7 +435,8 @@
                                         <% } %>
                                     </td>
                                     <td><%= g.activeStay ? `INR ${Number(g.activeStay.agreedMonthlyRent).toFixed(2)}` : '-' %></td>
-                                    <td class="text-end">
+                                    <td class="text-end text-nowrap">
+                                        <button type="button" class="btn btn-outline-primary btn-sm" data-guest-drawer-btn data-guest-id="<%= g.id %>">Details</button>
                                         <% if (g.activeStay) { %>
                                             <button type="button" class="btn btn-outline-danger btn-sm"
                                                 data-bs-toggle="modal" data-bs-target="#checkOutModal"

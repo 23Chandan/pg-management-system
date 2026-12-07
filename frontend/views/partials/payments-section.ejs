@@ -112,7 +112,72 @@
             </form>
         </div>
     </div>
-    <div class="table-responsive">
+    <!-- Mobile Payment Cards (< 768px) -->
+    <div class="d-md-none p-3 d-flex flex-column gap-3">
+        <% if (payList.length === 0) { %>
+            <div class="text-center text-muted small py-3">No booking or registration payment records match the selected filters.</div>
+        <% } else { %>
+            <% payList.forEach(p => {
+                const waDigits = normalizeWaPhone(p.guestPhone);
+                const waText = p.paymentMode === 'Online' && p.paymentLink
+                    ? `Hello ${p.guestName}, reminder for your pending ${formatType(p.paymentType)} payment of INR ${Number(p.amount).toFixed(2)} (${p.propertyName}). Pay here: ${p.paymentLink}`
+                    : `Hello ${p.guestName}, reminder for your pending ${formatType(p.paymentType)} cash payment of INR ${Number(p.amount).toFixed(2)} (${p.propertyName}).`;
+            %>
+                <div class="pgms-mobile-summary-card">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <div>
+                            <div class="fw-bold"><%= p.guestName %></div>
+                            <div class="small text-muted"><%= p.propertyName %> · <%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Pre-Registration' %></div>
+                        </div>
+                        <span class="status-pill pill-<%= p.paymentStatus %>"><%= p.paymentStatus %></span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center small mb-3">
+                        <span><%= formatType(p.paymentType) %> · <strong><%= p.paymentMode %></strong></span>
+                        <strong class="fs-6">&#8377;<%= Number(p.amount).toFixed(2) %></strong>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <% if (p.paymentStatus === 'Pending') { %>
+                            <% if (p.paymentMode === 'Online') { %>
+                                <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/verify" class="m-0 flex-fill">
+                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                    <button type="submit" class="btn btn-primary btn-sm w-100">Verify</button>
+                                </form>
+                            <% } else { %>
+                                <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/mark-cash-paid" class="m-0 flex-fill">
+                                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                                    <button type="submit" class="btn btn-success btn-sm w-100">Mark Paid</button>
+                                </form>
+                            <% } %>
+                            <% if (waDigits) { %>
+                                <a href="https://wa.me/<%= waDigits %>?text=<%= encodeURIComponent(waText) %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-success btn-sm flex-fill">
+                                    <i class="bi bi-whatsapp me-1"></i>WhatsApp
+                                </a>
+                            <% } %>
+                        <% } else if (p.paymentStatus === 'Paid') { %>
+                            <button type="button" class="btn btn-outline-success btn-sm w-100"
+                                data-bs-toggle="modal" data-bs-target="#paymentReceiptModal"
+                                data-receipt-id="REC-<%= String(p.id).padStart(5, '0') %>"
+                                data-guest-name="<%= p.guestName %>"
+                                data-guest-phone="<%= p.guestPhone %>"
+                                data-guest-email="<%= p.guestEmail || '' %>"
+                                data-property-name="<%= p.propertyName %>"
+                                data-room-bed="<%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : 'Unassigned' %>"
+                                data-purpose="<%= formatType(p.paymentType) %>"
+                                data-amount="<%= Number(p.amount).toFixed(2) %>"
+                                data-mode="<%= p.paymentMode %>"
+                                data-tx-id="<%= p.transactionId || (p.paymentMode === 'Cash' ? 'Cash Payment' : p.cashfreeLinkId || '-') %>"
+                                data-paid-date="<%= p.paidDate ? new Date(p.paidDate).toLocaleString() : new Date(p.createdAt).toLocaleString() %>"
+                                data-status="<%= p.paymentStatus %>">
+                                <i class="bi bi-printer me-1"></i>Receipt
+                            </button>
+                        <% } %>
+                    </div>
+                </div>
+            <% }) %>
+        <% } %>
+    </div>
+
+    <div class="table-responsive d-none d-md-block">
         <table class="table table-hover align-middle mb-0 small">
             <thead class="table-light">
                 <tr>

@@ -58,7 +58,57 @@
     <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
         <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2"></i>Rent Invoices (<%= invoices.length %>)</h6>
     </div>
-    <div class="table-responsive">
+    <!-- Mobile Invoice Summary Cards (< 768px) -->
+    <div class="d-md-none p-3 d-flex flex-column gap-3">
+        <% if (!invoices || invoices.length === 0) { %>
+            <div class="text-center text-muted small py-3">No invoices generated yet.</div>
+        <% } else { %>
+            <% invoices.forEach(inv => {
+                const invWaDigits = normalizeBillingWaPhone(inv.guestPhone);
+                const invWaMsg = `Hello ${inv.guestName}, friendly reminder: your rent of INR ${Number(inv.balanceDue).toFixed(2)} for ${inv.billingMonth} (${inv.propertyName}, Bed ${inv.bedLabel}) is due on ${inv.dueDate}.`;
+            %>
+                <div class="pgms-mobile-summary-card">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <div>
+                            <div class="fw-bold"><%= inv.guestName %></div>
+                            <div class="small text-muted"><%= inv.billingMonth %> · <%= inv.propertyName %> · <%= inv.bedLabel %></div>
+                        </div>
+                        <span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span>
+                    </div>
+                    <div class="row g-2 small mb-3">
+                        <div class="col-4"><span class="text-muted d-block">Total</span><strong>&#8377;<%= Number(inv.totalAmount).toFixed(0) %></strong></div>
+                        <div class="col-4"><span class="text-muted d-block">Paid</span><strong class="text-success">&#8377;<%= Number(inv.amountPaid).toFixed(0) %></strong></div>
+                        <div class="col-4"><span class="text-muted d-block">Due</span><strong class="<%= inv.balanceDue > 0 ? 'text-danger' : 'text-success' %>">&#8377;<%= Number(inv.balanceDue).toFixed(0) %></strong></div>
+                    </div>
+                    <% if (inv.status !== 'Paid') { %>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-success btn-sm flex-fill"
+                                data-bs-toggle="modal" data-bs-target="#manualPaymentModal"
+                                data-invoice-id="<%= inv.id %>" data-guest-name="<%= inv.guestName %>"
+                                data-billing-month="<%= inv.billingMonth %>" data-balance-due="<%= inv.balanceDue %>">
+                                Pay
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm flex-fill"
+                                data-bs-toggle="modal" data-bs-target="#editChargesModal"
+                                data-invoice-id="<%= inv.id %>" data-electricity="<%= inv.electricityCharges %>"
+                                data-other="<%= inv.otherCharges %>" data-late-fee="<%= inv.lateFee %>"
+                                data-discount="<%= inv.discount %>">
+                                Charges
+                            </button>
+                            <% if (invWaDigits) { %>
+                                <a href="https://wa.me/<%= invWaDigits %>?text=<%= encodeURIComponent(invWaMsg) %>"
+                                    target="_blank" rel="noopener noreferrer" class="btn btn-outline-success btn-sm flex-fill">
+                                    <i class="bi bi-whatsapp me-1"></i>WhatsApp
+                                </a>
+                            <% } %>
+                        </div>
+                    <% } %>
+                </div>
+            <% }) %>
+        <% } %>
+    </div>
+
+    <div class="table-responsive d-none d-md-block">
         <table class="table table-hover align-middle mb-0 small">
             <thead class="table-light">
                 <tr>
