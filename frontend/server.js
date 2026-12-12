@@ -33,6 +33,7 @@ const {
 } = require('./middleware/authMiddleware');
 const { csrfOriginCheck } = require('./middleware/csrfProtection');
 const { buildWhatsAppLink, normalizeWhatsAppPhone } = require('./services/whatsappHelper');
+const { getConfiguredBaseUrl, normalizeOrigin } = require('./services/appUrl');
 
 const authRoutes = require('./routes/authRoutes');
 const publicRoutes = require('./routes/publicRoutes');
@@ -43,15 +44,18 @@ const guestRoutes = require('./routes/guestRoutes');
 const opsRoutes = require('./routes/opsRoutes');
 
 const isProduction = activeEnv === 'production' || process.env.NODE_ENV === 'production';
+let startupExpectedOrigin = null;
 if (isProduction) {
-    const rawAppBaseUrl = (process.env.APP_BASE_URL || '').trim();
+    const rawAppBaseUrl = getConfiguredBaseUrl();
     if (!rawAppBaseUrl) {
-        throw new Error('APP_BASE_URL must be configured when running in production.');
+        throw new Error('APP_BASE_URL (or RENDER_EXTERNAL_URL on Render) must be configured when running in production.');
     }
-    try {
-        new URL(rawAppBaseUrl);
-    } catch {
-        throw new Error('APP_BASE_URL must be a valid absolute URL (e.g., https://pgms.example.com).');
+    startupExpectedOrigin = normalizeOrigin(rawAppBaseUrl);
+    if (!startupExpectedOrigin) {
+        throw new Error('APP_BASE_URL must be a valid absolute URL (e.g., https://pg-management-app-0byq.onrender.com).');
+    }
+    if (process.env.APP_BASE_URL) {
+        process.env.APP_BASE_URL = rawAppBaseUrl;
     }
 }
 
@@ -168,5 +172,8 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-    console.log(`PG Management Frontend BFF [${activeEnv}] listening on http://localhost:${PORT}`);
+    console.log(
+        `PG Management Frontend BFF [${activeEnv}] listening on http://localhost:${PORT} ` +
+        `(expectedOrigin=${startupExpectedOrigin || 'dynamic'})`
+    );
 });
