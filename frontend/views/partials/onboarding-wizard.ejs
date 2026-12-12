@@ -1,335 +1,525 @@
 <%
-    const availBedsList = occupancy && Array.isArray(occupancy.rooms)
-        ? occupancy.rooms.flatMap(r => r.beds
-            .filter(b => b.status === 'Available')
-            .map(b => ({
+    const basePath = (typeof navBasePath !== 'undefined' && navBasePath)
+        ? navBasePath
+        : (user && user.role === 'PgOwner' ? '/owner' : (user && user.role === 'SuperAdmin' ? '/admin' : '/manager'));
+
+    const allProperties = properties || [];
+    const defaultPropId = Number(filters?.propertyId || 0) || (allProperties[0]?.id || 0);
+    const allRooms = (occupancy && occupancy.rooms) ? occupancy.rooms : [];
+    const invites = onboardingInvites || [];
+
+    const totalVacantBeds = allRooms
+        .filter(r => r.hasBeds !== false)
+        .reduce((sum, r) => sum + (r.beds || []).filter(b => b.status === 'Vacant').length, 0);
+
+    const statusBadgeMeta = (status, refundRequired) => {
+        if (refundRequired) {
+            return { cls: 'bg-danger text-white', label: 'Refund Needed' };
+        }
+        switch (status) {
+            case 'LinkSent': return { cls: 'pill-Reserved', label: 'Link sent' };
+            case 'Opened': return { cls: 'pill-Reserved', label: 'Opened' };
+            case 'DetailsSubmitted': return { cls: 'bg-info bg-opacity-25 text-info border border-info border-opacity-25', label: 'Details submitted' };
+            case 'Paid': return { cls: 'pill-Available', label: 'Paid (Activating)' };
+            case 'Active': return { cls: 'pill-Available', label: 'Active' };
+            case 'Expired': return { cls: 'bg-secondary bg-opacity-25 text-secondary', label: 'Expired' };
+            case 'Cancelled': return { cls: 'pill-Overdue', label: 'Cancelled' };
+            default: return { cls: 'bg-secondary bg-opacity-25 text-secondary', label: status };
+        }
+    };
+
+    const isActionableStatus = (s) => ['LinkSent', 'Opened', 'DetailsSubmitted'].includes(s);
+    const refundFlagCount = invites.filter(i => i.refundRequired).length;
+    const activeInviteCount = invites.filter(i => isActionableStatus(i.onboardingStatus) || i.onboardingStatus === 'Paid').length;
+
+    const wizardPayload = {
+        basePath,
+        defaultPropertyId: defaultPropId,
+        properties: allProperties.map(p => ({ id: p.id, name: p.name, city: p.city || '' })),
+        rooms: allRooms.map(r => ({
+            id: r.id,
+            propertyId: r.propertyId,
+            propertyName: r.propertyName,
+            unitType: r.unitType || 'Room',
+            roomNumber: r.roomNumber,
+            floor: Number(r.floor ?? 0),
+            floorLabel: r.floorLabel || '',
+            hasBeds: r.hasBeds !== false,
+            sharingType: r.sharingType || '',
+            baseRent: Number(r.baseRent || 0),
+            securityDeposit: Number(r.securityDeposit || 0),
+            isAc: Boolean(r.isAc),
+            hasAttachedBathroom: Boolean(r.hasAttachedBathroom),
+            hasBalcony: Boolean(r.hasBalcony),
+            beds: (r.beds || []).map(b => ({
                 id: b.id,
                 bedLabel: b.bedLabel,
-                propertyId: r.propertyId,
-                propertyName: r.propertyName,
-                roomNumber: r.roomNumber,
-                sharingType: r.sharingType,
-                baseRent: r.baseRent,
-                isAc: r.isAc,
-                hasAttachedBathroom: r.hasAttachedBathroom
-            })))
-        : [];
-    const invitesList = Array.isArray(onboardingInvites) ? onboardingInvites : [];
-    const todayDate = new Date().toISOString().slice(0, 10);
+                status: b.status,
+                monthlyRent: Number(b.monthlyRent || r.baseRent || 0)
+            }))
+        }))
+    };
 %>
 
-<div class="row g-4 mb-4">
-    <div class="col-12">
-        <div class="pro-card p-4">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-3 border-bottom">
-                <div>
-                    <h5 class="fw-bold mb-1"><i class="bi bi-person-plus-fill me-2 text-primary"></i>Two-Mode Guest Onboarding</h5>
-                    <div class="small text-muted">Assign a room &amp; bed, configure Rent + Deposit or Rent Only, and either onboard manually or dispatch a WhatsApp self-onboarding link.</div>
-                </div>
-                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
-                    <%= availBedsList.length %> Available Bed<%= availBedsList.length === 1 ? '' : 's' %>
-                </span>
-            </div>
-
-            <form method="POST" action="/ops/onboarding/manual" id="twoModeOnboardingForm" class="row g-3">
-                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-
-                <!-- Step 1: Basic & Commercial Details -->
-                <div class="col-12">
-                    <div class="kpi-label text-primary mb-2">Step 1 · Basic &amp; Commercial Details</div>
-                </div>
-
-                <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1" for="onbFullName">Guest Full Name <span class="text-danger">*</span></label>
-                    <input type="text" id="onbFullName" name="fullName" data-guest-name-input class="form-control form-control-sm" placeholder="e.g. Aarav Sharma" required />
-                </div>
-
-                <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1" for="onbWhatsApp">WhatsApp Number <span class="text-danger">*</span></label>
-                    <input type="tel" id="onbWhatsApp" name="whatsAppNumber" class="form-control form-control-sm" placeholder="+91 98765 43210" required />
-                </div>
-
-                <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1" for="onbCheckInDate">Check-In Date <span class="text-danger">*</span></label>
-                    <input type="date" id="onbCheckInDate" name="checkInDate" class="form-control form-control-sm" value="<%= todayDate %>" required />
-                </div>
-
-                <div class="col-md-5">
-                    <label class="form-label small fw-semibold mb-1" for="onbPropertySelect">Select PG Property <span class="text-danger">*</span></label>
-                    <select id="onbPropertySelect" class="form-select form-select-sm" required>
-                        <option value="">-- Select PG Property --</option>
-                        <% properties.forEach(p => { %>
-                            <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %> (<%= p.city %>)</option>
-                        <% }) %>
-                    </select>
-                </div>
-
-                <div class="col-md-7">
-                    <label class="form-label small fw-semibold mb-1" for="onbBedSelect">Select Available Room &amp; Bed <span class="text-danger">*</span></label>
-                    <select id="onbBedSelect" name="bedId" class="form-select form-select-sm" required>
-                        <option value="">-- Select Available Room &amp; Bed --</option>
-                        <% availBedsList.forEach(b => {
-                            const tags = [b.sharingType, b.isAc ? 'AC' : 'Non-AC', b.hasAttachedBathroom ? 'Attached Bath' : 'Common Bath'].join(' · ');
-                        %>
-                            <option value="<%= b.id %>"
-                                data-property-id="<%= b.propertyId %>"
-                                data-rent="<%= b.baseRent %>">
-                                <%= b.propertyName %> · Room <%= b.roomNumber %> · <%= b.bedLabel %> (<%= tags %>) — ₹<%= Number(b.baseRent).toLocaleString('en-IN') %>/mo
-                            </option>
-                        <% }) %>
-                    </select>
-                    <div id="onbBedBadges" class="d-flex flex-wrap gap-1 mt-1"></div>
-                </div>
-
-                <div class="col-md-3">
-                    <label class="form-label small fw-semibold mb-1" for="onbMonthlyRent">Monthly Rent (&#8377;) <span class="text-danger">*</span></label>
-                    <input type="number" step="0.01" min="0" id="onbMonthlyRent" name="agreedMonthlyRent" class="form-control form-control-sm" placeholder="9500" required />
-                </div>
-
-                <div class="col-md-3">
-                    <label class="form-label small fw-semibold mb-1" for="onbSecurityDeposit">Security Deposit (&#8377;) <span class="text-danger">*</span></label>
-                    <input type="number" step="0.01" min="0" id="onbSecurityDeposit" name="securityDepositAmount" class="form-control form-control-sm" value="10000" required />
-                </div>
-
-                <div class="col-md-6">
-                    <label class="form-label small fw-semibold mb-1 d-block">First-Time Payment Option <span class="text-danger">*</span></label>
-                    <div class="d-flex flex-wrap gap-3 p-2 border rounded-3 bg-light-subtle">
-                        <div class="form-check m-0">
-                            <input class="form-check-input" type="radio" name="initialPaymentOption" id="payOptRentDep" value="RentAndDeposit" checked />
-                            <label class="form-check-label small fw-semibold" for="payOptRentDep">Collect Rent + Security Deposit</label>
-                        </div>
-                        <div class="form-check m-0">
-                            <input class="form-check-input" type="radio" name="initialPaymentOption" id="payOptRentOnly" value="RentOnly" />
-                            <label class="form-check-label small fw-semibold" for="payOptRentOnly">Collect Rent Only</label>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Step 2: Onboarding Mode Selector -->
-                <div class="col-12 pt-2 border-top">
-                    <div class="kpi-label text-primary mb-2">Step 2 · Onboarding Mode Selector</div>
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label class="d-block border rounded-3 p-3 h-100 cursor-pointer bg-light-subtle" for="modeManualRadio">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="radio" name="onboardingModeChoice" id="modeManualRadio" value="manual" checked />
-                                    <span class="fw-bold d-block">Option A — Manual by Owner / Manager</span>
-                                    <span class="small text-muted">Enter full guest KYC &amp; emergency details now, activate stay immediately (Occupied), and generate the initial invoice.</span>
-                                </div>
-                            </label>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="d-block border rounded-3 p-3 h-100 cursor-pointer bg-light-subtle" for="modeInviteRadio">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="radio" name="onboardingModeChoice" id="modeInviteRadio" value="invite" />
-                                    <span class="fw-bold d-block">Option B — Self-Onboarding by Guest (WhatsApp)</span>
-                                    <span class="small text-muted">Reserve the bed now and send a WhatsApp Welcome + Self-Onboarding link so the guest fills KYC &amp; pays online.</span>
-                                </div>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Option A: Full Manual Guest Details -->
-                <div class="col-12" id="manualOnboardingDetailsSection">
-                    <div class="border rounded-3 p-3 bg-white row g-3">
-                        <div class="col-12 fw-semibold small text-dark border-bottom pb-2">
-                            <i class="bi bi-person-vcard me-1 text-primary"></i>Full Guest Profile &amp; KYC Details
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbEmail">Email Address <span class="text-danger">*</span></label>
-                            <input type="email" id="onbEmail" name="email" class="form-control form-control-sm" placeholder="guest@example.com" data-manual-required required />
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbDob">Date of Birth</label>
-                            <input type="date" id="onbDob" name="dateOfBirth" class="form-control form-control-sm" />
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbGender">Gender</label>
-                            <select id="onbGender" name="gender" class="form-select form-select-sm">
-                                <option value="">-- Select Gender --</option>
-                                <option value="Male">Male</option>
-                                <option value="Female">Female</option>
-                                <option value="Other">Other</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="onbAddress">Permanent Address</label>
-                            <input type="text" id="onbAddress" name="permanentAddress" class="form-control form-control-sm" placeholder="Home address, city, state" />
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="onbOccupation">Occupation / College</label>
-                            <input type="text" id="onbOccupation" name="occupationOrCollege" class="form-control form-control-sm" placeholder="e.g. Software Engineer at TCS / RVCE" />
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbEmergName">Emergency Contact Name</label>
-                            <input type="text" id="onbEmergName" name="emergencyContactName" class="form-control form-control-sm" placeholder="Parent / Guardian name" />
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbEmergPhone">Emergency Contact Phone</label>
-                            <input type="tel" id="onbEmergPhone" name="emergencyContactPhone" class="form-control form-control-sm" placeholder="+91..." />
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbPassword">Portal Password (optional)</label>
-                            <input type="password" id="onbPassword" name="password" minlength="6" class="form-control form-control-sm" placeholder="Auto-generated if blank" />
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbIdType">ID Proof Type</label>
-                            <select id="onbIdType" name="idProofType" class="form-select form-select-sm">
-                                <option value="Aadhaar">Aadhaar</option>
-                                <option value="PAN">PAN</option>
-                                <option value="Passport">Passport</option>
-                                <option value="Driving License">Driving License</option>
-                                <option value="Voter ID">Voter ID</option>
-                            </select>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbIdNumber">ID Proof Number</label>
-                            <input type="text" id="onbIdNumber" name="idProofNumber" class="form-control form-control-sm" placeholder="XXXX-XXXX-1234" />
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="onbIdUrl">ID Proof Document URL (optional)</label>
-                            <input type="url" id="onbIdUrl" name="idProofUrl" class="form-control form-control-sm" placeholder="https://..." />
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Option B Summary Banner -->
-                <div class="col-12 d-none" id="selfOnboardingInfoSection">
-                    <div class="alert alert-info mb-0 small d-flex align-items-center gap-2">
-                        <i class="bi bi-whatsapp fs-4 text-success"></i>
-                        <div>
-                            <strong>WhatsApp Self-Onboarding:</strong> Submitting will lock the selected bed as <strong>Reserved</strong>, generate a unique <code>/onboard/{token}</code> link, and give you a 1-click <strong>Send on WhatsApp</strong> button to message the guest from your own WhatsApp.
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-12 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <div class="small text-muted" id="onbPayableSummaryText">Initial Payable Summary: ₹0.00</div>
-                    <button type="submit" id="onbSubmitBtn" class="btn btn-primary fw-semibold" <%= availBedsList.length === 0 ? 'disabled' : '' %>>
-                        <i class="bi bi-check2-circle me-1"></i>Activate Stay &amp; Generate Invoice
-                    </button>
-                </div>
-            </form>
-        </div>
+<!-- Header -->
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h5 class="fw-bold mb-1"><i class="bi bi-person-plus-fill text-primary me-2"></i>Guest Onboarding</h5>
+        <p class="text-muted small mb-0">Choose desk entry or WhatsApp self-onboarding, pick a free bed visually, and collect rent securely.</p>
     </div>
-
-    <!-- Pending & Recent WhatsApp Self-Onboarding Invites -->
-    <div class="col-12">
-        <div class="pro-card p-3">
-            <h6 class="fw-bold mb-3">
-                <i class="bi bi-whatsapp me-2 text-success"></i>Guest Self-Onboarding Invites (<%= invitesList.length %>)
-            </h6>
-            <!-- Mobile Self-Onboarding Invite Cards (< 768px) -->
-            <div class="d-md-none d-flex flex-column gap-3">
-                <% if (invitesList.length === 0) { %>
-                    <div class="text-center text-muted small py-3">No WhatsApp self-onboarding invites sent yet.</div>
-                <% } else { %>
-                    <% invitesList.forEach(inv => {
-                        const rowWaMsg = `Welcome to ${inv.propertyName}, ${inv.guestName}! Your bed (${inv.roomNumber}-${inv.bedLabel}) is reserved. Please complete your registration here: ${inv.onboardingUrl}`;
-                        const rowWaUrl = inv.whatsappShareUrl || buildWhatsAppLink(inv.whatsAppNumber, rowWaMsg);
-                    %>
-                        <div class="pgms-mobile-summary-card">
-                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                                <div>
-                                    <div class="fw-bold"><%= inv.guestName %></div>
-                                    <div class="small text-muted"><%= inv.whatsAppNumber %> · Room <%= inv.roomNumber %> · <%= inv.bedLabel %></div>
-                                </div>
-                                <span class="status-pill <%= inv.onboardingStatus === 'Completed' ? 'pill-Paid' : (inv.onboardingStatus === 'Cancelled' ? 'pill-Cancelled' : 'pill-Reserved') %>">
-                                    <%= inv.onboardingStatus %>
-                                </span>
-                            </div>
-                            <div class="d-flex justify-content-between small mb-3">
-                                <span>Check-In: <strong><%= inv.checkInDate %></strong></span>
-                                <strong class="text-primary">&#8377;<%= Number(inv.initialPayableAmount).toFixed(0) %></strong>
-                            </div>
-                            <div class="d-flex flex-wrap gap-2">
-                                <% if (inv.onboardingStatus === 'PendingSelfRegistration' && rowWaUrl) { %>
-                                    <a href="<%= rowWaUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm flex-fill fw-semibold">
-                                        <i class="bi bi-whatsapp me-1"></i>WhatsApp
-                                    </a>
-                                <% } %>
-                                <a href="<%= inv.onboardingUrl %>" target="_blank" class="btn btn-outline-primary btn-sm flex-fill">Open Link</a>
-                            </div>
-                        </div>
-                    <% }) %>
-                <% } %>
-            </div>
-
-            <div class="table-responsive d-none d-md-block">
-                <table class="table table-hover align-middle mb-0 small">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Guest / WhatsApp</th>
-                            <th>PG / Room &amp; Bed</th>
-                            <th>Check-In</th>
-                            <th>Initial Payable</th>
-                            <th>Status</th>
-                            <th>Onboarding Link</th>
-                            <th class="text-end">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <% if (invitesList.length === 0) { %>
-                            <tr><td colspan="7" class="text-center text-muted py-4">No WhatsApp self-onboarding invites sent yet.</td></tr>
-                        <% } else { %>
-                            <% invitesList.forEach(inv => { %>
-                                <tr>
-                                    <td>
-                                        <div class="fw-semibold"><%= inv.guestName %></div>
-                                        <div class="text-muted"><%= inv.whatsAppNumber %></div>
-                                    </td>
-                                    <td>
-                                        <div class="fw-semibold"><%= inv.propertyName %></div>
-                                        <div class="text-muted">
-                                            Room <%= inv.roomNumber %> · <%= inv.bedLabel %>
-                                            <% if (inv.isAc) { %><span class="badge bg-info-subtle text-info-emphasis ms-1">AC</span><% } %>
-                                            <% if (inv.hasAttachedBathroom) { %><span class="badge bg-secondary-subtle text-secondary ms-1">Attached Bath</span><% } %>
-                                        </div>
-                                    </td>
-                                    <td><%= inv.checkInDate %></td>
-                                    <td>
-                                        <div class="fw-bold text-primary">INR <%= Number(inv.initialPayableAmount).toFixed(2) %></div>
-                                        <div class="text-muted"><%= inv.initialPaymentOption === 'RentAndDeposit' ? 'Rent + Deposit' : 'Rent Only' %></div>
-                                    </td>
-                                    <td>
-                                        <span class="status-pill <%= inv.onboardingStatus === 'Completed' ? 'pill-Paid' : (inv.onboardingStatus === 'Cancelled' ? 'pill-Cancelled' : 'pill-Reserved') %>">
-                                            <%= inv.onboardingStatus %>
-                                        </span>
-                                    </td>
-                                    <td>
-                                        <div class="d-inline-flex gap-1 align-items-center">
-                                            <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" data-copy-text="<%= inv.onboardingUrl %>">
-                                                <i class="bi bi-clipboard me-1"></i>Copy Link
-                                            </button>
-                                            <a href="<%= inv.onboardingUrl %>" target="_blank" class="btn btn-light border btn-sm py-0 px-2">Open</a>
-                                        </div>
-                                    </td>
-                                    <td class="text-end text-nowrap">
-                                        <% if (inv.onboardingStatus === 'PendingSelfRegistration') { %>
-                                            <%
-                                                const rowWaMsg = `Welcome to ${inv.propertyName}, ${inv.guestName}! Your bed (${inv.roomNumber}-${inv.bedLabel}) is reserved. Please complete your registration here: ${inv.onboardingUrl}`;
-                                                const rowWaUrl = inv.whatsappShareUrl || buildWhatsAppLink(inv.whatsAppNumber, rowWaMsg);
-                                            %>
-                                            <% if (rowWaUrl) { %>
-                                                <a href="<%= rowWaUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm fw-semibold">
-                                                    <i class="bi bi-whatsapp me-1"></i>Send on WhatsApp
-                                                </a>
-                                            <% } %>
-                                            <form method="POST" action="/ops/onboarding/<%= inv.id %>/cancel" class="d-inline">
-                                                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                                <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
-                                            </form>
-                                        <% } else if (inv.checkoutPaymentUrl || inv.initialInvoiceId) { %>
-                                            <a href="<%= inv.checkoutPaymentUrl || `/pay/${inv.initialInvoiceId}` %>" target="_blank" class="btn btn-outline-success btn-sm">Payment Link</a>
-                                        <% } %>
-                                    </td>
-                                </tr>
-                            <% }) %>
-                        <% } %>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <span class="status-pill pill-Available"><%= totalVacantBeds %> Free Beds</span>
+        <span class="status-pill pill-Reserved"><%= activeInviteCount %> Pending Invites</span>
+        <% if (refundFlagCount > 0) { %>
+            <span class="badge bg-danger d-inline-flex align-items-center px-2 py-1"><i class="bi bi-exclamation-triangle-fill me-1"></i><%= refundFlagCount %> Refund Flagged</span>
+        <% } %>
     </div>
 </div>
+
+<form method="POST" action="<%= basePath %>/onboarding/manual" id="twoModeOnboardingForm" novalidate>
+    <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
+    <input type="hidden" name="bedId" id="onbBedIdInput" value="" />
+
+    <!-- Mode Choice First -->
+    <div class="pro-card p-3 p-md-4 mb-4">
+        <div class="kpi-label mb-2">Step 0 · Choose Onboarding Mode</div>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="pgms-mode-card is-selected" for="modeManualRadio" data-mode-card="manual">
+                    <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="onboardingModeChoice" id="modeManualRadio" value="manual" checked />
+                    <div class="pgms-mode-icon"><i class="bi bi-person-check-fill"></i></div>
+                    <div>
+                        <div class="fw-bold">I will fill the details</div>
+                        <div class="small text-muted">Guest is here at desk — collect KYC, payment &amp; activate stay immediately.</div>
+                    </div>
+                </label>
+            </div>
+            <div class="col-md-6">
+                <label class="pgms-mode-card" for="modeInviteRadio" data-mode-card="invite">
+                    <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="onboardingModeChoice" id="modeInviteRadio" value="invite" />
+                    <div class="pgms-mode-icon text-success"><i class="bi bi-whatsapp"></i></div>
+                    <div>
+                        <div class="fw-bold">Guest fills the details</div>
+                        <div class="small text-muted">Hold the bed for 48 hours &amp; send a WhatsApp link with OTP, KYC &amp; Cashfree pay.</div>
+                    </div>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div id="onbClientError" class="alert alert-danger d-none mb-3" role="alert"></div>
+
+    <div class="row g-4 align-items-start">
+        <!-- Left Main Flow -->
+        <div class="col-lg-8 d-flex flex-column gap-4">
+
+            <!-- Step 1: Choose a Bed -->
+            <div class="pro-card p-3 p-md-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <div class="kpi-label mb-0">Step 1 · Choose a Bed</div>
+                        <h6 class="fw-bold mb-0">Select property, floor, room/hall &amp; free bed</h6>
+                    </div>
+                    <div style="min-width: 220px;">
+                        <select id="onbPropertySelect" class="form-select form-select-sm fw-semibold">
+                            <% if (allProperties.length === 0) { %>
+                                <option value="">No PG Properties Configured</option>
+                            <% } %>
+                            <% allProperties.forEach(p => { %>
+                                <option value="<%= p.id %>" <%= Number(defaultPropId) === p.id ? 'selected' : '' %>><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Filters Bar -->
+                <div class="row g-2 mb-3 align-items-center">
+                    <div class="col-6 col-md-3">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text"><i class="bi bi-search"></i></span>
+                            <input type="text" id="onbRoomSearch" class="form-control" placeholder="Room/Hall #" />
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <select id="onbFilterAc" class="form-select form-select-sm" aria-label="AC filter">
+                            <option value="all">AC &amp; Non-AC</option>
+                            <option value="ac">AC Only</option>
+                            <option value="non-ac">Non-AC Only</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <select id="onbFilterSharing" class="form-select form-select-sm" aria-label="Sharing filter">
+                            <option value="all">All Sharing</option>
+                            <option value="1">Single (1 Bed)</option>
+                            <option value="2">Double (2-Sharing)</option>
+                            <option value="3">Triple (3-Sharing)</option>
+                            <option value="4plus">4+ Sharing / Hall</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <input type="number" id="onbFilterMaxRent" class="form-control form-control-sm" min="0" step="500" placeholder="Max ₹ rent" />
+                    </div>
+                    <div class="col-12 col-md-2 d-flex align-items-center justify-content-between gap-2">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="onbFilterBath" />
+                            <label class="form-check-label small" for="onbFilterBath">Bath</label>
+                        </div>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="onbResetFilters">Reset</button>
+                    </div>
+                </div>
+
+                <!-- Floor Tabs -->
+                <div id="onbFloorTabs" class="pgms-floor-tabs mb-3"></div>
+
+                <!-- Room / Hall Cards & Bed Buttons -->
+                <div id="onbBedPickerGrid" class="pgms-bed-picker-grid"></div>
+            </div>
+
+            <!-- Step 2: Guest & Payment -->
+            <div class="pro-card p-3 p-md-4">
+                <div class="kpi-label mb-0">Step 2 · Guest &amp; Rent Terms</div>
+                <h6 class="fw-bold mb-3">Basic details &amp; initial collection</h6>
+
+                <div class="row g-3">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold" for="onbGuestName">Full Name <span class="text-danger">*</span></label>
+                        <input type="text" id="onbGuestName" name="fullName" class="form-control" maxlength="150" placeholder="e.g. Aarav Sharma" required />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold" for="onbWhatsAppNumber">WhatsApp Number <span class="text-danger">*</span></label>
+                        <input type="tel" id="onbWhatsAppNumber" name="whatsAppNumber" class="form-control" maxlength="16" placeholder="10-digit mobile (e.g. 9876543210)" required />
+                        <div class="form-text small">10-digit Indian mobile</div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold" for="onbCheckInDate">Check-In Date <span class="text-danger">*</span></label>
+                        <input type="date" id="onbCheckInDate" name="checkInDate" class="form-control" required />
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold" for="onbMonthlyRent">Monthly Rent (INR) <span class="text-danger">*</span></label>
+                        <input type="number" id="onbMonthlyRent" name="agreedMonthlyRent" class="form-control fw-semibold" step="0.01" min="1" placeholder="Select a bed above" required />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold" for="onbSecurityDeposit">Security Deposit (INR)</label>
+                        <input type="number" id="onbSecurityDeposit" name="securityDepositAmount" class="form-control fw-semibold" step="0.01" min="0" value="10000" required />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold d-block">Collect Initially</label>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" name="initialPaymentOption" id="optRentDeposit" value="RentAndDeposit" checked />
+                            <label class="btn btn-outline-primary btn-sm" for="optRentDeposit">Rent + Deposit</label>
+
+                            <input type="radio" class="btn-check" name="initialPaymentOption" id="optRentOnly" value="RentOnly" />
+                            <label class="btn btn-outline-primary btn-sm" for="optRentOnly">Rent Only</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Mode A: Owner Fills Everything -->
+            <div id="manualOnboardingDetailsSection" class="pro-card p-3 p-md-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <div class="kpi-label mb-0">Mode A · KYC, Emergency Contact &amp; Payment</div>
+                        <h6 class="fw-bold mb-0">Complete desk registration</h6>
+                    </div>
+                    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">
+                        <i class="bi bi-phone me-1"></i>Guest signs in with Mobile OTP (no password needed)
+                    </span>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Gender <span class="text-danger">*</span></label>
+                        <select name="gender" class="form-select" data-manual-required="true">
+                            <option value="">Select gender...</option>
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Other">Other</option>
+                            <option value="Prefer not to say">Prefer not to say</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Date of Birth <span class="text-danger">*</span></label>
+                        <input type="date" name="dateOfBirth" class="form-control" data-manual-required="true" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Email (optional)</label>
+                        <input type="email" name="email" class="form-control" maxlength="200" placeholder="guest@example.com" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Occupation / College <span class="text-danger">*</span></label>
+                        <input type="text" name="occupationOrCollege" class="form-control" maxlength="150" placeholder="e.g. Software Engineer / Christ University" data-manual-required="true" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Permanent Address <span class="text-danger">*</span></label>
+                        <input type="text" name="permanentAddress" class="form-control" maxlength="500" placeholder="Full home address with city &amp; PIN" data-manual-required="true" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Emergency Contact Name <span class="text-danger">*</span></label>
+                        <input type="text" name="emergencyContactName" class="form-control" maxlength="150" placeholder="Parent / Guardian name" data-manual-required="true" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Emergency Contact Phone <span class="text-danger">*</span></label>
+                        <input type="tel" name="emergencyContactPhone" class="form-control" maxlength="16" placeholder="10-digit emergency number" data-manual-required="true" />
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">ID Type <span class="text-danger">*</span></label>
+                        <select name="idProofType" class="form-select" data-manual-required="true">
+                            <option value="Aadhaar">Aadhaar (Last 4 only)</option>
+                            <option value="Passport">Passport</option>
+                            <option value="DrivingLicense">Driving License</option>
+                            <option value="VoterId">Voter ID</option>
+                            <option value="PanCard">PAN Card</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold" for="onbIdProofLast4">Last 4 Characters <span class="text-danger">*</span></label>
+                        <input type="text" id="onbIdProofLast4" name="idProofLast4" class="form-control font-monospace text-uppercase" maxlength="4" minlength="4" placeholder="e.g. 4821" data-manual-required="true" />
+                        <div class="form-text small">Never enter full 12-digit Aadhaar</div>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold" for="onbIdFileInput">ID Photo / PDF Upload</label>
+                        <div class="d-flex gap-2 align-items-center">
+                            <input type="file" id="onbIdFileInput" class="form-control form-control-sm" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" />
+                            <button type="button" id="onbIdClearBtn" class="btn btn-outline-secondary btn-sm d-none">Clear</button>
+                        </div>
+                        <input type="hidden" id="onbIdBase64Input" name="idProofBase64" />
+                        <div id="onbIdFileMeta" class="form-text small">PNG, JPG, WEBP or PDF (max 5 MB). Stored securely in private storage.</div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="onbManualPaymentMode">Payment Collected Now</label>
+                        <select id="onbManualPaymentMode" name="manualPaymentMode" class="form-select">
+                            <option value="NotPaid">Not paid yet (create Unpaid invoice)</option>
+                            <option value="Cash">Cash received (mark invoice Paid)</option>
+                            <option value="Upi">UPI received (mark invoice Paid)</option>
+                            <option value="BankTransfer">Bank transfer received (mark invoice Paid)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6 d-none" id="onbPaymentRefWrap">
+                        <label class="form-label small fw-semibold" for="onbPaymentReference">Payment Reference / UTR / Receipt #</label>
+                        <input type="text" id="onbPaymentReference" name="paymentReference" class="form-control" maxlength="150" placeholder="Optional UPI / NEFT ref or cash receipt #" />
+                    </div>
+                </div>
+            </div>
+
+            <!-- Mode B: Guest Fills Details -->
+            <div id="selfOnboardingInfoSection" class="pro-card p-3 p-md-4 d-none">
+                <div class="d-flex align-items-start gap-3">
+                    <div class="pgms-mode-icon text-success"><i class="bi bi-shield-check"></i></div>
+                    <div>
+                        <h6 class="fw-bold mb-1">48-Hour Bed Hold &amp; Self-Onboarding Flow</h6>
+                        <p class="small text-muted mb-2">
+                            Clicking <strong>Hold bed &amp; send WhatsApp link</strong> reserves the selected bed for <strong>48 hours</strong> using a single-use encrypted link.
+                        </p>
+                        <ul class="small text-muted mb-0 ps-3">
+                            <li>Guest opens link on phone &amp; verifies via WhatsApp/mobile OTP</li>
+                            <li>Confirms room &amp; bed, submits KYC (last 4 ID digits + private ID file) &amp; accepts PG house rules</li>
+                            <li>Pays initial Rent/Deposit via Cashfree — stay activates automatically after verified webhook</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Sticky Summary -->
+        <div class="col-lg-4">
+            <div class="pro-card p-4 pgms-sticky-summary">
+                <div class="kpi-label mb-1">Payable Summary</div>
+                <div class="small fw-semibold text-primary mb-3" id="summaryModeText">Mode A · Owner-Filled Desk Onboarding</div>
+
+                <div class="p-3 rounded-3 mb-3" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
+                    <div class="small text-muted">Selected Bed</div>
+                    <div class="fw-bold fs-6" id="summaryBedText">No bed selected</div>
+                    <div class="small text-muted mt-1" id="summaryBedSubText">Choose a Free bed from Step 1</div>
+                </div>
+
+                <div class="d-flex flex-column gap-2 small mb-3">
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Monthly Rent</span>
+                        <span class="fw-semibold" id="summaryRentAmount">INR 0</span>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Security Deposit</span>
+                        <span class="fw-semibold" id="summaryDepositAmount">INR 10,000</span>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Collection Type</span>
+                        <span class="fw-semibold" id="summaryOptionLabel">Rent + Deposit</span>
+                    </div>
+                    <div class="border-top pt-2 mt-1 d-flex justify-content-between align-items-baseline">
+                        <span class="fw-bold">Payable Now</span>
+                        <span class="fs-5 fw-bold text-primary" id="summaryTotalPayable">INR 10,000</span>
+                    </div>
+                </div>
+
+                <div class="small text-muted mb-3" id="summaryPaymentNote"></div>
+
+                <button type="submit" id="onbSubmitBtn" class="btn btn-primary w-100 fw-semibold py-2">
+                    <i class="bi bi-check2-circle me-2"></i>Activate stay and create invoice
+                </button>
+            </div>
+        </div>
+    </div>
+</form>
+
+<!-- Active & Recent Self-Onboarding Invites -->
+<div class="pro-card mt-4 overflow-hidden">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-whatsapp text-success me-2"></i>WhatsApp Self-Onboarding Invites</h6>
+            <div class="small text-muted">Track guest progress from link sent -> opened -> KYC submitted -> Cashfree paid -> active stay.</div>
+        </div>
+    </div>
+
+    <% if (invites.length === 0) { %>
+        <div class="p-4 text-center text-muted small">
+            No self-onboarding invites sent yet. Select <strong>"Guest fills the details"</strong> above to hold a bed and send a WhatsApp link.
+        </div>
+    <% } else { %>
+        <!-- Desktop Table -->
+        <div class="table-responsive d-none d-lg-block">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead>
+                    <tr>
+                        <th class="ps-3">Guest &amp; WhatsApp</th>
+                        <th>Property &amp; Bed</th>
+                        <th>Payable</th>
+                        <th>Status</th>
+                        <th>Hold Expires</th>
+                        <th class="text-end pe-3">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% invites.forEach(inv => {
+                        const meta = statusBadgeMeta(inv.onboardingStatus, inv.refundRequired);
+                        const actionable = isActionableStatus(inv.onboardingStatus);
+                        const waMsg = inv.onboardingUrl
+                            ? `Welcome to ${inv.propertyName}, ${inv.guestName}! Your bed (${inv.roomNumber}-${inv.bedLabel}) is held for 48 hours. Complete onboarding here: ${inv.onboardingUrl}`
+                            : '';
+                        const waHref = inv.whatsappShareUrl || (waMsg ? buildWhatsAppLink(inv.whatsAppNumber, waMsg) : '');
+                    %>
+                        <tr>
+                            <td class="ps-3">
+                                <div class="fw-semibold"><%= inv.guestName %></div>
+                                <div class="text-muted font-monospace"><%= inv.whatsAppNumber %></div>
+                            </td>
+                            <td>
+                                <div class="fw-semibold"><%= inv.propertyName %></div>
+                                <div class="text-muted">
+                                    <%= inv.floorLabel ? `${inv.floorLabel} · ` : '' %><%= inv.roomNumber %> · Bed <%= inv.bedLabel %>
+                                    <% if (inv.sharingLabel) { %>(<%= inv.sharingLabel %>)<% } %>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="fw-semibold">INR <%= Number(inv.initialPayableAmount || 0).toLocaleString('en-IN') %></div>
+                                <div class="text-muted">Rent ₹<%= Number(inv.agreedMonthlyRent || 0).toLocaleString('en-IN') %> · Dep ₹<%= Number(inv.securityDepositAmount || 0).toLocaleString('en-IN') %></div>
+                            </td>
+                            <td>
+                                <span class="status-pill <%= meta.cls %>"><%= meta.label %></span>
+                                <% if (inv.refundRequired) { %>
+                                    <div class="text-danger small fw-semibold mt-1"><%= inv.refundReason || 'Payment received after cancel/expiry — refund manually' %></div>
+                                <% } %>
+                            </td>
+                            <td class="text-muted">
+                                <% if (inv.expiresAtUtc) { %>
+                                    <%= new Date(inv.expiresAtUtc).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) %>
+                                <% } else { %>
+                                    —
+                                <% } %>
+                            </td>
+                            <td class="text-end pe-3">
+                                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                    <% if (inv.onboardingUrl) { %>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" data-copy-url="<%= inv.onboardingUrl %>">
+                                            <i class="bi bi-clipboard"></i> Copy
+                                        </button>
+                                    <% } %>
+                                    <% if (waHref && actionable) { %>
+                                        <a href="<%= waHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm">
+                                            <i class="bi bi-whatsapp"></i> Open
+                                        </a>
+                                    <% } %>
+                                    <% if (actionable) { %>
+                                        <form method="POST" action="<%= basePath %>/onboarding/<%= inv.id %>/resend" class="d-inline">
+                                            <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
+                                            <button type="submit" class="btn btn-outline-primary btn-sm">Resend</button>
+                                        </form>
+                                        <form method="POST" action="<%= basePath %>/onboarding/<%= inv.id %>/cancel" class="d-inline"
+                                            onsubmit="return confirm('Release this held bed back to Free? If payment was already received, it will be flagged for refund.');">
+                                            <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
+                                            <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
+                                        </form>
+                                    <% } %>
+                                </div>
+                            </td>
+                        </tr>
+                    <% }) %>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Mobile Cards -->
+        <div class="d-lg-none p-3 d-flex flex-column gap-3">
+            <% invites.forEach(inv => {
+                const meta = statusBadgeMeta(inv.onboardingStatus, inv.refundRequired);
+                const actionable = isActionableStatus(inv.onboardingStatus);
+                const waMsg = inv.onboardingUrl
+                    ? `Welcome to ${inv.propertyName}, ${inv.guestName}! Your bed (${inv.roomNumber}-${inv.bedLabel}) is held for 48 hours. Complete onboarding here: ${inv.onboardingUrl}`
+                    : '';
+                const waHref = inv.whatsappShareUrl || (waMsg ? buildWhatsAppLink(inv.whatsAppNumber, waMsg) : '');
+            %>
+                <div class="p-3 rounded-3 border" style="background: var(--bg-subtle);">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <div>
+                            <div class="fw-bold"><%= inv.guestName %></div>
+                            <div class="small text-muted font-monospace"><%= inv.whatsAppNumber %></div>
+                        </div>
+                        <span class="status-pill <%= meta.cls %>"><%= meta.label %></span>
+                    </div>
+                    <div class="small mb-2">
+                        <span class="fw-semibold"><%= inv.propertyName %></span> · <%= inv.roomNumber %> · Bed <%= inv.bedLabel %>
+                    </div>
+                    <div class="small text-muted mb-2">
+                        Payable: <strong>INR <%= Number(inv.initialPayableAmount || 0).toLocaleString('en-IN') %></strong>
+                    </div>
+                    <% if (inv.refundRequired) { %>
+                        <div class="alert alert-danger py-1 px-2 small mb-2">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i><%= inv.refundReason || 'Flagged for refund' %>
+                        </div>
+                    <% } %>
+                    <% if (actionable || inv.onboardingUrl) { %>
+                        <div class="d-flex gap-2 flex-wrap pt-2 border-top">
+                            <% if (inv.onboardingUrl) { %>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-copy-url="<%= inv.onboardingUrl %>">Copy link</button>
+                            <% } %>
+                            <% if (waHref && actionable) { %>
+                                <a href="<%= waHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm"><i class="bi bi-whatsapp me-1"></i>WhatsApp</a>
+                            <% } %>
+                            <% if (actionable) { %>
+                                <form method="POST" action="<%= basePath %>/onboarding/<%= inv.id %>/resend" class="d-inline">
+                                    <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
+                                    <button type="submit" class="btn btn-outline-primary btn-sm">Resend</button>
+                                </form>
+                                <form method="POST" action="<%= basePath %>/onboarding/<%= inv.id %>/cancel" class="d-inline"
+                                    onsubmit="return confirm('Release this held bed back to Free?');">
+                                    <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
+                                </form>
+                            <% } %>
+                        </div>
+                    <% } %>
+                </div>
+            <% }) %>
+        </div>
+    <% } %>
+</div>
+
+<script>
+    window.__PGMS_ONBOARDING_DATA__ = <%- JSON.stringify(wizardPayload).replace(/</g, '\\u003c') %>;
+</script>
+<script src="/js/onboarding-wizard.js"></script>

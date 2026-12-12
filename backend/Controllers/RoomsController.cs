@@ -16,11 +16,16 @@ public class RoomsController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
+    private readonly IPropertySetupService _setupService;
 
-    public RoomsController(AppDbContext db, ITenantContext tenantContext)
+    public RoomsController(
+        AppDbContext db,
+        ITenantContext tenantContext,
+        IPropertySetupService setupService)
     {
         _db = db;
         _tenantContext = tenantContext;
+        _setupService = setupService;
     }
 
     [HttpGet]
@@ -37,50 +42,57 @@ public class RoomsController : ControllerBase
             return Forbid();
         }
 
-        var query = _db.Rooms
+        var query = _db.Units
             .AsNoTracking()
-            .Include(r => r.Property)
-            .Include(r => r.Beds)
+            .Include(u => u.Property)
+            .Include(u => u.Floor)
+            .Include(u => u.Beds)
                 .ThenInclude(b => b.GuestStays.Where(s => s.IsActive))
                     .ThenInclude(s => s.GuestUser)
-            .Include(r => r.Beds)
+            .Include(u => u.Beds)
                 .ThenInclude(b => b.AdvanceBookings.Where(ab =>
                     ab.BookingStatus == BookingStatus.Pending || ab.BookingStatus == BookingStatus.Confirmed))
             .AsQueryable();
 
         if (propertyId.HasValue)
         {
-            query = query.Where(r => r.PropertyId == propertyId.Value);
+            query = query.Where(u => u.PropertyId == propertyId.Value);
         }
 
         if (floor.HasValue)
         {
-            query = query.Where(r => r.Floor == floor.Value);
+            query = query.Where(u => u.Floor.Level == floor.Value);
         }
 
-        var rooms = await query
-            .OrderBy(r => r.PropertyId)
-            .ThenBy(r => r.Floor)
-            .ThenBy(r => r.RoomNumber)
+        var units = await query
+            .OrderBy(u => u.PropertyId)
+            .ThenBy(u => u.Floor.Level)
+            .ThenBy(u => u.Type)
+            .ThenBy(u => u.Name)
             .ToListAsync();
 
-        var bedIds = rooms.SelectMany(r => r.Beds).Select(b => b.Id).ToList();
+        var bedIds = units.SelectMany(u => u.Beds).Select(b => b.Id).ToList();
         var pendingInvites = bedIds.Count == 0
             ? new Dictionary<int, GuestOnboardingInvite>()
             : (await _db.GuestOnboardingInvites
                 .AsNoTracking()
-                .Where(i => bedIds.Contains(i.BedId) && i.OnboardingStatus == GuestOnboardingStatus.PendingSelfRegistration)
+                .Where(i => bedIds.Contains(i.BedId) &&
+                    (i.OnboardingStatus == GuestOnboardingStatus.LinkSent ||
+                     i.OnboardingStatus == GuestOnboardingStatus.Opened ||
+                     i.OnboardingStatus == GuestOnboardingStatus.DetailsSubmitted ||
+                     i.OnboardingStatus == GuestOnboardingStatus.Paid))
                 .OrderByDescending(i => i.CreatedAt)
                 .ToListAsync())
                 .GroupBy(i => i.BedId)
                 .ToDictionary(g => g.Key, g => g.First());
 
-        var roomDtos = new List<RoomMatrixDto>();
-        foreach (var room in rooms)
+        var unitDtos = new List<RoomMatrixDto>();
+        foreach (var unit in units)
         {
+            var orderedBeds = PropertyLayoutHelper.OrderBeds(unit.Beds);
             var filteredBeds = status.HasValue
-                ? room.Beds.Where(b => b.Status == status.Value).OrderBy(b => b.BedLabel).ToList()
-                : room.Beds.OrderBy(b => b.BedLabel).ToList();
+                ? orderedBeds.Where(b => b.Status == status.Value).ToList()
+                : orderedBeds;
 
             if (status.HasValue && filteredBeds.Count == 0)
             {
@@ -88,38 +100,49 @@ public class RoomsController : ControllerBase
             }
 
             var bedDtos = filteredBeds.Select(b => DomainMappers.ToBedMatrixDto(b, pendingInvites.GetValueOrDefault(b.Id))).ToList();
+            var derivedBedCount = unit.HasBeds ? unit.Beds.Count : 0;
+            var derivedSharing = PropertyLayoutHelper.GetSharingLabel(unit.HasBeds, derivedBedCount);
+            decimal? minRent = unit.Beds.Count > 0 ? unit.Beds.Min(b => b.MonthlyRent) : null;
+            decimal? maxRent = unit.Beds.Count > 0 ? unit.Beds.Max(b => b.MonthlyRent) : null;
 
-            roomDtos.Add(new RoomMatrixDto(
-                room.Id,
-                room.PgOwnerId,
-                room.PropertyId,
-                room.Property.Name,
-                room.RoomNumber,
-                room.Floor,
-                room.SharingType,
-                room.BaseRent,
-                room.SecurityDeposit,
-                room.IsAc,
-                room.HasAttachedBathroom,
+            unitDtos.Add(new RoomMatrixDto(
+                unit.Id,
+                unit.PgOwnerId,
+                unit.PropertyId,
+                unit.Property.Name,
+                unit.Name,
+                unit.Floor.Level,
+                derivedSharing,
+                minRent ?? 0m,
+                unit.SecurityDeposit,
+                unit.IsAc,
+                unit.HasAttachedBathroom,
                 bedDtos.Count,
-                bedDtos.Count(b => b.Status == BedStatus.Available),
+                bedDtos.Count(b => b.Status == BedStatus.Vacant),
                 bedDtos.Count(b => b.Status == BedStatus.Reserved),
                 bedDtos.Count(b => b.Status == BedStatus.Occupied),
                 bedDtos.Count(b => b.Status == BedStatus.Maintenance),
-                bedDtos));
+                bedDtos,
+                unit.Type,
+                unit.FloorId,
+                unit.Floor.Label,
+                unit.HasBeds,
+                unit.HasBalcony,
+                minRent,
+                maxRent));
         }
 
-        var totalBeds = roomDtos.Sum(r => r.TotalBeds);
-        var availableBeds = roomDtos.Sum(r => r.AvailableBeds);
-        var reservedBeds = roomDtos.Sum(r => r.ReservedBeds);
-        var occupiedBeds = roomDtos.Sum(r => r.OccupiedBeds);
-        var maintenanceBeds = roomDtos.Sum(r => r.MaintenanceBeds);
+        var totalBeds = unitDtos.Sum(r => r.TotalBeds);
+        var availableBeds = unitDtos.Sum(r => r.AvailableBeds);
+        var reservedBeds = unitDtos.Sum(r => r.ReservedBeds);
+        var occupiedBeds = unitDtos.Sum(r => r.OccupiedBeds);
+        var maintenanceBeds = unitDtos.Sum(r => r.MaintenanceBeds);
         var occupancyRate = totalBeds > 0
             ? Math.Round((decimal)occupiedBeds / totalBeds * 100m, 2)
             : 0m;
 
         var summary = new OccupancySummaryDto(
-            roomDtos.Count,
+            unitDtos.Count,
             totalBeds,
             availableBeds,
             reservedBeds,
@@ -127,65 +150,82 @@ public class RoomsController : ControllerBase
             maintenanceBeds,
             occupancyRate);
 
-        return Ok(new OccupancyMatrixResponse(summary, roomDtos));
+        return Ok(new OccupancyMatrixResponse(summary, unitDtos));
     }
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<RoomMatrixDto>> GetRoom(int id)
     {
-        var room = await _db.Rooms
+        var unit = await _db.Units
             .AsNoTracking()
-            .Include(r => r.Property)
-            .Include(r => r.Beds)
+            .Include(u => u.Property)
+            .Include(u => u.Floor)
+            .Include(u => u.Beds)
                 .ThenInclude(b => b.GuestStays.Where(s => s.IsActive))
                     .ThenInclude(s => s.GuestUser)
-            .Include(r => r.Beds)
+            .Include(u => u.Beds)
                 .ThenInclude(b => b.AdvanceBookings.Where(ab =>
                     ab.BookingStatus == BookingStatus.Pending || ab.BookingStatus == BookingStatus.Confirmed))
-            .FirstOrDefaultAsync(r => r.Id == id);
+            .FirstOrDefaultAsync(u => u.Id == id);
 
-        if (room is null)
+        if (unit is null)
         {
-            return NotFound(new { message = "Room not found in your scope." });
+            return NotFound(new { message = "Unit not found in your scope." });
         }
 
-        var roomBedIds = room.Beds.Select(b => b.Id).ToList();
+        var roomBedIds = unit.Beds.Select(b => b.Id).ToList();
         var pendingInvites = roomBedIds.Count == 0
             ? new Dictionary<int, GuestOnboardingInvite>()
             : (await _db.GuestOnboardingInvites
                 .AsNoTracking()
-                .Where(i => roomBedIds.Contains(i.BedId) && i.OnboardingStatus == GuestOnboardingStatus.PendingSelfRegistration)
+                .Where(i => roomBedIds.Contains(i.BedId) &&
+                    (i.OnboardingStatus == GuestOnboardingStatus.LinkSent ||
+                     i.OnboardingStatus == GuestOnboardingStatus.Opened ||
+                     i.OnboardingStatus == GuestOnboardingStatus.DetailsSubmitted ||
+                     i.OnboardingStatus == GuestOnboardingStatus.Paid))
                 .OrderByDescending(i => i.CreatedAt)
                 .ToListAsync())
                 .GroupBy(i => i.BedId)
                 .ToDictionary(g => g.Key, g => g.First());
 
-        var bedDtos = room.Beds.OrderBy(b => b.BedLabel)
-            .Select(b => DomainMappers.ToBedMatrixDto(b, pendingInvites.GetValueOrDefault(b.Id))).ToList();
+        var bedDtos = PropertyLayoutHelper.OrderBeds(unit.Beds)
+            .Select(b => DomainMappers.ToBedMatrixDto(b, pendingInvites.GetValueOrDefault(b.Id)))
+            .ToList();
+
+        var derivedSharing = PropertyLayoutHelper.GetSharingLabel(unit.HasBeds, unit.Beds.Count);
+        decimal? minRent = unit.Beds.Count > 0 ? unit.Beds.Min(b => b.MonthlyRent) : null;
+        decimal? maxRent = unit.Beds.Count > 0 ? unit.Beds.Max(b => b.MonthlyRent) : null;
 
         return Ok(new RoomMatrixDto(
-            room.Id,
-            room.PgOwnerId,
-            room.PropertyId,
-            room.Property.Name,
-            room.RoomNumber,
-            room.Floor,
-            room.SharingType,
-            room.BaseRent,
-            room.SecurityDeposit,
-            room.IsAc,
-            room.HasAttachedBathroom,
+            unit.Id,
+            unit.PgOwnerId,
+            unit.PropertyId,
+            unit.Property.Name,
+            unit.Name,
+            unit.Floor.Level,
+            derivedSharing,
+            minRent ?? 0m,
+            unit.SecurityDeposit,
+            unit.IsAc,
+            unit.HasAttachedBathroom,
             bedDtos.Count,
-            bedDtos.Count(b => b.Status == BedStatus.Available),
+            bedDtos.Count(b => b.Status == BedStatus.Vacant),
             bedDtos.Count(b => b.Status == BedStatus.Reserved),
             bedDtos.Count(b => b.Status == BedStatus.Occupied),
             bedDtos.Count(b => b.Status == BedStatus.Maintenance),
-            bedDtos));
+            bedDtos,
+            unit.Type,
+            unit.FloorId,
+            unit.Floor.Label,
+            unit.HasBeds,
+            unit.HasBalcony,
+            minRent,
+            maxRent));
     }
 
     [HttpPost]
     [Authorize(Roles = "SuperAdmin,PgOwner")]
-    public async Task<ActionResult<RoomMatrixDto>> CreateRoom([FromBody] CreateRoomRequest request)
+    public async Task<ActionResult<RoomMatrixDto>> CreateRoom([FromBody] CreateRoomRequest request, CancellationToken ct)
     {
         if (_tenantContext.IsSuperAdmin &&
             request.OwnerId.HasValue &&
@@ -197,7 +237,7 @@ public class RoomsController : ControllerBase
 
         var property = await _db.PgProperties
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == request.PropertyId);
+            .FirstOrDefaultAsync(p => p.Id == request.PropertyId, ct);
 
         if (property is null)
         {
@@ -209,135 +249,102 @@ public class RoomsController : ControllerBase
             return BadRequest(new { message = "Property does not belong to the specified ownerId." });
         }
 
-        var normalizedRoomNumber = request.RoomNumber.Trim();
-        var duplicateExists = await _db.Rooms
-            .AnyAsync(r => r.PropertyId == property.Id && r.RoomNumber.ToLower() == normalizedRoomNumber.ToLower());
+        var floor = await _db.Floors
+            .FirstOrDefaultAsync(f => f.PropertyId == property.Id && f.Level == request.Floor, ct);
 
-        if (duplicateExists)
+        if (floor is null)
         {
-            return Conflict(new { message = $"Room '{normalizedRoomNumber}' already exists in this property." });
+            floor = new Floor
+            {
+                PgOwnerId = property.OwnerId,
+                PropertyId = property.Id,
+                Level = request.Floor,
+                Label = PropertyLayoutHelper.GetDefaultFloorLabel(request.Floor)
+            };
+            _db.Floors.Add(floor);
+            await _db.SaveChangesAsync(ct);
         }
 
-        var bedLabels = ResolveBedLabels(normalizedRoomNumber, request.BedLabels, request.BedCount);
+        var bedCount = request.HasBeds ? (request.BedLabels is { Count: > 0 } ? request.BedLabels.Count : (request.BedCount ?? 1)) : 0;
+        var upsertReq = new UpsertUnitRequest(
+            request.Type,
+            request.RoomNumber,
+            request.HasBeds,
+            bedCount,
+            request.HasBeds ? request.BaseRent : null,
+            request.BedRentOverrides,
+            request.IsAc,
+            request.HasAttachedBathroom,
+            request.HasBalcony,
+            request.SecurityDeposit);
 
-        await using var transaction = await _db.Database.BeginTransactionAsync();
-
-        var room = new Room
+        var result = await _setupService.CreateUnitAsync(floor.Id, upsertReq, ct);
+        if (!result.Success)
         {
-            PgOwnerId = property.OwnerId,
-            PropertyId = property.Id,
-            RoomNumber = normalizedRoomNumber,
-            Floor = request.Floor,
-            SharingType = request.SharingType.Trim(),
-            BaseRent = request.BaseRent,
-            SecurityDeposit = request.SecurityDeposit,
-            IsAc = request.IsAc,
-            HasAttachedBathroom = request.HasAttachedBathroom
-        };
-
-        _db.Rooms.Add(room);
-        await _db.SaveChangesAsync();
-
-        var beds = bedLabels.Select(label => new Bed
-        {
-            PgOwnerId = property.OwnerId,
-            PropertyId = property.Id,
-            RoomId = room.Id,
-            BedLabel = label,
-            Status = BedStatus.Available
-        }).ToList();
-
-        if (beds.Count > 0)
-        {
-            _db.Beds.AddRange(beds);
-            await _db.SaveChangesAsync();
+            return StatusCode(result.StatusCode, new { message = result.ErrorMessage });
         }
 
-        await transaction.CommitAsync();
-
-        var bedDtos = beds.Select(b => new BedMatrixDto(
-            b.Id, b.PgOwnerId, b.PropertyId, b.RoomId, b.BedLabel, b.Status, null, null)).ToList();
-
-        var dto = new RoomMatrixDto(
-            room.Id,
-            room.PgOwnerId,
-            room.PropertyId,
-            property.Name,
-            room.RoomNumber,
-            room.Floor,
-            room.SharingType,
-            room.BaseRent,
-            room.SecurityDeposit,
-            room.IsAc,
-            room.HasAttachedBathroom,
-            bedDtos.Count,
-            bedDtos.Count,
-            0, 0, 0,
-            bedDtos);
-
-        return CreatedAtAction(nameof(GetRoom), new { id = room.Id }, dto);
+        var created = await GetRoom(result.Data!.Id);
+        if (created.Result is OkObjectResult ok)
+        {
+            return CreatedAtAction(nameof(GetRoom), new { id = result.Data!.Id }, ok.Value);
+        }
+        return created;
     }
 
     [HttpPut("{id:int}")]
     [Authorize(Roles = "SuperAdmin,PgOwner")]
-    public async Task<ActionResult<RoomMatrixDto>> UpdateRoom(int id, [FromBody] UpdateRoomRequest request)
+    public async Task<ActionResult<RoomMatrixDto>> UpdateRoom(int id, [FromBody] UpdateRoomRequest request, CancellationToken ct)
     {
-        var room = await _db.Rooms
-            .Include(r => r.Property)
-            .Include(r => r.Beds)
-            .FirstOrDefaultAsync(r => r.Id == id);
+        var existing = await _db.Units
+            .Include(u => u.Floor)
+            .Include(u => u.Beds)
+            .FirstOrDefaultAsync(u => u.Id == id, ct);
 
-        if (room is null)
+        if (existing is null)
         {
-            return NotFound(new { message = "Room not found in your scope." });
+            return NotFound(new { message = "Unit not found in your scope." });
         }
 
-        var normalizedRoomNumber = request.RoomNumber.Trim();
-        var duplicateExists = await _db.Rooms.AnyAsync(r =>
-            r.Id != id &&
-            r.PropertyId == room.PropertyId &&
-            r.RoomNumber.ToLower() == normalizedRoomNumber.ToLower());
-
-        if (duplicateExists)
+        if (existing.Floor.Level != request.Floor)
         {
-            return Conflict(new { message = $"Room '{normalizedRoomNumber}' already exists in this property." });
-        }
-
-        room.RoomNumber = normalizedRoomNumber;
-        room.Floor = request.Floor;
-        room.SharingType = request.SharingType.Trim();
-        room.BaseRent = request.BaseRent;
-        room.SecurityDeposit = request.SecurityDeposit;
-        room.IsAc = request.IsAc;
-        room.HasAttachedBathroom = request.HasAttachedBathroom;
-
-        await _db.SaveChangesAsync();
-
-        return await GetRoom(room.Id);
-    }
-
-    private static List<string> ResolveBedLabels(string roomNumber, List<string>? requestedLabels, int? bedCount)
-    {
-        if (requestedLabels is { Count: > 0 })
-        {
-            return requestedLabels
-                .Select(l => l.Trim())
-                .Where(l => !string.IsNullOrWhiteSpace(l))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-        }
-
-        if (bedCount is > 0)
-        {
-            var labels = new List<string>(bedCount.Value);
-            for (var i = 0; i < bedCount.Value; i++)
+            var targetFloor = await _db.Floors
+                .FirstOrDefaultAsync(f => f.PropertyId == existing.PropertyId && f.Level == request.Floor, ct);
+            if (targetFloor is null)
             {
-                var suffix = i < 26 ? ((char)('A' + i)).ToString() : (i + 1).ToString();
-                labels.Add($"{roomNumber}-{suffix}");
+                targetFloor = new Floor
+                {
+                    PgOwnerId = existing.PgOwnerId,
+                    PropertyId = existing.PropertyId,
+                    Level = request.Floor,
+                    Label = PropertyLayoutHelper.GetDefaultFloorLabel(request.Floor)
+                };
+                _db.Floors.Add(targetFloor);
+                await _db.SaveChangesAsync(ct);
             }
-            return labels;
+            existing.FloorId = targetFloor.Id;
+            await _db.SaveChangesAsync(ct);
         }
 
-        return new List<string>();
+        var bedCount = request.HasBeds ? (request.BedCount ?? Math.Max(1, existing.Beds.Count)) : 0;
+        var upsertReq = new UpsertUnitRequest(
+            request.Type,
+            request.RoomNumber,
+            request.HasBeds,
+            bedCount,
+            request.HasBeds && request.BaseRent > 0 ? request.BaseRent : null,
+            request.BedRentOverrides,
+            request.IsAc,
+            request.HasAttachedBathroom,
+            request.HasBalcony,
+            request.SecurityDeposit);
+
+        var result = await _setupService.UpdateUnitAsync(id, upsertReq, ct);
+        if (!result.Success)
+        {
+            return StatusCode(result.StatusCode, new { message = result.ErrorMessage });
+        }
+
+        return await GetRoom(id);
     }
 }

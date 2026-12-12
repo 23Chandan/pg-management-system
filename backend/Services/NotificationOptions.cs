@@ -12,6 +12,8 @@ public class WhatsAppOptions
     public string DefaultCountryCode { get; set; } = "91";
     public string DefaultTemplateName { get; set; } = "hello_world";
     public string DefaultTemplateLanguage { get; set; } = "en_US";
+    public string OnboardingTemplateName { get; set; } = string.Empty;
+    public string OnboardingTemplateLanguage { get; set; } = "en_US";
     public bool FallbackToTemplateOn131047 { get; set; } = true;
     public bool SimulateWhenDisabled { get; set; } = true;
 

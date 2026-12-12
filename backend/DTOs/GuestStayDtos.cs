@@ -103,7 +103,9 @@ public record GuestStayDto(
     string? EmergencyContactName = null,
     string? EmergencyContactPhone = null,
     string? PermanentAddress = null,
-    string? OccupationOrCollege = null);
+    string? OccupationOrCollege = null,
+    string? IdProofLast4 = null,
+    string? IdProofFileKey = null);
 
 public record GuestListItemDto(
     int Id,

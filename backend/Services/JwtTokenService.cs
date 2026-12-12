@@ -37,7 +37,7 @@ public class JwtTokenService : IJwtTokenService
             new("UserId", user.Id.ToString()),
             new("tv", user.TokenVersion.ToString()),
             new(ClaimTypes.Name, user.FullName),
-            new(ClaimTypes.Email, user.Email),
+            new(ClaimTypes.Email, user.Email ?? string.Empty),
             new(ClaimTypes.Role, user.Role.ToString()),
             new("Role", user.Role.ToString())
         };

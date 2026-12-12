@@ -48,7 +48,7 @@ public class GuestsController : ControllerBase
                 .ThenInclude(s => s.Property)
             .Include(u => u.GuestStays.Where(s => s.IsActive))
                 .ThenInclude(s => s.Bed)
-                    .ThenInclude(b => b.Room)
+                    .ThenInclude(b => b.Unit)
             .AsQueryable();
 
         if (_tenantContext.IsSuperAdmin)
@@ -92,7 +92,7 @@ public class GuestsController : ControllerBase
             var term = search.Trim().ToLower();
             query = query.Where(u =>
                 u.FullName.ToLower().Contains(term) ||
-                u.Email.ToLower().Contains(term) ||
+                (u.Email != null && u.Email.ToLower().Contains(term)) ||
                 u.Phone.Contains(term));
         }
 
@@ -129,7 +129,7 @@ public class GuestsController : ControllerBase
             .AsNoTracking()
             .Include(s => s.Property)
             .Include(s => s.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Include(s => s.GuestUser)
             .Where(s => s.GuestUserId == guestUserId)
             .OrderByDescending(s => s.IsActive)
@@ -158,7 +158,7 @@ public class GuestsController : ControllerBase
         {
             var emailTaken = await _db.Users
                 .IgnoreQueryFilters()
-                .AnyAsync(u => u.Id != user.Id && u.Email.ToLower() == normalizedEmail);
+                .AnyAsync(u => u.Id != user.Id && u.Email != null && u.Email.ToLower() == normalizedEmail);
             if (emailTaken)
             {
                 return Conflict(new { message = "Another account already uses this email address." });
@@ -171,7 +171,7 @@ public class GuestsController : ControllerBase
         var activeStay = await _db.GuestStays
             .Include(s => s.Property)
             .Include(s => s.Bed)
-                .ThenInclude(b => b!.Room)
+                .ThenInclude(b => b!.Unit)
             .Include(s => s.GuestUser)
             .Where(s => s.GuestUserId == guestUserId && s.IsActive)
             .OrderByDescending(s => s.CheckInDate)
@@ -225,7 +225,7 @@ public class GuestsController : ControllerBase
             .AsNoTracking()
             .Include(s => s.Property)
             .Include(s => s.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Include(s => s.GuestUser)
             .AsQueryable();
 
@@ -255,7 +255,7 @@ public class GuestsController : ControllerBase
             .AsNoTracking()
             .Include(s => s.Property)
             .Include(s => s.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Include(s => s.GuestUser)
             .FirstOrDefaultAsync(s => s.Id == stayId);
 
@@ -296,7 +296,7 @@ public class GuestsController : ControllerBase
         var stay = await _db.GuestStays
             .Include(s => s.Property)
             .Include(s => s.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Include(s => s.GuestUser)
             .FirstOrDefaultAsync(s => s.Id == stayId);
 
@@ -325,7 +325,7 @@ public class GuestsController : ControllerBase
         {
             stay.Bed.Status = request?.MarkBedMaintenance == true
                 ? BedStatus.Maintenance
-                : BedStatus.Available;
+                : BedStatus.Vacant;
         }
 
         await _db.SaveChangesAsync();
@@ -343,7 +343,7 @@ public class GuestsController : ControllerBase
         var stay = await _db.GuestStays
             .Include(s => s.Property)
             .Include(s => s.Bed)
-                .ThenInclude(b => b!.Room)
+                .ThenInclude(b => b!.Unit)
             .Include(s => s.GuestUser)
             .FirstOrDefaultAsync(s => s.Id == stayId);
 
@@ -391,7 +391,7 @@ public class GuestsController : ControllerBase
             .AsNoTracking()
             .Include(s => s.Property)
             .Include(s => s.Bed)
-                .ThenInclude(b => b!.Room)
+                .ThenInclude(b => b!.Unit)
             .Include(s => s.GuestUser)
             .Where(s => s.StayStatus == GuestStayStatus.PendingVerification);
 
@@ -431,7 +431,7 @@ public class GuestsController : ControllerBase
         }
 
         var bed = await _db.Beds
-            .Include(b => b.Room)
+            .Include(b => b.Unit)
             .FirstOrDefaultAsync(b => b.Id == request.BedId && b.PropertyId == stay.PropertyId);
 
         if (bed is null)
@@ -439,7 +439,7 @@ public class GuestsController : ControllerBase
             return BadRequest(new { message = "Selected bed does not exist in this property." });
         }
 
-        if (bed.Status != BedStatus.Available)
+        if (bed.Status != BedStatus.Vacant)
         {
             return Conflict(new { message = $"Bed '{bed.BedLabel}' is currently {bed.Status} and cannot be assigned." });
         }
@@ -456,8 +456,8 @@ public class GuestsController : ControllerBase
         stay.BedId = bed.Id;
         stay.Bed = bed;
         stay.CheckInDate = request.CheckInDate ?? stay.CheckInDate;
-        stay.AgreedMonthlyRent = request.AgreedMonthlyRent ?? bed.Room.BaseRent;
-        stay.DepositPaid = request.DepositPaid ?? (bed.Room.SecurityDeposit ?? 0m);
+        stay.AgreedMonthlyRent = request.AgreedMonthlyRent ?? bed.MonthlyRent;
+        stay.DepositPaid = request.DepositPaid ?? (bed.Unit.SecurityDeposit ?? 0m);
         stay.StayStatus = GuestStayStatus.Active;
         stay.IsActive = true;
 
@@ -478,7 +478,7 @@ public class GuestsController : ControllerBase
         var stay = await _db.GuestStays
             .Include(s => s.Property)
             .Include(s => s.Bed)
-                .ThenInclude(b => b!.Room)
+                .ThenInclude(b => b!.Unit)
             .Include(s => s.GuestUser)
             .FirstOrDefaultAsync(s => s.Id == stayId);
 

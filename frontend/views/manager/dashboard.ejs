@@ -155,7 +155,7 @@
         <div class="col-lg-4">
             <div class="pro-card p-4">
                 <h6 class="fw-bold mb-3"><i class="bi bi-bookmark-plus me-2 text-warning"></i>New Advance Booking</h6>
-                <% const availableBeds = occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Available').map(b => ({ ...b, roomNumber: r.roomNumber, propertyName: r.propertyName }))); %>
+                <% const availableBeds = occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Vacant' || b.status === 'Available').map(b => ({ ...b, roomNumber: r.roomNumber, propertyName: r.propertyName }))); %>
                 <form method="POST" action="/ops/bookings" class="row g-2">
                     <input type="hidden" name="returnTo" value="/manager?tab=bookings" />
                     <div class="col-12">
@@ -276,7 +276,7 @@
         <div class="col-lg-5">
             <div class="pro-card p-4 mb-4">
                 <h6 class="fw-bold mb-3"><i class="bi bi-person-check me-2 text-primary"></i>Direct Walk-In Check-In</h6>
-                <% const availBeds = occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Available').map(b => ({ ...b, roomNumber: r.roomNumber, propertyName: r.propertyName, baseRent: r.baseRent, securityDeposit: r.securityDeposit }))); %>
+                <% const availBeds = occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Vacant' || b.status === 'Available').map(b => ({ ...b, roomNumber: r.roomNumber, propertyName: r.propertyName, baseRent: b.monthlyRent || r.baseRent, securityDeposit: r.securityDeposit }))); %>
                 <form method="POST" action="/ops/guests/check-in" class="row g-2">
                     <input type="hidden" name="returnTo" value="/manager?tab=guests" />
                     <div class="col-12">
@@ -363,11 +363,7 @@
                         <label class="form-label small fw-semibold mb-1">Phone <span class="text-danger">*</span></label>
                         <input type="tel" name="phone" class="form-control form-control-sm" placeholder="+91..." required />
                     </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-semibold mb-1">Portal Password <span class="text-danger">*</span></label>
-                        <input type="password" name="password" class="form-control form-control-sm" placeholder="Min 6 chars" required />
-                    </div>
-                    <div class="col-6">
+                    <div class="col-12">
                         <label class="form-label small fw-semibold mb-1">Reg. Fee (INR)</label>
                         <input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control form-control-sm" value="1000" />
                     </div>

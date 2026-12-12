@@ -7,28 +7,121 @@ public record CreateRoomRequest(
     [Required] int PropertyId,
     [Required, MaxLength(30)] string RoomNumber,
     int Floor,
-    [Required, MaxLength(50)] string SharingType,
-    [Range(0, 1000000)] decimal BaseRent,
+    string? SharingType = null,
+    [Range(0.01, 1000000)] decimal BaseRent = 0m,
     [Range(0, 5000000)] decimal? SecurityDeposit = null,
     bool IsAc = false,
     bool HasAttachedBathroom = false,
+    bool HasBalcony = false,
+    UnitType Type = UnitType.Room,
+    bool HasBeds = true,
     List<string>? BedLabels = null,
     int? BedCount = null,
+    Dictionary<string, decimal>? BedRentOverrides = null,
     int? OwnerId = null);
 
 public record UpdateRoomRequest(
     [Required, MaxLength(30)] string RoomNumber,
     int Floor,
-    [Required, MaxLength(50)] string SharingType,
-    [Range(0, 1000000)] decimal BaseRent,
+    string? SharingType = null,
+    [Range(0.01, 1000000)] decimal BaseRent = 0m,
     [Range(0, 5000000)] decimal? SecurityDeposit = null,
     bool IsAc = false,
-    bool HasAttachedBathroom = false);
+    bool HasAttachedBathroom = false,
+    bool HasBalcony = false,
+    UnitType Type = UnitType.Room,
+    bool HasBeds = true,
+    int? BedCount = null,
+    Dictionary<string, decimal>? BedRentOverrides = null);
+
+public record CreateFloorRequest(
+    int Level,
+    [MaxLength(60)] string? Label = null);
+
+public record UpdateFloorRequest(
+    int Level,
+    [Required, MaxLength(60)] string Label);
+
+public record CopyFloorRequest(
+    int TargetLevel,
+    [MaxLength(60)] string? TargetLabel = null);
+
+public record UpsertUnitRequest(
+    [Required] UnitType Type,
+    [Required, MaxLength(30)] string Name,
+    bool HasBeds = true,
+    [Range(0, 20)] int BedCount = 1,
+    decimal? DefaultRent = null,
+    Dictionary<string, decimal>? BedRentOverrides = null,
+    bool IsAc = false,
+    bool HasAttachedBathroom = false,
+    bool HasBalcony = false,
+    [Range(0, 5000000)] decimal? SecurityDeposit = null);
+
+public record BulkCreateUnitsRequest(
+    [Required] UnitType Type,
+    [MaxLength(15)] string? Prefix,
+    int StartNumber,
+    int EndNumber,
+    bool HasBeds = true,
+    [Range(0, 20)] int BedCount = 1,
+    decimal? DefaultRent = null,
+    bool IsAc = false,
+    bool HasAttachedBathroom = false,
+    bool HasBalcony = false,
+    [Range(0, 5000000)] decimal? SecurityDeposit = null);
+
+public record DuplicateUnitRequest(
+    [MaxLength(30)] string? NewName = null);
+
+public record BedSetupDto(
+    int Id,
+    int UnitId,
+    string BedLabel,
+    decimal MonthlyRent,
+    BedStatus Status,
+    string? OccupantName = null);
+
+public record UnitDto(
+    int Id,
+    int PropertyId,
+    int FloorId,
+    int FloorLevel,
+    string FloorLabel,
+    UnitType Type,
+    string Name,
+    bool HasBeds,
+    int BedCount,
+    string SharingLabel,
+    decimal? MinRent,
+    decimal? MaxRent,
+    decimal? SecurityDeposit,
+    bool IsAc,
+    bool HasAttachedBathroom,
+    bool HasBalcony,
+    List<BedSetupDto> Beds);
+
+public record FloorDto(
+    int Id,
+    int PropertyId,
+    int Level,
+    string Label,
+    int UnitCount,
+    int TotalBeds,
+    List<UnitDto> Units);
+
+public record PropertyLayoutDto(
+    PropertySummaryDto Property,
+    List<FloorDto> Floors,
+    int FloorCount,
+    int UnitCount,
+    int TotalBeds);
 
 public record CreateBedRequest(
     [Required] int RoomId,
     [Required, MaxLength(30)] string BedLabel,
-    BedStatus Status = BedStatus.Available);
+    [Range(0.01, 1000000)] decimal MonthlyRent = 0m,
+    BedStatus Status = BedStatus.Vacant);
 
 public record UpdateBedStatusRequest(
     [Required] BedStatus Status);
@@ -66,7 +159,8 @@ public record BedMatrixDto(
     BedStatus Status,
     BedOccupantSummaryDto? ActiveStay,
     BedBookingSummaryDto? ActiveBooking,
-    BedOnboardingSummaryDto? ActiveInvite = null);
+    BedOnboardingSummaryDto? ActiveInvite = null,
+    decimal MonthlyRent = 0m);
 
 public record RoomMatrixDto(
     int Id,
@@ -85,7 +179,14 @@ public record RoomMatrixDto(
     int ReservedBeds,
     int OccupiedBeds,
     int MaintenanceBeds,
-    List<BedMatrixDto> Beds);
+    List<BedMatrixDto> Beds,
+    UnitType UnitType = UnitType.Room,
+    int FloorId = 0,
+    string FloorLabel = "",
+    bool HasBeds = true,
+    bool HasBalcony = false,
+    decimal? MinRent = null,
+    decimal? MaxRent = null);
 
 public record OccupancySummaryDto(
     int TotalRooms,

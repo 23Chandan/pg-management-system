@@ -875,8 +875,7 @@ router.post('/onboarding/manual', async (req, res) => {
             bedId: Number(req.body.bedId),
             fullName: req.body.fullName,
             whatsAppNumber: req.body.whatsAppNumber,
-            email: req.body.email,
-            password: req.body.password || null,
+            email: req.body.email || null,
             checkInDate: req.body.checkInDate,
             agreedMonthlyRent: Number(req.body.agreedMonthlyRent || 0),
             securityDepositAmount: Number(req.body.securityDepositAmount || 0),
@@ -888,30 +887,27 @@ router.post('/onboarding/manual', async (req, res) => {
             emergencyContactName: req.body.emergencyContactName || null,
             emergencyContactPhone: req.body.emergencyContactPhone || null,
             idProofType: req.body.idProofType || null,
-            idProofNumber: req.body.idProofNumber || null,
-            idProofUrl: req.body.idProofUrl || null,
+            idProofLast4: req.body.idProofLast4 || null,
+            idProofBase64: req.body.idProofBase64 || null,
+            manualPaymentMode: req.body.manualPaymentMode || 'NotPaid',
+            paymentReference: req.body.paymentReference || null,
             frontendBaseUrl
         });
         const waShareUrl = data.whatsappShareUrl || data.whatsAppDispatch?.whatsappShareUrl || '';
         if (waShareUrl) {
             setWhatsAppShareBanner(res, {
-                title: `Payment Link Ready — ${data.stay.guestName}`,
-                subtitle: `Bed ${data.stay.bedLabel} · Invoice #${data.initialInvoice.id} (INR ${Number(data.initialInvoice.totalAmount).toFixed(2)})`,
+                title: `Onboarding Summary — ${data.stay.guestName}`,
+                subtitle: `Bed ${data.stay.bedLabel} · Invoice #${data.initialInvoice.id} (${data.initialInvoice.status} · INR ${Number(data.initialInvoice.totalAmount).toFixed(2)})`,
                 onboardingUrl: data.directPayPageUrl || `${frontendBaseUrl}/pay/${data.initialInvoice.id}`,
                 whatsappShareUrl: waShareUrl,
                 autoOpen: false
             });
         }
-        const isWaLink = data.whatsAppDispatch?.provider === 'WaLink';
-        const waInfo = isWaLink
-            ? 'Click "Send on WhatsApp" below to share the payment link.'
-            : (data.whatsAppDispatch?.success
-                ? (data.whatsAppDispatch.simulated ? 'WhatsApp link simulated in dev logs.' : 'WhatsApp payment link sent!')
-                : 'Stay active & invoice ready.');
+        const invoiceBadge = data.initialInvoice?.status === 'Paid' ? 'Paid' : 'Unpaid';
         setFlash(
             res,
             'success',
-            `Guest ${data.stay.guestName} onboarded to Bed ${data.stay.bedLabel}! Invoice #${data.initialInvoice.id} (INR ${Number(data.initialInvoice.totalAmount).toFixed(2)}) created. ${waInfo}`
+            `Guest ${data.stay.guestName} onboarded to Bed ${data.stay.bedLabel}! Invoice #${data.initialInvoice.id} (${invoiceBadge} · INR ${Number(data.initialInvoice.totalAmount).toFixed(2)}) created.`
         );
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
@@ -1008,14 +1004,105 @@ router.post('/onboarding/:id/cancel', async (req, res) => {
     const api = createApiClient(req.authToken, req.selectedOwnerId);
 
     try {
-        await api.post(`/api/onboarding-invites/${req.params.id}/cancel`);
-        setFlash(res, 'info', 'Onboarding invite cancelled and bed released back to Available.');
+        const { data } = await api.post(`/api/onboarding-invites/${req.params.id}/cancel`);
+        if (data?.refundRequired) {
+            setFlash(res, 'warning', 'Onboarding invite cancelled and bed released. Payment had already been received — flagged for manual refund.');
+        } else {
+            setFlash(res, 'info', 'Onboarding invite cancelled and bed released back to Free.');
+        }
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to cancel onboarding invite.'));
     }
 
     return res.redirect(back);
+});
+
+router.get('/stays/:stayId/id-proof', async (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        const { data } = await api.get(`/api/files/id-proof/sign/${req.params.stayId}`);
+        if (!data?.signedUrl) {
+            return res.status(404).send('No private ID document on file.');
+        }
+        const fileRes = await api.get(data.signedUrl, { responseType: 'arraybuffer' });
+        const contentType = fileRes.headers['content-type'] || 'application/octet-stream';
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.send(Buffer.from(fileRes.data));
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        const status = err.response?.status || 500;
+        return res.status(status).send(extractApiError(err, 'Unable to load private ID proof document.'));
+    }
+});
+
+// JSON Proxy endpoints for Screen 2: Floors, Units & Beds builder
+async function forwardSetupJson(req, res, fn) {
+    try {
+        const result = await fn();
+        if (result.status === 204) {
+            return res.status(204).send();
+        }
+        return res.status(result.status || 200).json(result.data);
+    } catch (err) {
+        if (err.response?.status === 401) {
+            return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+        }
+        const status = err.response?.status || 500;
+        const message = extractApiError(err, 'Operation failed.');
+        return res.status(status).json({ message });
+    }
+}
+
+router.get('/setup/properties/:propertyId/layout', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.get(`/api/properties/${req.params.propertyId}/layout`));
+});
+
+router.post('/setup/properties/:propertyId/floors', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/properties/${req.params.propertyId}/floors`, req.body));
+});
+
+router.put('/setup/floors/:floorId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.put(`/api/floors/${req.params.floorId}`, req.body));
+});
+
+router.post('/setup/floors/:floorId/copy', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/floors/${req.params.floorId}/copy`, req.body));
+});
+
+router.delete('/setup/floors/:floorId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.delete(`/api/floors/${req.params.floorId}`));
+});
+
+router.post('/setup/floors/:floorId/units', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/floors/${req.params.floorId}/units`, req.body));
+});
+
+router.post('/setup/floors/:floorId/units/bulk', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/floors/${req.params.floorId}/units/bulk`, req.body));
+});
+
+router.put('/setup/units/:unitId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.put(`/api/units/${req.params.unitId}`, req.body));
+});
+
+router.post('/setup/units/:unitId/duplicate', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/units/${req.params.unitId}/duplicate`, req.body));
+});
+
+router.delete('/setup/units/:unitId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.delete(`/api/units/${req.params.unitId}`));
 });
 
 module.exports = router;

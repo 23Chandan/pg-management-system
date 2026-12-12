@@ -49,7 +49,7 @@ public class BookingsController : ControllerBase
             .AsNoTracking()
             .Include(ab => ab.Property)
             .Include(ab => ab.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Include(ab => ab.OnboardingPayment)
             .AsQueryable();
 
@@ -88,7 +88,7 @@ public class BookingsController : ControllerBase
             .AsNoTracking()
             .Include(ab => ab.Property)
             .Include(ab => ab.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Include(ab => ab.OnboardingPayment)
             .FirstOrDefaultAsync(ab => ab.Id == id);
 
@@ -115,7 +115,7 @@ public class BookingsController : ControllerBase
 
         var bed = await _db.Beds
             .Include(b => b.Property)
-            .Include(b => b.Room)
+            .Include(b => b.Unit)
             .FirstOrDefaultAsync(b => b.Id == request.BedId);
 
         if (bed is null)
@@ -134,7 +134,7 @@ public class BookingsController : ControllerBase
             return BadRequest(new { message = "Bed does not belong to the specified propertyId." });
         }
 
-        if (bed.Status != BedStatus.Available)
+        if (bed.Status != BedStatus.Vacant)
         {
             return Conflict(new { message = $"Bed '{bed.BedLabel}' cannot be booked because its status is {bed.Status}." });
         }
@@ -191,7 +191,7 @@ public class BookingsController : ControllerBase
                 booking.GuestName,
                 booking.GuestPhone,
                 request.GuestEmail,
-                bed.Room.RoomNumber,
+                bed.Unit.Name,
                 bed.BedLabel,
                 booking.TokenAmount,
                 request.PaymentMode,
@@ -226,7 +226,7 @@ public class BookingsController : ControllerBase
         var booking = await _db.AdvanceBookings
             .Include(ab => ab.Property)
             .Include(ab => ab.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Include(ab => ab.OnboardingPayment)
             .FirstOrDefaultAsync(ab => ab.Id == id);
 
@@ -285,7 +285,7 @@ public class BookingsController : ControllerBase
         var booking = await _db.AdvanceBookings
             .Include(ab => ab.Property)
             .Include(ab => ab.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Include(ab => ab.OnboardingPayment)
             .FirstOrDefaultAsync(ab => ab.Id == id);
 
@@ -312,7 +312,7 @@ public class BookingsController : ControllerBase
 
         if (booking.Bed.Status == BedStatus.Reserved)
         {
-            booking.Bed.Status = BedStatus.Available;
+            booking.Bed.Status = BedStatus.Vacant;
         }
 
         await _db.SaveChangesAsync();

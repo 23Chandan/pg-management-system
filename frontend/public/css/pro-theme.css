@@ -271,7 +271,8 @@ body {
     box-shadow: 0 8px 18px rgba(15, 23, 42, 0.07);
 }
 
-.bed-tile-Available {
+.bed-tile-Available,
+.bed-tile-Vacant {
     background-color: var(--pgms-emerald-soft);
     border-color: #A7F3D0;
     border-left-color: var(--pgms-emerald);
@@ -306,7 +307,7 @@ body {
     gap: 0.3rem;
 }
 
-.pill-Available, .pill-Paid, .pill-Sent, .pill-Approved, .pill-Resolved {
+.pill-Available, .pill-Vacant, .pill-Paid, .pill-Sent, .pill-Approved, .pill-Resolved {
     background: #D1FAE5;
     color: #065F46;
 }

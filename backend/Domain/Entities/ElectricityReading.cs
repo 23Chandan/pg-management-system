@@ -5,7 +5,7 @@ public class ElectricityReading : ITenantEntity
     public int Id { get; set; }
     public int PgOwnerId { get; set; }
     public int PropertyId { get; set; }
-    public int RoomId { get; set; }
+    public int UnitId { get; set; }
 
     /// <summary>
     /// Billing month in YYYY-MM format (e.g., "2026-12").
@@ -23,6 +23,6 @@ public class ElectricityReading : ITenantEntity
     // Navigation properties
     public User PgOwner { get; set; } = null!;
     public PgProperty Property { get; set; } = null!;
-    public Room Room { get; set; } = null!;
+    public Unit Unit { get; set; } = null!;
     public User RecordedByUser { get; set; } = null!;
 }

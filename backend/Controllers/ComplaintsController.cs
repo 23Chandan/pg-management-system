@@ -43,7 +43,7 @@ public class ComplaintsController : ControllerBase
                 .ThenInclude(s => s!.GuestUser)
             .Include(c => c.GuestStay)
                 .ThenInclude(s => s!.Bed)
-                    .ThenInclude(b => b!.Room)
+                    .ThenInclude(b => b!.Unit)
             .AsQueryable();
 
         if (_tenantContext.CurrentRole == UserRole.Guest)
@@ -91,7 +91,7 @@ public class ComplaintsController : ControllerBase
                 .Include(s => s.Property)
                 .Include(s => s.GuestUser)
                 .Include(s => s.Bed)
-                    .ThenInclude(b => b!.Room)
+                    .ThenInclude(b => b!.Unit)
                 .Where(s => s.GuestUserId == userId && (stayId.HasValue ? s.Id == stayId.Value : s.IsActive))
                 .OrderByDescending(s => s.IsActive)
                 .FirstOrDefaultAsync();
@@ -113,7 +113,7 @@ public class ComplaintsController : ControllerBase
                     .Include(s => s.Property)
                     .Include(s => s.GuestUser)
                     .Include(s => s.Bed)
-                        .ThenInclude(b => b!.Room)
+                        .ThenInclude(b => b!.Unit)
                     .FirstOrDefaultAsync(s => s.Id == stayId.Value);
                 if (stay is null)
                 {
@@ -173,7 +173,7 @@ public class ComplaintsController : ControllerBase
                 .ThenInclude(s => s!.GuestUser)
             .Include(c => c.GuestStay)
                 .ThenInclude(s => s!.Bed)
-                    .ThenInclude(b => b!.Room)
+                    .ThenInclude(b => b!.Unit)
             .FirstOrDefaultAsync(c => c.Id == id);
 
         if (complaint is null)
@@ -201,7 +201,7 @@ public class ComplaintsController : ControllerBase
             c.Property.Name,
             c.GuestStayId,
             c.GuestStay?.GuestUser.FullName,
-            c.GuestStay?.Bed?.Room.RoomNumber,
+            c.GuestStay?.Bed?.Unit.Name,
             c.GuestStay?.Bed?.BedLabel,
             c.Title,
             c.Description,

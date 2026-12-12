@@ -40,8 +40,8 @@ public class PublicController : ControllerBase
         var properties = await _db.PgProperties
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Include(p => p.Rooms)
-                .ThenInclude(r => r.Beds)
+            .Include(p => p.Units)
+                .ThenInclude(u => u.Beds)
             .Include(p => p.FoodMenus)
             .OrderBy(p => p.Name)
             .ToListAsync();
@@ -55,20 +55,21 @@ public class PublicController : ControllerBase
         var listings = new List<PublicPgListingDto>();
         foreach (var p in properties)
         {
-            var availableBeds = p.Rooms.SelectMany(r => r.Beds).Count(b => b.Status == BedStatus.Available);
-            var totalBeds = p.Rooms.SelectMany(r => r.Beds).Count();
+            var availableBeds = p.Units.SelectMany(u => u.Beds).Count(b => b.Status == BedStatus.Vacant);
+            var totalBeds = p.Units.SelectMany(u => u.Beds).Count();
 
             if (availableOnly && availableBeds == 0)
             {
                 continue;
             }
 
-            var sharingOptions = p.Rooms
-                .GroupBy(r => r.SharingType)
+            var sharingOptions = p.Units
+                .Where(u => u.HasBeds && u.Beds.Count > 0)
+                .GroupBy(u => PropertyLayoutHelper.GetSharingLabel(true, u.Beds.Count))
                 .Select(g => new PublicSharingSummaryDto(
                     g.Key,
-                    g.Min(r => r.BaseRent),
-                    g.SelectMany(r => r.Beds).Count(b => b.Status == BedStatus.Available)))
+                    g.SelectMany(u => u.Beds).Min(b => b.MonthlyRent),
+                    g.SelectMany(u => u.Beds).Count(b => b.Status == BedStatus.Vacant)))
                 .OrderBy(s => s.StartingRent)
                 .ToList();
 
@@ -111,8 +112,10 @@ public class PublicController : ControllerBase
         var property = await _db.PgProperties
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Include(p => p.Rooms)
-                .ThenInclude(r => r.Beds)
+            .Include(p => p.Units)
+                .ThenInclude(u => u.Floor)
+            .Include(p => p.Units)
+                .ThenInclude(u => u.Beds)
             .Include(p => p.FoodMenus)
             .FirstOrDefaultAsync(p => p.PropertyCode.ToUpper() == code);
 
@@ -121,31 +124,32 @@ public class PublicController : ControllerBase
             return NotFound(new { message = "PG property code not found." });
         }
 
-        var availableBeds = property.Rooms
-            .OrderBy(r => r.Floor)
-            .ThenBy(r => r.RoomNumber)
-            .SelectMany(r => r.Beds
-                .Where(b => b.Status == BedStatus.Available)
-                .OrderBy(b => b.BedLabel)
+        var availableBeds = property.Units
+            .Where(u => u.HasBeds)
+            .OrderBy(u => u.Floor.Level)
+            .ThenBy(u => u.Name)
+            .SelectMany(u => PropertyLayoutHelper.OrderBeds(u.Beds)
+                .Where(b => b.Status == BedStatus.Vacant)
                 .Select(b => new PublicAvailableBedDto(
                     b.Id,
                     b.BedLabel,
-                    r.Id,
-                    r.RoomNumber,
-                    r.Floor,
-                    r.SharingType,
-                    r.BaseRent,
-                    r.SecurityDeposit,
-                    r.IsAc,
-                    r.HasAttachedBathroom)))
+                    u.Id,
+                    u.Name,
+                    u.Floor.Level,
+                    PropertyLayoutHelper.GetSharingLabel(u.HasBeds, u.Beds.Count),
+                    b.MonthlyRent,
+                    u.SecurityDeposit,
+                    u.IsAc,
+                    u.HasAttachedBathroom)))
             .ToList();
 
-        var sharingOptions = property.Rooms
-            .GroupBy(r => r.SharingType)
+        var sharingOptions = property.Units
+            .Where(u => u.HasBeds && u.Beds.Count > 0)
+            .GroupBy(u => PropertyLayoutHelper.GetSharingLabel(true, u.Beds.Count))
             .Select(g => new PublicSharingSummaryDto(
                 g.Key,
-                g.Min(r => r.BaseRent),
-                g.SelectMany(r => r.Beds).Count(b => b.Status == BedStatus.Available)))
+                g.SelectMany(u => u.Beds).Min(b => b.MonthlyRent),
+                g.SelectMany(u => u.Beds).Count(b => b.Status == BedStatus.Vacant)))
             .OrderBy(s => s.StartingRent)
             .ToList();
 
@@ -186,7 +190,7 @@ public class PublicController : ControllerBase
         {
             selectedBed = await _db.Beds
                 .IgnoreQueryFilters()
-                .Include(b => b.Room)
+                .Include(b => b.Unit)
                 .FirstOrDefaultAsync(b => b.Id == request.PreferredBedId.Value && b.PropertyId == property.Id);
 
             if (selectedBed is null)
@@ -194,7 +198,7 @@ public class PublicController : ControllerBase
                 return BadRequest(new { message = "Selected bed does not belong to this PG property." });
             }
 
-            if (selectedBed.Status != BedStatus.Available)
+            if (selectedBed.Status != BedStatus.Vacant)
             {
                 return Conflict(new { message = $"Bed '{selectedBed.BedLabel}' is no longer available." });
             }
@@ -207,7 +211,7 @@ public class PublicController : ControllerBase
 
         var existingUser = await _db.Users
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == email);
+            .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == email);
 
         User guestUser;
         if (existingUser is not null)
@@ -263,8 +267,8 @@ public class PublicController : ControllerBase
             GuestUserId = guestUser.Id,
             BedId = selectedBed?.Id,
             CheckInDate = request.ExpectedCheckInDate ?? DateOnly.FromDateTime(DateTime.UtcNow),
-            AgreedMonthlyRent = selectedBed?.Room.BaseRent ?? 0m,
-            DepositPaid = selectedBed?.Room.SecurityDeposit ?? 0m,
+            AgreedMonthlyRent = selectedBed?.MonthlyRent ?? 0m,
+            DepositPaid = selectedBed?.Unit.SecurityDeposit ?? 0m,
             IdProofNumber = string.IsNullOrWhiteSpace(request.IdProofNumber) ? null : request.IdProofNumber.Trim(),
             CheckoutNotes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
             StayStatus = GuestStayStatus.PendingVerification,
@@ -298,6 +302,43 @@ public class PublicController : ControllerBase
         }
 
         return Ok(detail);
+    }
+
+    [HttpPost("onboard/{token}/otp/request")]
+    public async Task<ActionResult<PublicOtpResponseDto>> RequestInviteOtp(string token)
+    {
+        try
+        {
+            return Ok(await _onboardingService.RequestPublicOtpAsync(token));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("onboard/{token}/otp/verify")]
+    public async Task<ActionResult<PublicOtpResponseDto>> VerifyInviteOtp(
+        string token,
+        [FromBody] PublicOtpVerifyRequest request)
+    {
+        try
+        {
+            var result = await _onboardingService.VerifyPublicOtpAsync(token, request.Otp);
+            return result.Verified ? Ok(result) : BadRequest(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     [HttpPost("onboard/{token}")]
@@ -334,7 +375,7 @@ public class PublicController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
-                    .ThenInclude(b => b!.Room)
+                    .ThenInclude(b => b!.Unit)
             .FirstOrDefaultAsync(i => i.Id == invoiceId);
 
         if (invoice is null)
@@ -355,7 +396,7 @@ public class PublicController : ControllerBase
             invoice.Property.Address,
             invoice.Stay.GuestUser.FullName,
             invoice.Stay.GuestUser.Phone,
-            invoice.Stay.Bed?.Room.RoomNumber ?? "-",
+            invoice.Stay.Bed?.Unit.Name ?? "-",
             invoice.Stay.Bed?.BedLabel ?? "Unassigned",
             invoice.BillingMonth,
             invoice.BaseRent,
@@ -397,7 +438,7 @@ public class PublicController : ControllerBase
             return BadRequest(new { message = "Invoice is already paid." });
         }
 
-        if (!_cashfreeService.IsConfigured)
+        if (!_cashfreeService.IsConfiguredForProperty(invoice.Property))
         {
             return BadRequest(new { message = "Cashfree gateway is not configured." });
         }
@@ -411,7 +452,7 @@ public class PublicController : ControllerBase
             $"PGMS Rent Invoice {invoice.BillingMonth} ({invoice.Property.Name})",
             invoice.Stay.GuestUser.FullName,
             invoice.Stay.GuestUser.Phone,
-            invoice.Stay.GuestUser.Email,
+            invoice.Stay.GuestUser.Email ?? string.Empty,
             $"{baseUrl}/pay/{invoice.Id}?link_id={{link_id}}");
 
         invoice.GatewayOrderId = created.LinkId;

@@ -10,10 +10,24 @@ public enum UserRole
 
 public enum BedStatus
 {
-    Available,
+    Vacant,
     Reserved,
     Occupied,
     Maintenance
+}
+
+public enum UnitType
+{
+    Room,
+    Hall
+}
+
+public enum AmenityCategory
+{
+    Utilities,
+    Services,
+    ParkingAndSafety,
+    Other
 }
 
 public enum InvoiceStatus
@@ -144,7 +158,19 @@ public enum InitialPaymentOption
 
 public enum GuestOnboardingStatus
 {
-    PendingSelfRegistration,
-    Completed,
+    LinkSent,
+    Opened,
+    DetailsSubmitted,
+    Paid,
+    Active,
+    Expired,
     Cancelled
+}
+
+public enum OnboardingManualPaymentMode
+{
+    NotPaid,
+    Cash,
+    Upi,
+    BankTransfer
 }

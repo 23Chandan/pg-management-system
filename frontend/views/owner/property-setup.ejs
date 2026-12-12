@@ -1,0 +1,12 @@
+<%- include('../partials/layout', { basePath }) %>
+
+<%- include('../partials/property-setup-form', {
+    mode,
+    property,
+    amenities,
+    basePath,
+    owners: typeof owners !== 'undefined' ? owners : [],
+    selectedOwnerId: typeof selectedOwnerId !== 'undefined' ? selectedOwnerId : null
+}) %>
+
+<%- include('../partials/layout-footer') %>

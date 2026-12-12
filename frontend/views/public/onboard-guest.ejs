@@ -1,216 +1,416 @@
 <%- include('../partials/head') %>
 <%- include('../partials/navbar') %>
 
-<div class="container py-4">
-    <div class="row justify-content-center">
-        <div class="col-12 col-lg-8">
-            <%- include('../partials/alerts') %>
-
-            <% if (errorMessage || !invite) { %>
-                <div class="pro-card p-5 text-center">
-                    <i class="bi bi-exclamation-triangle text-warning fs-1 mb-2 d-block"></i>
-                    <h4 class="fw-bold">Onboarding Link Unavailable</h4>
-                    <p class="text-muted mb-4"><%= errorMessage || 'This invite link is invalid or expired.' %></p>
-                    <a href="/find-pg" class="btn btn-primary btn-sm">Browse PGs</a>
+<div class="container py-3 py-md-4" style="max-width: 720px;">
+    <%- include('../partials/alerts') %>
+    <% if (errorMessage || !invite) { %>
+        <div class="pro-card p-4 p-md-5 text-center">
+            <div class="pgms-mode-icon mx-auto mb-3 text-danger"><i class="bi bi-link-45deg fs-3"></i></div>
+            <h4 class="fw-bold mb-2">Onboarding Link Unavailable</h4>
+            <p class="text-muted mb-4"><%= errorMessage || 'This self-onboarding link is invalid or has expired.' %></p>
+            <a href="/find-pg" class="btn btn-outline-primary">Browse Available PGs</a>
+        </div>
+    <% } else if (invite.onboardingStatus === 'Active') { %>
+        <div class="pro-card p-4 p-md-5 text-center">
+            <div class="mx-auto mb-3 d-inline-flex align-items-center justify-content-center rounded-circle bg-success bg-opacity-10 text-success" style="width: 64px; height: 64px;">
+                <i class="bi bi-check-circle-fill fs-1"></i>
+            </div>
+            <span class="badge bg-success mb-2">Stay Activated</span>
+            <h4 class="fw-bold mb-2">Welcome to <%= invite.propertyName %>, <%= invite.guestName %>!</h4>
+            <p class="text-muted mb-4">
+                Your payment has been verified and <strong><%= invite.roomNumber %> · Bed <%= invite.bedLabel %></strong> is now active for your stay.
+            </p>
+            <div class="p-3 rounded-3 text-start small mb-4" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
+                <div class="d-flex justify-content-between mb-1">
+                    <span class="text-muted">Room / Bed</span>
+                    <span class="fw-semibold"><%= invite.floorLabel ? `${invite.floorLabel} · ` : '' %><%= invite.roomNumber %> · Bed <%= invite.bedLabel %></span>
                 </div>
-            <% } else if (completed) { %>
-                <div class="pro-card p-4 p-md-5 text-center">
-                    <div class="text-success fs-1 mb-2"><i class="bi bi-check-circle-fill"></i></div>
-                    <h3 class="fw-bold mb-2">Welcome to <%= invite.propertyName %>!</h3>
-                    <p class="text-muted mb-4">
-                        Your self-onboarding is complete and <strong>Bed <%= invite.bedLabel %> (Room <%= invite.roomNumber %>)</strong> is now activated for your stay.
-                        Complete your initial payment below or save the payment link to your WhatsApp chat.
-                    </p>
-
-                    <div class="border rounded-3 p-3 bg-light-subtle mx-auto mb-4 text-start small" style="max-width: 440px;">
-                        <div class="d-flex justify-content-between mb-1">
-                            <span class="text-muted">Payment Plan:</span>
-                            <strong><%= invite.initialPaymentOption === 'RentAndDeposit' ? 'Rent + Security Deposit' : 'Rent Only' %></strong>
-                        </div>
-                        <div class="d-flex justify-content-between mb-1">
-                            <span class="text-muted">Monthly Rent:</span>
-                            <span>INR <%= Number(invite.agreedMonthlyRent).toFixed(2) %></span>
-                        </div>
-                        <% if (invite.initialPaymentOption === 'RentAndDeposit') { %>
-                            <div class="d-flex justify-content-between mb-1">
-                                <span class="text-muted">Security Deposit:</span>
-                                <span>INR <%= Number(invite.securityDepositAmount).toFixed(2) %></span>
-                            </div>
-                        <% } %>
-                        <div class="d-flex justify-content-between border-top pt-2 mt-2">
-                            <span class="fw-bold">Total Payable Online:</span>
-                            <strong class="fs-5 text-primary">INR <%= Number(invite.totalPayableAmount).toFixed(2) %></strong>
-                        </div>
-                    </div>
-
-                    <%
-                        const resolvedDirectPayUrl = (typeof directPayUrl !== 'undefined' && directPayUrl)
-                            ? directPayUrl
-                            : (invoiceId ? `/pay/${invoiceId}` : payUrl);
-                        const resolvedWaShareUrl = (typeof whatsappPaymentShareUrl !== 'undefined' && whatsappPaymentShareUrl)
-                            ? whatsappPaymentShareUrl
-                            : (resolvedDirectPayUrl
-                                ? buildWhatsAppLink(invite.guestPhone || invite.whatsAppNumber, `PG Payment Link - ${invite.propertyName} (Room ${invite.roomNumber}-${invite.bedLabel}): Total Amount Payable INR ${Number(invite.totalPayableAmount).toFixed(2)}. Complete your payment online here: ${resolvedDirectPayUrl}`)
-                                : '');
-                    %>
-                    <div class="d-flex flex-wrap gap-2 justify-content-center">
-                        <% if (resolvedDirectPayUrl) { %>
-                            <a href="<%= resolvedDirectPayUrl %>" class="btn btn-primary btn-lg fw-semibold px-4">
-                                <i class="bi bi-credit-card me-2"></i>Pay Now Online
-                            </a>
-                        <% } %>
-                        <% if (resolvedWaShareUrl) { %>
-                            <a href="<%= resolvedWaShareUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-lg fw-semibold px-4">
-                                <i class="bi bi-whatsapp me-2"></i>Share Payment Link on WhatsApp
-                            </a>
-                        <% } %>
-                        <a href="/login" class="btn btn-outline-secondary btn-lg">Guest Portal Login</a>
-                    </div>
+                <div class="d-flex justify-content-between mb-1">
+                    <span class="text-muted">Check-In Date</span>
+                    <span class="fw-semibold"><%= invite.checkInDate %></span>
                 </div>
-            <% } else if (invite.onboardingStatus === 'Cancelled') { %>
-                <div class="pro-card p-5 text-center">
-                    <i class="bi bi-x-circle text-danger fs-1 mb-2 d-block"></i>
-                    <h4 class="fw-bold">Invite Cancelled</h4>
-                    <p class="text-muted">This onboarding invite was cancelled by PG management. Please contact the PG manager for a new link.</p>
+                <div class="d-flex justify-content-between">
+                    <span class="text-muted">Monthly Rent</span>
+                    <span class="fw-semibold">INR <%= Number(invite.agreedMonthlyRent || 0).toLocaleString('en-IN') %></span>
                 </div>
-            <% } else { %>
-                <!-- PG & Room Header + Payable Summary Box -->
-                <div class="row g-3 mb-4">
-                    <div class="col-md-7">
-                        <div class="pro-card p-4 h-100">
-                            <span class="badge bg-primary-subtle text-primary mb-2">PG Guest Self-Onboarding</span>
-                            <h4 class="fw-bold mb-1"><%= invite.propertyName %></h4>
-                            <div class="small text-muted mb-3"><i class="bi bi-geo-alt me-1"></i><%= invite.propertyAddress %>, <%= invite.propertyCity %></div>
-                            <div class="d-flex flex-wrap gap-2 small">
-                                <span class="badge bg-light text-dark border">Room <%= invite.roomNumber %> · Bed <%= invite.bedLabel %></span>
-                                <span class="badge bg-light text-dark border"><%= invite.sharingType %></span>
-                                <span class="badge <%= invite.isAc ? 'bg-info-subtle text-info-emphasis' : 'bg-light text-secondary border' %>">
-                                    <%= invite.isAc ? 'AC Room' : 'Non-AC' %>
-                                </span>
-                                <span class="badge <%= invite.hasAttachedBathroom ? 'bg-success-subtle text-success' : 'bg-light text-secondary border' %>">
-                                    <%= invite.hasAttachedBathroom ? 'Attached Bathroom' : 'Common Bathroom' %>
-                                </span>
-                            </div>
-                            <div class="small text-muted mt-3">Check-In Date: <strong class="text-dark"><%= invite.checkInDate %></strong></div>
-                        </div>
-                    </div>
-
-                    <div class="col-md-5">
-                        <div class="pro-card p-4 h-100 border-primary border-opacity-25 bg-primary-subtle bg-opacity-10">
-                            <div class="kpi-label text-primary mb-2">Payable Summary</div>
-                            <div class="small d-flex justify-content-between mb-1">
-                                <span>Monthly Rent</span>
-                                <strong>&#8377;<%= Number(invite.agreedMonthlyRent).toLocaleString('en-IN') %></strong>
-                            </div>
-                            <div class="small d-flex justify-content-between mb-2">
-                                <span>Security Deposit</span>
-                                <% if (invite.initialPaymentOption === 'RentAndDeposit') { %>
-                                    <strong>&#8377;<%= Number(invite.securityDepositAmount).toLocaleString('en-IN') %></strong>
-                                <% } else { %>
-                                    <span class="text-muted">Not collected now (Rent Only)</span>
-                                <% } %>
-                            </div>
-                            <div class="border-top pt-2 mt-2 d-flex justify-content-between align-items-center">
-                                <span class="fw-bold small">Total Initial Payable</span>
-                                <span class="fs-4 fw-bold text-primary">&#8377;<%= Number(invite.totalPayableAmount).toLocaleString('en-IN') %></span>
-                            </div>
-                            <div class="mt-2">
-                                <span class="badge bg-primary text-white">
-                                    <%= invite.initialPaymentOption === 'RentAndDeposit' ? 'Rent + Security Deposit' : 'Rent Only' %>
-                                </span>
-                            </div>
-                        </div>
-                    </div>
+            </div>
+            <a href="/login#guest-otp" class="btn btn-primary w-100 py-2 fw-semibold">
+                <i class="bi bi-phone me-2"></i>Sign In to Guest Portal with Mobile OTP
+            </a>
+        </div>
+    <% } else if (invite.onboardingStatus === 'Expired') { %>
+        <div class="pro-card p-4 p-md-5 text-center">
+            <div class="pgms-mode-icon mx-auto mb-3 text-warning"><i class="bi bi-hourglass-bottom fs-3"></i></div>
+            <h4 class="fw-bold mb-2">48-Hour Bed Hold Expired</h4>
+            <p class="text-muted mb-3">
+                This onboarding link expired before payment completion and <strong>Bed <%= invite.bedLabel %> (<%= invite.roomNumber %>)</strong> was released.
+            </p>
+            <% if (invite.refundRequired) { %>
+                <div class="alert alert-danger small text-start">
+                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                    <strong>Payment Refund Flagged:</strong> <%= invite.refundReason || 'Your payment arrived after expiry and has been flagged to the PG owner for refund.' %>
                 </div>
-
-                <!-- Full Self-Onboarding Form -->
-                <div class="pro-card p-4">
-                    <h5 class="fw-bold mb-1">Complete Your Registration Details</h5>
-                    <p class="text-muted small mb-4">Fill in your personal, emergency, and ID proof details to activate your stay and get your online payment link.</p>
-
-                    <form method="POST" action="/onboard/<%= encodeURIComponent(invite.onboardingToken) %>" id="publicSelfOnboardForm" class="row g-3">
-                        <input type="hidden" name="idProofImageBase64" id="selfOnboardIdBase64" value="" />
-
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="soFullName">Full Name <span class="text-danger">*</span></label>
-                            <input type="text" id="soFullName" name="fullName" class="form-control" value="<%= invite.guestName %>" required />
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="soPhone">WhatsApp / Mobile Number <span class="text-danger">*</span></label>
-                            <input type="tel" id="soPhone" name="phone" class="form-control" value="<%= invite.whatsAppNumber %>" required />
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="soEmail">Email Address <span class="text-danger">*</span></label>
-                            <input type="email" id="soEmail" name="email" class="form-control" placeholder="you@example.com" required />
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="soPassword">Guest Portal Password (optional)</label>
-                            <input type="password" id="soPassword" name="password" minlength="6" class="form-control" placeholder="Min 6 chars (auto if blank)" />
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="soDob">Date of Birth <span class="text-danger">*</span></label>
-                            <input type="date" id="soDob" name="dateOfBirth" class="form-control" required />
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="soGender">Gender <span class="text-danger">*</span></label>
-                            <select id="soGender" name="gender" class="form-select" required>
-                                <option value="">-- Select Gender --</option>
-                                <option value="Male">Male</option>
-                                <option value="Female">Female</option>
-                                <option value="Other">Other</option>
-                            </select>
-                        </div>
-
-                        <div class="col-12">
-                            <label class="form-label small fw-semibold mb-1" for="soAddress">Permanent Address <span class="text-danger">*</span></label>
-                            <textarea id="soAddress" name="permanentAddress" rows="2" class="form-control" placeholder="House No, Street, City, State, PIN" required></textarea>
-                        </div>
-
-                        <div class="col-12">
-                            <label class="form-label small fw-semibold mb-1" for="soOccupation">Occupation / College / Company <span class="text-danger">*</span></label>
-                            <input type="text" id="soOccupation" name="occupationOrCollege" class="form-control" placeholder="e.g. Software Engineer / B.Tech Student" required />
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="soEmergName">Emergency Contact Name <span class="text-danger">*</span></label>
-                            <input type="text" id="soEmergName" name="emergencyContactName" class="form-control" placeholder="Parent / Guardian full name" required />
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1" for="soEmergPhone">Emergency Contact Phone <span class="text-danger">*</span></label>
-                            <input type="tel" id="soEmergPhone" name="emergencyContactPhone" class="form-control" placeholder="+91 98765 43210" required />
-                        </div>
-
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="soIdType">ID Proof Type <span class="text-danger">*</span></label>
-                            <select id="soIdType" name="idProofType" class="form-select" required>
-                                <option value="Aadhaar">Aadhaar</option>
-                                <option value="PAN">PAN</option>
-                                <option value="Passport">Passport</option>
-                                <option value="Driving License">Driving License</option>
-                                <option value="Voter ID">Voter ID</option>
-                            </select>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="soIdNumber">ID Proof Number <span class="text-danger">*</span></label>
-                            <input type="text" id="soIdNumber" name="idProofNumber" class="form-control" placeholder="Document Number" required />
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1" for="soIdFile">Upload ID Proof (optional)</label>
-                            <input type="file" id="soIdFile" accept="image/*" class="form-control" />
-                        </div>
-
-                        <div class="col-12 pt-2">
-                            <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
-                                <i class="bi bi-check2-circle me-1"></i>Complete Registration &amp; Get Payment Link
-                            </button>
-                        </div>
-                    </form>
+            <% } %>
+            <p class="small text-muted mb-0">Please contact the PG manager for a fresh WhatsApp onboarding link.</p>
+        </div>
+    <% } else if (invite.onboardingStatus === 'Cancelled') { %>
+        <div class="pro-card p-4 p-md-5 text-center">
+            <div class="pgms-mode-icon mx-auto mb-3 text-danger"><i class="bi bi-x-circle fs-3"></i></div>
+            <h4 class="fw-bold mb-2">Onboarding Link Cancelled</h4>
+            <p class="text-muted mb-3">This onboarding invite was cancelled by PG management.</p>
+            <% if (invite.refundRequired) { %>
+                <div class="alert alert-danger small text-start">
+                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                    <strong>Refund Flagged:</strong> <%= invite.refundReason || 'Your payment has been flagged to the PG owner for refund.' %>
                 </div>
             <% } %>
         </div>
-    </div>
+    <% } else { %>
+        <!-- Header Summary Card -->
+        <div class="pro-card p-3 p-md-4 mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                <div>
+                    <span class="badge bg-primary bg-opacity-10 text-primary mb-1">PG Self-Onboarding</span>
+                    <h4 class="fw-bold mb-1"><%= invite.propertyName %></h4>
+                    <div class="small text-muted">
+                        <i class="bi bi-geo-alt me-1"></i><%= invite.propertyAddress %><%= invite.propertyCity ? `, ${invite.propertyCity}` : '' %>
+                    </div>
+                </div>
+                <% if (invite.expiresAtUtc) { %>
+                    <span class="status-pill pill-Reserved small">
+                        <i class="bi bi-clock me-1"></i>Held until <%= new Date(invite.expiresAtUtc).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) %>
+                    </span>
+                <% } %>
+            </div>
+
+            <div class="p-3 rounded-3 mt-3" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
+                <div class="row g-2 small">
+                    <div class="col-6">
+                        <div class="text-muted">Assigned Room &amp; Bed</div>
+                        <div class="fw-bold"><%= invite.floorLabel ? `${invite.floorLabel} · ` : '' %><%= invite.roomNumber %> · Bed <%= invite.bedLabel %></div>
+                        <div class="text-muted"><%= invite.sharingType %> · <%= invite.isAc ? 'AC' : 'Non-AC' %><%= invite.hasAttachedBathroom ? ' · Attached Bath' : '' %></div>
+                    </div>
+                    <div class="col-6 text-end">
+                        <div class="text-muted">Total Payable Now</div>
+                        <div class="fs-5 fw-bold text-primary">INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %></div>
+                        <div class="text-muted">Rent ₹<%= Number(invite.agreedMonthlyRent || 0).toLocaleString('en-IN') %> · Dep ₹<%= Number(invite.securityDepositAmount || 0).toLocaleString('en-IN') %></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <% if (invite.onboardingStatus === 'Paid' || (invite.onboardingStatus === 'DetailsSubmitted' && (submitted || paymentReturned))) { %>
+            <div class="pro-card p-4 text-center" id="paymentWaitCard" data-poll-status="<%= invite.onboardingStatus %>">
+                <% if (invite.onboardingStatus === 'Paid' || paymentReturned) { %>
+                    <div class="spinner-border text-primary mb-3" role="status"></div>
+                    <h5 class="fw-bold mb-2">Verifying Cashfree Payment</h5>
+                    <p class="small text-muted mb-3">
+                        Waiting for verified payment confirmation from Cashfree to activate your bed. This page refreshes automatically.
+                    </p>
+                <% } else { %>
+                    <div class="pgms-mode-icon mx-auto mb-3 text-success"><i class="bi bi-credit-card-2-front fs-3"></i></div>
+                    <h5 class="fw-bold mb-2">KYC Details Saved — Complete Payment to Activate</h5>
+                    <p class="small text-muted mb-3">
+                        Your stay becomes active automatically as soon as your Cashfree payment is confirmed.
+                    </p>
+                <% } %>
+
+                <div class="d-grid gap-2">
+                    <% if (payUrl && invite.onboardingStatus !== 'Paid') { %>
+                        <a href="<%= payUrl %>" class="btn btn-primary py-2 fw-semibold">
+                            <i class="bi bi-shield-check me-2"></i>Pay INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %> via Cashfree
+                        </a>
+                    <% } %>
+                    <a href="/onboard/<%= encodeURIComponent(token) %><%= paymentReturned ? '?payment=returned' : '' %>" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Refresh Status
+                    </a>
+                </div>
+            </div>
+
+            <% if (invite.onboardingStatus === 'Paid' || paymentReturned) { %>
+                <script>
+                    setTimeout(() => { window.location.reload(); }, 3500);
+                </script>
+            <% } %>
+        <% } else { %>
+            <!-- Step 1: WhatsApp Mobile OTP Verification -->
+            <div class="pro-card p-3 p-md-4 mb-3" id="soOtpCard">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div>
+                        <div class="kpi-label mb-0">Step 1 · Verify WhatsApp Number</div>
+                        <h6 class="fw-bold mb-0">Confirm access via 6-digit OTP</h6>
+                    </div>
+                    <span id="soOtpVerifiedBadge" class="status-pill <%= invite.otpVerified ? 'pill-Available' : 'pill-Reserved' %>">
+                        <%= invite.otpVerified ? 'Verified' : 'OTP Required' %>
+                    </span>
+                </div>
+
+                <% if (!invite.otpVerified) { %>
+                    <p class="small text-muted mb-3">
+                        Send a one-time password to your registered WhatsApp/mobile number (<strong><%= invite.whatsAppNumber %></strong>) to unlock KYC and payment.
+                    </p>
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        <button type="button" class="btn btn-success fw-semibold" id="btnSoSendOtp">
+                            <i class="bi bi-whatsapp me-1"></i>Send OTP
+                        </button>
+                    </div>
+                    <div id="soOtpMessage" class="alert small py-2 px-3 d-none mb-3"></div>
+                    <div class="row g-2 align-items-center" id="soOtpInputRow">
+                        <div class="col-7 col-sm-6">
+                            <input type="text" id="soOtpCodeInput" class="form-control pgms-otp-box" maxlength="6" inputmode="numeric" placeholder="6-digit OTP" />
+                        </div>
+                        <div class="col-5 col-sm-6">
+                            <button type="button" class="btn btn-primary w-100 fw-semibold py-2" id="btnSoVerifyOtp">Verify OTP</button>
+                        </div>
+                    </div>
+                <% } else { %>
+                    <div class="small text-success mb-0">
+                        <i class="bi bi-check-circle-fill me-1"></i>WhatsApp number verified. Complete your KYC below.
+                    </div>
+                <% } %>
+            </div>
+
+            <!-- Step 2: Confirm Details, KYC, Private ID Upload, House Rules -->
+            <div class="pro-card p-3 p-md-4 <%= invite.otpVerified ? '' : 'd-none' %>" id="soDetailsCard">
+                <div class="kpi-label mb-0">Step 2 · Guest KYC &amp; House Rules</div>
+                <h6 class="fw-bold mb-3">Review room assignment, upload ID &amp; pay securely</h6>
+
+                <form method="POST" action="/onboard/<%= encodeURIComponent(token) %>" id="publicSelfOnboardForm" class="row g-3" novalidate>
+                    <input type="hidden" name="idProofBase64" id="soIdBase64Input" value="" />
+
+                    <div class="col-12">
+                        <label class="p-3 rounded-3 d-flex align-items-start gap-2 border" style="background: var(--bg-subtle); cursor: pointer;">
+                            <input type="checkbox" class="form-check-input mt-1 flex-shrink-0" id="soConfirmRoomCheck" checked required />
+                            <span class="small">
+                                I confirm my name <strong><%= invite.guestName %></strong> and assigned room
+                                <strong><%= invite.roomNumber %> · Bed <%= invite.bedLabel %></strong> (Check-in: <strong><%= invite.checkInDate %></strong>).
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Full Name <span class="text-danger">*</span></label>
+                        <input type="text" name="fullName" class="form-control" maxlength="150" value="<%= invite.guestName %>" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">WhatsApp Number <span class="text-danger">*</span></label>
+                        <input type="tel" name="phone" class="form-control" maxlength="16" value="<%= invite.whatsAppNumber %>" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Email Address <span class="text-danger">*</span></label>
+                        <input type="email" name="email" class="form-control" maxlength="200" placeholder="you@example.com" required />
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label small fw-semibold">Date of Birth <span class="text-danger">*</span></label>
+                        <input type="date" name="dateOfBirth" class="form-control" required />
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label small fw-semibold">Gender <span class="text-danger">*</span></label>
+                        <select name="gender" class="form-select" required>
+                            <option value="">Select...</option>
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Occupation / College <span class="text-danger">*</span></label>
+                        <input type="text" name="occupationOrCollege" class="form-control" maxlength="150" placeholder="Company or college name" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Permanent Address <span class="text-danger">*</span></label>
+                        <input type="text" name="permanentAddress" class="form-control" maxlength="500" placeholder="Full home address with PIN" required />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Emergency Contact Name <span class="text-danger">*</span></label>
+                        <input type="text" name="emergencyContactName" class="form-control" maxlength="150" placeholder="Parent / Guardian" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Emergency Contact Phone <span class="text-danger">*</span></label>
+                        <input type="tel" name="emergencyContactPhone" class="form-control" maxlength="16" placeholder="10-digit mobile" required />
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">ID Type <span class="text-danger">*</span></label>
+                        <select name="idProofType" class="form-select" required>
+                            <option value="Aadhaar">Aadhaar (Last 4 only)</option>
+                            <option value="Passport">Passport</option>
+                            <option value="DrivingLicense">Driving License</option>
+                            <option value="VoterId">Voter ID</option>
+                            <option value="PanCard">PAN Card</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Last 4 Characters <span class="text-danger">*</span></label>
+                        <input type="text" name="idProofLast4" id="soIdLast4Input" class="form-control font-monospace text-uppercase" maxlength="4" minlength="4" placeholder="4821" required />
+                        <div class="form-text small">Last 4 chars only</div>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">Upload ID Photo / PDF <span class="text-danger">*</span></label>
+                        <input type="file" id="soIdFileInput" class="form-control form-control-sm" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" required />
+                        <div id="soIdFileStatus" class="form-text small">PNG, JPG, WEBP or PDF (max 5 MB).</div>
+                    </div>
+
+                    <!-- House Rules -->
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">PG House Rules</label>
+                        <div class="p-3 rounded-3 small mb-2" style="background: var(--bg-subtle); border: 1px solid var(--border-color); white-space: pre-line; max-height: 160px; overflow-y: auto;"><%= invite.houseRules || '1. Monthly rent is due on time.\n2. Follow quiet hours & visitor policy.' %></div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="acceptedHouseRules" id="soAcceptRulesCheck" value="true" required />
+                            <label class="form-check-label small fw-semibold" for="soAcceptRulesCheck">
+                                I have read and accept the PG house rules <span class="text-danger">*</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="soFormError" class="col-12 d-none">
+                        <div class="alert alert-danger py-2 px-3 small mb-0" id="soFormErrorText"></div>
+                    </div>
+
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
+                            <i class="bi bi-lock-fill me-2"></i>Submit KYC &amp; Proceed to Cashfree Payment (INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %>)
+                        </button>
+                    </div>
+                </form>
+            </div>
+        <% } %>
+    <% } %>
 </div>
+
+<% if (invite && !['Active', 'Expired', 'Cancelled', 'Paid'].includes(invite.onboardingStatus)) { %>
+<script>
+(() => {
+    const token = <%- JSON.stringify(token) %>;
+    const sendBtn = document.getElementById('btnSoSendOtp');
+    const verifyBtn = document.getElementById('btnSoVerifyOtp');
+    const otpInput = document.getElementById('soOtpCodeInput');
+    const otpMsg = document.getElementById('soOtpMessage');
+    const otpBadge = document.getElementById('soOtpVerifiedBadge');
+    const detailsCard = document.getElementById('soDetailsCard');
+
+    const showOtpMsg = (text, ok) => {
+        if (!otpMsg) return;
+        otpMsg.className = `alert ${ok ? 'alert-success' : 'alert-danger'} small py-2 px-3 mb-3`;
+        otpMsg.textContent = text;
+        otpMsg.classList.remove('d-none');
+    };
+
+    sendBtn?.addEventListener('click', async () => {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+        try {
+            const resp = await fetch(`/onboard/${encodeURIComponent(token)}/otp/request`, { method: 'POST' });
+            const data = await resp.json();
+            let text = data.message || 'OTP sent!';
+            if (data.devOtpPreview) {
+                text += ` (Dev OTP: ${data.devOtpPreview})`;
+            }
+            showOtpMsg(text, resp.ok && data.success !== false);
+        } catch {
+            showOtpMsg('Network error sending OTP.', false);
+        } finally {
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Resend OTP';
+        }
+    });
+
+    verifyBtn?.addEventListener('click', async () => {
+        const otp = (otpInput?.value || '').trim();
+        if (!/^\d{6}$/.test(otp)) {
+            showOtpMsg('Enter the 6-digit numeric OTP.', false);
+            otpInput?.focus();
+            return;
+        }
+        verifyBtn.disabled = true;
+        verifyBtn.textContent = 'Verifying...';
+        try {
+            const resp = await fetch(`/onboard/${encodeURIComponent(token)}/otp/verify`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ otp })
+            });
+            const data = await resp.json();
+            if (resp.ok && data.verified) {
+                showOtpMsg(data.message || 'OTP verified!', true);
+                if (otpBadge) {
+                    otpBadge.className = 'status-pill pill-Available';
+                    otpBadge.textContent = 'Verified';
+                }
+                detailsCard?.classList.remove('d-none');
+                detailsCard?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else {
+                showOtpMsg(data.message || 'Invalid OTP.', false);
+            }
+        } catch {
+            showOtpMsg('Network error verifying OTP.', false);
+        } finally {
+            verifyBtn.disabled = false;
+            verifyBtn.textContent = 'Verify OTP';
+        }
+    });
+
+    const idLast4 = document.getElementById('soIdLast4Input');
+    idLast4?.addEventListener('input', () => {
+        const clean = idLast4.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4);
+        if (idLast4.value !== clean) idLast4.value = clean;
+    });
+
+    const fileInput = document.getElementById('soIdFileInput');
+    const base64Input = document.getElementById('soIdBase64Input');
+    const fileStatus = document.getElementById('soIdFileStatus');
+    const form = document.getElementById('publicSelfOnboardForm');
+    const errWrap = document.getElementById('soFormError');
+    const errText = document.getElementById('soFormErrorText');
+
+    const showFormErr = (msg) => {
+        if (!errWrap || !errText) return;
+        errText.textContent = msg;
+        errWrap.classList.remove('d-none');
+    };
+
+    fileInput?.addEventListener('change', () => {
+        const f = fileInput.files?.[0];
+        if (!f) {
+            if (base64Input) base64Input.value = '';
+            return;
+        }
+        if (f.size > 5 * 1024 * 1024) {
+            showFormErr('Uploaded ID file must be 5 MB or smaller.');
+            fileInput.value = '';
+            if (base64Input) base64Input.value = '';
+            return;
+        }
+        errWrap?.classList.add('d-none');
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (base64Input) base64Input.value = typeof reader.result === 'string' ? reader.result : '';
+            if (fileStatus) fileStatus.innerHTML = `<i class="bi bi-check-circle-fill text-success me-1"></i>Loaded <strong>${f.name}</strong>`;
+        };
+        reader.readAsDataURL(f);
+    });
+
+    form?.addEventListener('submit', (e) => {
+        errWrap?.classList.add('d-none');
+        if (!base64Input?.value) {
+            e.preventDefault();
+            showFormErr('Please upload a clear photo or PDF of your ID document.');
+            return;
+        }
+        if ((idLast4?.value || '').trim().length !== 4) {
+            e.preventDefault();
+            showFormErr('Enter exact last 4 characters of your ID document.');
+            return;
+        }
+        if (!form.checkValidity()) {
+            e.preventDefault();
+            form.reportValidity();
+        }
+    });
+})();
+</script>
+<% } %>
 
 <%- include('../partials/footer') %>

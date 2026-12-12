@@ -19,7 +19,7 @@
                         <div>
                             <span class="badge bg-primary-subtle text-primary mb-2">QR Guest Self-Onboarding</span>
                             <h4 class="fw-bold mb-1"><%= pg.name %></h4>
-                            <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i><%= pg.address %>, <%= pg.city %></div>
+                            <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i><%= pg.address %><%= pg.city ? `, ${pg.city}` : '' %></div>
                         </div>
                         <span class="badge bg-success-subtle text-success"><%= pg.availableBedsCount %> Available</span>
                     </div>
@@ -67,10 +67,6 @@
                                 <input type="tel" name="phone" class="form-control" placeholder="+919876543210" required />
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label small fw-semibold">Portal Password</label>
-                                <input type="password" name="password" minlength="6" class="form-control" placeholder="Min 6 chars (auto if blank)" />
-                            </div>
-                            <div class="col-md-6">
                                 <label class="form-label small fw-semibold">Expected Move-In Date</label>
                                 <input type="date" name="expectedCheckInDate" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>" />
                             </div>
@@ -78,9 +74,9 @@
                                 <label class="form-label small fw-semibold">Date of Birth</label>
                                 <input type="date" name="dateOfBirth" class="form-control" />
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold">ID Proof Number (Aadhaar / PAN)</label>
-                                <input type="text" name="idProofNumber" class="form-control" placeholder="Optional" />
+                            <div class="col-md-12">
+                                <label class="form-label small fw-semibold">ID Proof (Last 4 / Passport / PAN)</label>
+                                <input type="text" name="idProofNumber" class="form-control" placeholder="Optional — never enter full 12-digit Aadhaar" />
                             </div>
                             <div class="col-12">
                                 <label class="form-label small fw-semibold">Preferred Available Bed (Optional)</label>

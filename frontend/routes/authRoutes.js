@@ -64,6 +64,46 @@ router.post('/login', noCacheProtectedRoutes, async (req, res) => {
     }
 });
 
+router.post('/login/guest-otp/request', noCacheProtectedRoutes, async (req, res) => {
+    const phone = String(req.body.phone || '').trim();
+    if (!phone) {
+        return res.status(400).json({ sent: false, message: 'Please enter your registered mobile number.' });
+    }
+    try {
+        const api = createApiClient();
+        const { data } = await api.post('/api/auth/guest-otp/request', { phone });
+        return res.json(data);
+    } catch (err) {
+        return res.status(err.response?.status || 400).json({
+            sent: false,
+            message: extractApiError(err, 'Unable to send OTP.')
+        });
+    }
+});
+
+router.post('/login/guest-otp/verify', noCacheProtectedRoutes, async (req, res) => {
+    const phone = String(req.body.phone || '').trim();
+    const otp = String(req.body.otp || '').trim();
+    if (!phone || !otp) {
+        setFlash(res, 'danger', 'Mobile number and 6-digit OTP are required.');
+        return res.redirect('/login#guest-otp');
+    }
+
+    try {
+        const api = createApiClient();
+        const { data } = await api.post('/api/auth/guest-otp/verify', { phone, otp });
+
+        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(10 * 60 * 1000));
+        res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
+
+        setFlash(res, 'success', `Welcome back, ${data.user.fullName}!`);
+        return res.redirect(getDashboardPathForRole(data.user.role));
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Invalid or expired OTP.'));
+        return res.redirect('/login#guest-otp');
+    }
+});
+
 async function handleLogout(req, res) {
     const token = req.authToken || req.cookies?.[TOKEN_COOKIE];
     if (token) {

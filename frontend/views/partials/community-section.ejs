@@ -5,11 +5,11 @@
     const menuList = Array.isArray(foodMenus) ? foodMenus : [];
     const noticeList = Array.isArray(notices) ? notices : [];
     const availableBeds = occupancy && Array.isArray(occupancy.rooms)
-        ? occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Available').map(b => ({
+        ? occupancy.rooms.flatMap(r => r.beds.filter(b => b.status === 'Vacant' || b.status === 'Available').map(b => ({
             ...b,
             roomNumber: r.roomNumber,
             propertyName: r.propertyName,
-            baseRent: r.baseRent,
+            baseRent: b.monthlyRent || r.baseRent,
             securityDeposit: r.securityDeposit
         })))
         : [];

@@ -16,15 +16,21 @@ public class AuthController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IJwtTokenService _jwtTokenService;
     private readonly ITenantContext _tenantContext;
+    private readonly IWhatsAppService _whatsAppService;
+    private readonly IWebHostEnvironment _env;
 
     public AuthController(
         AppDbContext db,
         IJwtTokenService jwtTokenService,
-        ITenantContext tenantContext)
+        ITenantContext tenantContext,
+        IWhatsAppService whatsAppService,
+        IWebHostEnvironment env)
     {
         _db = db;
         _jwtTokenService = jwtTokenService;
         _tenantContext = tenantContext;
+        _whatsAppService = whatsAppService;
+        _env = env;
     }
 
     [HttpPost("login")]
@@ -35,7 +41,7 @@ public class AuthController : ControllerBase
 
         var user = await _db.Users
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
+            .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail);
 
         if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         {
@@ -60,7 +66,7 @@ public class AuthController : ControllerBase
             User: new AuthenticatedUserDto(
                 Id: user.Id,
                 FullName: user.FullName,
-                Email: user.Email,
+                Email: user.Email ?? string.Empty,
                 Phone: user.Phone,
                 Role: user.Role,
                 OwnerId: ownerId,
@@ -129,7 +135,7 @@ public class AuthController : ControllerBase
             User: new AuthenticatedUserDto(
                 Id: user.Id,
                 FullName: user.FullName,
-                Email: user.Email,
+                Email: user.Email ?? string.Empty,
                 Phone: user.Phone,
                 Role: user.Role,
                 OwnerId: effectiveOwnerId,
@@ -174,12 +180,111 @@ public class AuthController : ControllerBase
         return Ok(new AuthenticatedUserDto(
             Id: user.Id,
             FullName: user.FullName,
-            Email: user.Email,
+            Email: user.Email ?? string.Empty,
             Phone: user.Phone,
             Role: user.Role,
             OwnerId: effectiveOwnerId,
             PropertyIds: propertyIds,
             IsActive: user.IsActive));
+    }
+
+    [HttpPost("guest-otp/request")]
+    [AllowAnonymous]
+    public async Task<ActionResult<GuestOtpDispatchResultDto>> RequestGuestOtp([FromBody] GuestOtpRequestDto request)
+    {
+        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
+        {
+            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number." });
+        }
+
+        var guest = await _db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.Role == UserRole.Guest && u.IsActive && u.Phone == normalizedPhone)
+            .OrderByDescending(u => u.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        if (guest is null)
+        {
+            return NotFound(new { message = "No active guest account found for this mobile number." });
+        }
+
+        var otp = OnboardingSecurityHelper.GenerateOtpCode();
+        guest.OtpCodeHash = OnboardingSecurityHelper.HashOtp(otp, normalizedPhone);
+        guest.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
+        guest.OtpAttempts = 0;
+        await _db.SaveChangesAsync();
+
+        await _whatsAppService.SendTextMessageAsync(
+            normalizedPhone,
+            $"Your PGMS Guest Portal login OTP is {otp}. Valid for 10 minutes.",
+            allowTemplateFallback: true);
+
+        var masked = $"******{normalizedPhone[^4..]}";
+        return Ok(new GuestOtpDispatchResultDto(
+            Sent: true,
+            MaskedPhone: masked,
+            Message: $"OTP sent to WhatsApp {masked}.",
+            DevOtpPreview: _env.IsDevelopment() ? otp : null));
+    }
+
+    [HttpPost("guest-otp/verify")]
+    [AllowAnonymous]
+    public async Task<ActionResult<LoginResponse>> VerifyGuestOtp([FromBody] GuestOtpVerifyDto request)
+    {
+        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
+        {
+            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number." });
+        }
+
+        var guest = await _db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.Role == UserRole.Guest && u.IsActive && u.Phone == normalizedPhone)
+            .OrderByDescending(u => u.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        if (guest is null || string.IsNullOrWhiteSpace(guest.OtpCodeHash) || !guest.OtpExpiresAtUtc.HasValue)
+        {
+            return Unauthorized(new { message = "Request an OTP first." });
+        }
+
+        if (guest.OtpExpiresAtUtc.Value < DateTime.UtcNow)
+        {
+            return Unauthorized(new { message = "OTP has expired. Please request a new OTP." });
+        }
+
+        if (guest.OtpAttempts >= 5)
+        {
+            return Unauthorized(new { message = "Too many invalid OTP attempts. Please request a new OTP." });
+        }
+
+        if (!OnboardingSecurityHelper.VerifyOtpHash(request.Otp, normalizedPhone, guest.OtpCodeHash))
+        {
+            guest.OtpAttempts += 1;
+            await _db.SaveChangesAsync();
+            return Unauthorized(new { message = "Invalid OTP code." });
+        }
+
+        guest.OtpCodeHash = null;
+        guest.OtpExpiresAtUtc = null;
+        guest.OtpAttempts = 0;
+        guest.LastActivityAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        var (ownerId, propertyIds) = await ResolveUserScopeAsync(guest.Id, guest.Role, guest.ParentOwnerId, guest.PropertyId);
+        var (token, expiresAt) = _jwtTokenService.GenerateToken(guest, ownerId, propertyIds);
+
+        return Ok(new LoginResponse(
+            Token: token,
+            ExpiresAt: expiresAt,
+            User: new AuthenticatedUserDto(
+                Id: guest.Id,
+                FullName: guest.FullName,
+                Email: guest.Email ?? string.Empty,
+                Phone: guest.Phone,
+                Role: guest.Role,
+                OwnerId: ownerId,
+                PropertyIds: propertyIds,
+                IsActive: guest.IsActive)));
     }
 
     private async Task<(int? OwnerId, List<int> PropertyIds)> ResolveUserScopeAsync(

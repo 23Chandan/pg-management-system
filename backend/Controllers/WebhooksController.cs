@@ -18,6 +18,7 @@ public class WebhooksController : ControllerBase
     private readonly IRazorpayService _razorpayService;
     private readonly ICashfreeService _cashfreeService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
+    private readonly IGuestOnboardingService _onboardingService;
     private readonly ILogger<WebhooksController> _logger;
 
     public WebhooksController(
@@ -25,12 +26,14 @@ public class WebhooksController : ControllerBase
         IRazorpayService razorpayService,
         ICashfreeService cashfreeService,
         IOnlinePaymentRecorder paymentRecorder,
+        IGuestOnboardingService onboardingService,
         ILogger<WebhooksController> logger)
     {
         _db = db;
         _razorpayService = razorpayService;
         _cashfreeService = cashfreeService;
         _paymentRecorder = paymentRecorder;
+        _onboardingService = onboardingService;
         _logger = logger;
     }
 
@@ -150,12 +153,6 @@ public class WebhooksController : ControllerBase
             return BadRequest(new { message = "Empty webhook payload." });
         }
 
-        if (!_cashfreeService.VerifyWebhookSignature(rawBody, timestampHeader, signatureHeader))
-        {
-            _logger.LogWarning("Rejected Cashfree webhook due to invalid signature.");
-            return Unauthorized(new { message = "Invalid Cashfree webhook signature." });
-        }
-
         JsonDocument doc;
         try
         {
@@ -173,12 +170,19 @@ public class WebhooksController : ControllerBase
                 ? typeProp.GetString() ?? string.Empty
                 : string.Empty;
 
+            var (paymentId, orderId, amountInr, paymentGroup, paymentStatus, tagInvoiceId) = ExtractCashfreeFields(root);
+            var invoice = await ResolveInvoiceAsync(orderId, tagInvoiceId);
+
+            if (!_cashfreeService.VerifyWebhookSignature(rawBody, timestampHeader, signatureHeader, invoice?.Property))
+            {
+                _logger.LogWarning("Rejected Cashfree webhook due to invalid signature.");
+                return Unauthorized(new { message = "Invalid Cashfree webhook signature." });
+            }
+
             if (!string.Equals(eventType, "PAYMENT_SUCCESS_WEBHOOK", StringComparison.OrdinalIgnoreCase))
             {
                 return Ok(new { status = "ignored", eventType });
             }
-
-            var (paymentId, orderId, amountInr, paymentGroup, paymentStatus, tagInvoiceId) = ExtractCashfreeFields(root);
 
             if (!string.IsNullOrWhiteSpace(paymentStatus) &&
                 !string.Equals(paymentStatus, "SUCCESS", StringComparison.OrdinalIgnoreCase))
@@ -186,7 +190,6 @@ public class WebhooksController : ControllerBase
                 return Ok(new { status = "ignored", eventType, paymentStatus });
             }
 
-            var invoice = await ResolveInvoiceAsync(orderId, tagInvoiceId);
             if (invoice is null)
             {
                 return NotFound(new { message = "Matching RentInvoice could not be resolved from Cashfree order_id or order_tags." });
@@ -197,26 +200,31 @@ public class WebhooksController : ControllerBase
                 return BadRequest(new { message = "Cashfree webhook payload is missing cf_payment_id or valid payment_amount." });
             }
 
-            var result = await _paymentRecorder.RecordCapturedPaymentAsync(
+            var result = await _onboardingService.ActivateFromCashfreeWebhookAsync(
                 invoice,
                 orderId,
                 paymentId,
                 amountInr,
-                CashfreeService.MapPaymentMode(paymentGroup),
-                "Cashfree");
+                CashfreeService.MapPaymentMode(paymentGroup));
 
-            if (result.AlreadyProcessed)
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.ErrorMessage, status = result.Status });
+            }
+
+            if (result.Status == "already_processed")
             {
                 return Ok(new { status = "already_processed", paymentId = result.PaymentId, invoiceId = result.InvoiceId });
             }
 
             return Ok(new
             {
-                status = "captured",
+                status = result.Status,
                 invoiceId = result.InvoiceId,
                 paymentId = result.PaymentId,
                 amount = result.Amount,
-                invoiceStatus = result.InvoiceStatus.ToString()
+                invoiceStatus = result.InvoiceStatus.ToString(),
+                refundFlagged = result.RefundFlagged
             });
         }
     }

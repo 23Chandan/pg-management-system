@@ -20,7 +20,7 @@ public static class DomainMappers
             bed.Id,
             bed.PgOwnerId,
             bed.PropertyId,
-            bed.RoomId,
+            bed.UnitId,
             bed.BedLabel,
             bed.Status,
             activeStay is null
@@ -49,7 +49,8 @@ public static class DomainMappers
                     activeInvite.GuestName,
                     activeInvite.WhatsAppNumber,
                     activeInvite.CheckInDate,
-                    activeInvite.OnboardingToken));
+                    activeInvite.OnboardingToken),
+            bed.MonthlyRent);
     }
 
     public static OnboardingPaymentDto ToOnboardingPaymentDto(OnboardingPayment payment) =>
@@ -84,8 +85,8 @@ public static class DomainMappers
             booking.PgOwnerId,
             booking.PropertyId,
             booking.Property.Name,
-            booking.Bed.RoomId,
-            booking.Bed.Room.RoomNumber,
+            booking.Bed.UnitId,
+            booking.Bed.Unit.Name,
             booking.BedId,
             booking.Bed.BedLabel,
             booking.Bed.Status,
@@ -108,14 +109,14 @@ public static class DomainMappers
             stay.PgOwnerId,
             stay.PropertyId,
             stay.Property.Name,
-            stay.Bed?.RoomId,
-            stay.Bed?.Room.RoomNumber ?? "-",
+            stay.Bed?.UnitId,
+            stay.Bed?.Unit.Name ?? "-",
             stay.BedId,
             stay.Bed?.BedLabel ?? "Unassigned",
             stay.Bed?.Status,
             stay.GuestUserId,
             stay.GuestUser.FullName,
-            stay.GuestUser.Email,
+            stay.GuestUser.Email ?? string.Empty,
             stay.GuestUser.Phone,
             stay.CheckInDate,
             stay.CheckOutDate,
@@ -131,13 +132,15 @@ public static class DomainMappers
             stay.DamageDeductionAmount,
             stay.CheckoutNotes,
             payment is null ? null : ToOnboardingPaymentDto(payment),
-            stay.Bed?.Room?.IsAc ?? false,
-            stay.Bed?.Room?.HasAttachedBathroom ?? false,
+            stay.Bed?.Unit?.IsAc ?? false,
+            stay.Bed?.Unit?.HasAttachedBathroom ?? false,
             stay.IdProofType,
             stay.EmergencyContactName,
             stay.EmergencyContactPhone,
             stay.PermanentAddress,
-            stay.OccupationOrCollege);
+            stay.OccupationOrCollege,
+            stay.IdProofLast4,
+            stay.IdProofFileKey);
 
     public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
         new(
@@ -172,7 +175,7 @@ public static class DomainMappers
             invoice.Stay.GuestUserId,
             invoice.Stay.GuestUser.FullName,
             invoice.Stay.GuestUser.Phone,
-            invoice.Stay.Bed?.Room.RoomNumber ?? "-",
+            invoice.Stay.Bed?.Unit.Name ?? "-",
             invoice.Stay.Bed?.BedLabel ?? "Unassigned",
             invoice.BillingMonth,
             invoice.BaseRent,

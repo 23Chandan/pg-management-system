@@ -6,17 +6,24 @@ public class PgProperty
     public int OwnerId { get; set; }
     public string PropertyCode { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
+    public string PgType { get; set; } = "Co-living";
     public string Address { get; set; } = string.Empty;
     public string City { get; set; } = string.Empty;
     public string? Gstin { get; set; }
     public string? RazorpayKeyId { get; set; }
     public string? RazorpayKeySecret { get; set; }
+    public string? CashfreeAppId { get; set; }
+    public string? CashfreeSecretKey { get; set; }
+    public string? CashfreeWebhookSecret { get; set; }
+    public string? HouseRules { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     // Navigation properties
     public User Owner { get; set; } = null!;
     public ICollection<ManagerAssignment> ManagerAssignments { get; set; } = new List<ManagerAssignment>();
-    public ICollection<Room> Rooms { get; set; } = new List<Room>();
+    public ICollection<PropertyAmenity> PropertyAmenities { get; set; } = new List<PropertyAmenity>();
+    public ICollection<Floor> Floors { get; set; } = new List<Floor>();
+    public ICollection<Unit> Units { get; set; } = new List<Unit>();
     public ICollection<Bed> Beds { get; set; } = new List<Bed>();
     public ICollection<AdvanceBooking> AdvanceBookings { get; set; } = new List<AdvanceBooking>();
     public ICollection<GuestStay> GuestStays { get; set; } = new List<GuestStay>();

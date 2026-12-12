@@ -90,7 +90,7 @@ public class OnboardingPaymentsController : ControllerBase
         }
 
         var normalizedGuestDigits = NormalizeLastTenDigits(guestUser.Phone);
-        var guestEmailLower = guestUser.Email.Trim().ToLowerInvariant();
+        var guestEmailLower = (guestUser.Email ?? string.Empty).Trim().ToLowerInvariant();
 
         var candidates = await _db.OnboardingPayments
             .AsNoTracking()
@@ -334,6 +334,7 @@ public class OnboardingPaymentsController : ControllerBase
         }
 
         if (!string.IsNullOrWhiteSpace(payment.GuestEmail) &&
+            !string.IsNullOrWhiteSpace(guestUser.Email) &&
             string.Equals(payment.GuestEmail.Trim(), guestUser.Email.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             return true;

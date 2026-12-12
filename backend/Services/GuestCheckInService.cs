@@ -64,7 +64,7 @@ public class GuestCheckInService : IGuestCheckInService
             booking = await _db.AdvanceBookings
                 .Include(ab => ab.Property)
                 .Include(ab => ab.Bed)
-                    .ThenInclude(b => b.Room)
+                    .ThenInclude(b => b.Unit)
                 .FirstOrDefaultAsync(ab => ab.Id == request.AdvanceBookingId.Value);
 
             if (booking is null)
@@ -99,7 +99,7 @@ public class GuestCheckInService : IGuestCheckInService
 
             bed = booking.Bed;
 
-            if (bed.Status is not (BedStatus.Reserved or BedStatus.Available))
+            if (bed.Status is not (BedStatus.Reserved or BedStatus.Vacant))
             {
                 return CheckInResult.Fail(StatusCodes.Status409Conflict,
                     $"Booked bed '{bed.BedLabel}' cannot be checked in because its status is {bed.Status}.");
@@ -109,7 +109,7 @@ public class GuestCheckInService : IGuestCheckInService
         {
             bed = await _db.Beds
                 .Include(b => b.Property)
-                .Include(b => b.Room)
+                .Include(b => b.Unit)
                 .FirstOrDefaultAsync(b => b.Id == request.BedId!.Value);
 
             if (bed is null)
@@ -124,7 +124,7 @@ public class GuestCheckInService : IGuestCheckInService
                     "Bed does not belong to the selected owner.");
             }
 
-            if (bed.Status != BedStatus.Available)
+            if (bed.Status != BedStatus.Vacant)
             {
                 return CheckInResult.Fail(StatusCodes.Status409Conflict,
                     $"Bed '{bed.BedLabel}' is not available for walk-in check-in (current status: {bed.Status}).");
@@ -167,8 +167,8 @@ public class GuestCheckInService : IGuestCheckInService
             BedId = bed.Id,
             CheckInDate = request.CheckInDate ?? DateOnly.FromDateTime(DateTime.UtcNow),
             CheckOutDate = null,
-            AgreedMonthlyRent = request.AgreedMonthlyRent ?? bed.Room.BaseRent,
-            DepositPaid = request.DepositPaid ?? (booking is not null ? booking.TokenAmount : (bed.Room.SecurityDeposit ?? 0m)),
+            AgreedMonthlyRent = request.AgreedMonthlyRent ?? bed.MonthlyRent,
+            DepositPaid = request.DepositPaid ?? (booking is not null ? booking.TokenAmount : (bed.Unit.SecurityDeposit ?? 0m)),
             IdProofNumber = request.IdProofNumber?.Trim(),
             IdProofUrl = request.IdProofUrl?.Trim(),
             StayStatus = GuestStayStatus.Active,
@@ -238,7 +238,7 @@ public class GuestCheckInService : IGuestCheckInService
                         guestUser.FullName,
                         guestUser.Phone,
                         guestUser.Email,
-                        bed.Room.RoomNumber,
+                        bed.Unit.Name,
                         bed.BedLabel,
                         paymentAmount,
                         request.PaymentMode,
@@ -317,7 +317,7 @@ public class GuestCheckInService : IGuestCheckInService
                 "FullName, Email, and Phone are required when registering a new guest at check-in.");
         }
 
-        var emailInUse = await _db.Users.AnyAsync(u => u.Email.ToLower() == email);
+        var emailInUse = await _db.Users.AnyAsync(u => u.Email != null && u.Email.ToLower() == email);
         if (emailInUse)
         {
             return (null, StatusCodes.Status409Conflict,

@@ -2,6 +2,7 @@ const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
+const { attachPropertySetupRoutes } = require('../services/propertySetupRoutes');
 
 const router = express.Router();
 
@@ -169,25 +170,7 @@ router.get('/staff', (req, res) => {
     return res.redirect('/owner?tab=staff');
 });
 
-router.post('/properties', async (req, res) => {
-    const api = createApiClient(req.authToken);
-    try {
-        await api.post('/api/properties', {
-            name: req.body.name,
-            address: req.body.address,
-            city: req.body.city,
-            gstin: req.body.gstin || null,
-            razorpayKeyId: req.body.razorpayKeyId || null,
-            razorpayKeySecret: req.body.razorpayKeySecret || null,
-            propertyCode: req.body.propertyCode || null
-        });
-        setFlash(res, 'success', `Property "${req.body.name}" added.`);
-    } catch (err) {
-        if (handleApiUnauthorized(err, req, res)) return;
-        setFlash(res, 'danger', extractApiError(err, 'Failed to create property.'));
-    }
-    return res.redirect('/owner?tab=properties');
-});
+attachPropertySetupRoutes(router, { basePath: '/owner', isAdmin: false });
 
 router.post('/managers', async (req, res) => {
     const api = createApiClient(req.authToken);

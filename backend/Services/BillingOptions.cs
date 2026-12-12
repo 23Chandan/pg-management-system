@@ -35,3 +35,16 @@ public class CashfreeOptions
     public string WebhookSecret { get; set; } = string.Empty;
     public bool AllowSimulatedOrders { get; set; } = true;
 }
+
+public class OnboardingOptions
+{
+    public const string SectionName = "Onboarding";
+
+    public int InviteHoldHours { get; set; } = 48;
+    public int OtpExpiryMinutes { get; set; } = 10;
+    public int MaxOtpAttempts { get; set; } = 5;
+    public int SignedUrlExpiryMinutes { get; set; } = 5;
+    public string FileSigningSecret { get; set; } = string.Empty;
+    public string PrivateStorageRoot { get; set; } = "App_Data/private-idproofs";
+    public int HoldExpiryCheckIntervalMinutes { get; set; } = 15;
+}

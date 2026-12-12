@@ -88,7 +88,7 @@ public class CommunicationsController : ControllerBase
             l.Property.Name,
             l.Guest.FullName,
             l.Guest.Phone,
-            l.Guest.Email)).ToList();
+            l.Guest.Email ?? string.Empty)).ToList();
 
         return Ok(dtos);
     }

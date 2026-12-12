@@ -841,7 +841,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!kycBox || !kycBadge) return;
 
             kycBox.innerHTML = '';
-            const hasId = Boolean(stayObj && (stayObj.idProofNumber || stayObj.idProofUrl));
+            const hasId = Boolean(stayObj && (stayObj.idProofLast4 || stayObj.idProofNumber || stayObj.idProofFileKey || stayObj.idProofUrl));
             kycBadge.classList.remove('d-none', 'pill-Available', 'pill-Reserved');
             kycBadge.classList.add(hasId ? 'pill-Available' : 'pill-Reserved');
             kycBadge.textContent = hasId ? 'KYC On File' : 'KYC Pending';
@@ -849,7 +849,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const lines = [];
             if (guestRecord?.email) lines.push(`<div><span class="text-muted">Email:</span> <strong>${guestRecord.email}</strong></div>`);
             if (stayObj) {
-                const idText = [stayObj.idProofType || 'ID', stayObj.idProofNumber || 'Not recorded'].join(': ');
+                const maskedId = stayObj.idProofLast4
+                    ? `XXXX-${stayObj.idProofLast4}`
+                    : (stayObj.idProofNumber || 'Not recorded');
+                const idText = [stayObj.idProofType || 'ID', maskedId].join(': ');
                 lines.push(`<div><span class="text-muted">ID Proof:</span> <strong>${idText}</strong></div>`);
                 if (stayObj.emergencyContactName || stayObj.emergencyContactPhone) {
                     lines.push(`<div><span class="text-muted">Emergency:</span> <strong>${stayObj.emergencyContactName || 'Contact'} ${stayObj.emergencyContactPhone ? `(${stayObj.emergencyContactPhone})` : ''}</strong></div>`);
@@ -857,8 +860,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (stayObj.expectedCheckoutDate) {
                     lines.push(`<div><span class="text-muted">Checkout Notice:</span> <strong class="text-warning-emphasis">${stayObj.expectedCheckoutDate}</strong></div>`);
                 }
-                if (stayObj.idProofUrl) {
-                    lines.push(`<div class="mt-1"><a href="${stayObj.idProofUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm"><i class="bi bi-file-earmark-image me-1"></i>View ID Document</a></div>`);
+                const viewHref = stayObj.idProofFileKey
+                    ? `/ops/stays/${stayObj.id}/id-proof`
+                    : stayObj.idProofUrl;
+                if (viewHref) {
+                    lines.push(`<div class="mt-1"><a href="${viewHref}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm"><i class="bi bi-file-earmark-lock2 me-1"></i>View ID Document</a></div>`);
                 }
             }
             if (lines.length > 0) {
@@ -908,7 +914,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const openBedDrawer = (tile) => {
             const bedId = tile.getAttribute('data-bed-id') || '';
             const bedLabel = tile.getAttribute('data-bed-label') || '';
-            const status = tile.getAttribute('data-bed-status') || 'Available';
+            const status = tile.getAttribute('data-bed-status') || 'Vacant';
             const roomNumber = tile.getAttribute('data-room-number') || '';
             const propertyName = tile.getAttribute('data-property-name') || '';
             const sharing = tile.getAttribute('data-sharing-type') || '';
@@ -1025,7 +1031,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         actionsPanel.appendChild(makePostForm(`/ops/onboarding/${inviteId}/cancel`, { returnTo }, 'btn btn-outline-danger w-100', 'Cancel Invite & Release Bed'));
                     }
                 }
-            } else if (status === 'Available') {
+            } else if (status === 'Vacant' || status === 'Available') {
                 if (occPanel) occPanel.classList.add('d-none');
                 if (actionsPanel) {
                     actionsPanel.appendChild(makeModalButton('#walkInCheckInModal', {
@@ -1043,7 +1049,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 if (occPanel) occPanel.classList.add('d-none');
                 if (actionsPanel) {
-                    actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Available' }, 'btn btn-success w-100', 'Mark Bed Available'));
+                    actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Vacant' }, 'btn btn-success w-100', 'Mark Bed Vacant'));
                 }
             }
 
@@ -1152,100 +1158,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Two-Mode Guest Onboarding Wizard
-    const onboardForm = document.getElementById('twoModeOnboardingForm');
-    if (onboardForm) {
-        const propSelect = document.getElementById('onbPropertySelect');
-        const bedSelect = document.getElementById('onbBedSelect');
-        const rentInput = document.getElementById('onbMonthlyRent');
-        const depositInput = document.getElementById('onbSecurityDeposit');
-        const nameInput = onboardForm.querySelector('[data-guest-name-input]');
-        const manualSection = document.getElementById('manualOnboardingDetailsSection');
-        const selfSection = document.getElementById('selfOnboardingInfoSection');
-        const summaryEl = document.getElementById('onbPayableSummaryText');
-        const submitBtn = document.getElementById('onbSubmitBtn');
-        const manualRequiredFields = onboardForm.querySelectorAll('[data-manual-required]');
-
-        const allBedOptions = bedSelect
-            ? Array.from(bedSelect.querySelectorAll('option')).filter(opt => opt.value !== '')
-            : [];
-
-        const filterBedsByProperty = () => {
-            if (!bedSelect || !propSelect) return;
-            const selectedProp = propSelect.value;
-            let firstVisible = null;
-            allBedOptions.forEach((opt) => {
-                const matches = !selectedProp || opt.getAttribute('data-property-id') === selectedProp;
-                opt.hidden = !matches;
-                opt.disabled = !matches;
-                if (matches && !firstVisible) firstVisible = opt;
-            });
-            const currentOpt = bedSelect.options[bedSelect.selectedIndex];
-            if (!currentOpt || currentOpt.hidden) {
-                bedSelect.value = firstVisible ? firstVisible.value : '';
-            }
-            syncBedRent();
-        };
-
-        const syncBedRent = () => {
-            if (!bedSelect || !rentInput) return;
-            const selectedOpt = bedSelect.options[bedSelect.selectedIndex];
-            const rent = selectedOpt ? selectedOpt.getAttribute('data-rent') : '';
-            if (rent) {
-                rentInput.value = rent;
-            }
-            updatePayableSummary();
-        };
-
-        const updatePayableSummary = () => {
-            if (!summaryEl) return;
-            const rent = Number(rentInput?.value || 0);
-            const deposit = Number(depositInput?.value || 0);
-            const optRadio = onboardForm.querySelector('input[name="initialPaymentOption"]:checked');
-            const isRentAndDep = !optRadio || optRadio.value === 'RentAndDeposit';
-            const total = isRentAndDep ? rent + deposit : rent;
-            summaryEl.textContent = isRentAndDep
-                ? `Initial Payable Summary (Rent + Deposit): INR ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                : `Initial Payable Summary (Rent Only): INR ${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-        };
-
-        const updateOnboardingMode = () => {
-            const modeRadio = onboardForm.querySelector('input[name="onboardingModeChoice"]:checked');
-            const isInvite = modeRadio && modeRadio.value === 'invite';
-
-            onboardForm.action = isInvite ? '/ops/onboarding/invite' : '/ops/onboarding/manual';
-            if (nameInput) nameInput.name = isInvite ? 'guestName' : 'fullName';
-            if (manualSection) manualSection.classList.toggle('d-none', isInvite);
-            if (selfSection) selfSection.classList.toggle('d-none', !isInvite);
-
-            manualRequiredFields.forEach((el) => {
-                el.required = !isInvite;
-            });
-
-            if (submitBtn) {
-                submitBtn.innerHTML = isInvite
-                    ? '<i class="bi bi-whatsapp me-1"></i>Reserve Bed &amp; Send WhatsApp Self-Onboarding Link'
-                    : '<i class="bi bi-check2-circle me-1"></i>Activate Stay &amp; Generate Invoice';
-                submitBtn.className = isInvite ? 'btn btn-success fw-semibold' : 'btn btn-primary fw-semibold';
-            }
-        };
-
-        if (propSelect) propSelect.addEventListener('change', filterBedsByProperty);
-        if (bedSelect) bedSelect.addEventListener('change', syncBedRent);
-        if (rentInput) rentInput.addEventListener('input', updatePayableSummary);
-        if (depositInput) depositInput.addEventListener('input', updatePayableSummary);
-        onboardForm.querySelectorAll('input[name="initialPaymentOption"]').forEach((r) => {
-            r.addEventListener('change', updatePayableSummary);
-        });
-        onboardForm.querySelectorAll('input[name="onboardingModeChoice"]').forEach((r) => {
-            r.addEventListener('change', updateOnboardingMode);
-        });
-
-        filterBedsByProperty();
-        updateOnboardingMode();
-    }
-
-    // Public Self-Onboarding & Guest Profile ID Proof Image Readers
+    // Guest Profile ID Proof Image Reader (Owner Two-Mode Onboarding in onboarding-wizard.js; Guest Self-Onboarding in onboard-guest.ejs)
     const bindImageBase64Input = (fileInputId, hiddenInputId) => {
         const fileEl = document.getElementById(fileInputId);
         const hiddenEl = document.getElementById(hiddenInputId);
@@ -1263,6 +1176,5 @@ document.addEventListener('DOMContentLoaded', () => {
             reader.readAsDataURL(file);
         });
     };
-    bindImageBase64Input('soIdFile', 'selfOnboardIdBase64');
     bindImageBase64Input('gpIdFile', 'guestProfileIdBase64');
 });

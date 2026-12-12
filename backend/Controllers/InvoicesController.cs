@@ -61,7 +61,7 @@ public class InvoicesController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
-                    .ThenInclude(b => b.Room)
+                    .ThenInclude(b => b.Unit)
             .Include(i => i.PaymentTransactions)
             .AsQueryable();
 
@@ -109,7 +109,7 @@ public class InvoicesController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
-                    .ThenInclude(b => b.Room)
+                    .ThenInclude(b => b.Unit)
             .Include(i => i.PaymentTransactions)
             .FirstOrDefaultAsync(i => i.Id == id);
 
@@ -292,7 +292,7 @@ public class InvoicesController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
-                    .ThenInclude(b => b.Room)
+                    .ThenInclude(b => b.Unit)
             .Include(i => i.PaymentTransactions)
             .FirstOrDefaultAsync(i => i.Id == id);
 
@@ -341,7 +341,7 @@ public class InvoicesController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
-                    .ThenInclude(b => b.Room)
+                    .ThenInclude(b => b.Unit)
             .Include(i => i.PaymentTransactions)
             .FirstOrDefaultAsync(i => i.Id == id);
 
@@ -710,7 +710,7 @@ public class InvoicesController : ControllerBase
             .Include(pt => pt.Invoice)
                 .ThenInclude(i => i.Stay)
                     .ThenInclude(s => s.Bed)
-                        .ThenInclude(b => b!.Room)
+                        .ThenInclude(b => b!.Unit)
             .Where(pt => pt.ApprovalStatus == PaymentApprovalStatus.PendingApproval);
 
         if (propertyId.HasValue)
@@ -731,7 +731,7 @@ public class InvoicesController : ControllerBase
             pt.Invoice.Stay.GuestUserId,
             pt.Invoice.Stay.GuestUser.FullName,
             pt.Invoice.Stay.GuestUser.Phone,
-            pt.Invoice.Stay.Bed?.Room.RoomNumber ?? "-",
+            pt.Invoice.Stay.Bed?.Unit.Name ?? "-",
             pt.Invoice.Stay.Bed?.BedLabel ?? "Unassigned",
             pt.Amount,
             pt.GatewayPaymentId,
@@ -757,7 +757,7 @@ public class InvoicesController : ControllerBase
             .Include(pt => pt.Invoice)
                 .ThenInclude(i => i.Stay)
                     .ThenInclude(s => s.Bed)
-                        .ThenInclude(b => b!.Room)
+                        .ThenInclude(b => b!.Unit)
             .Include(pt => pt.Invoice)
                 .ThenInclude(i => i.PaymentTransactions)
             .FirstOrDefaultAsync(pt => pt.Id == paymentId);
