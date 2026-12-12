@@ -75,6 +75,7 @@ public static class DbSeeder
             OwnerId = demoOwner.Id,
             PropertyCode = "SUNRISE-PG",
             Name = "Sunrise Co-Living PG",
+            PgType = "Co-living",
             Address = "42, 4th Cross, Koramangala 6th Block",
             City = "Bengaluru",
             Gstin = "29ABCDE1234F1Z5",
@@ -109,51 +110,56 @@ public static class DbSeeder
             AssignedAt = now
         });
 
-        // 5. 3 Rooms with 6 Beds (1 + 2 + 3 = 6 beds)
-        var room101 = new Room
+        // 5. Floors, Units, and 6 Beds (1 + 2 + 3 = 6 beds)
+        var floor1 = new Floor { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, Level = 1, Label = "Floor 1" };
+        var floor2 = new Floor { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, Level = 2, Label = "Floor 2" };
+        db.Floors.AddRange(floor1, floor2);
+        await db.SaveChangesAsync();
+
+        var room101 = new Unit
         {
             PgOwnerId = demoOwner.Id,
             PropertyId = demoProperty.Id,
-            RoomNumber = "101",
-            Floor = 1,
-            SharingType = "Single",
-            BaseRent = 14000m,
+            FloorId = floor1.Id,
+            Type = UnitType.Room,
+            Name = "101",
+            HasBeds = true,
             SecurityDeposit = 28000m
         };
 
-        var room102 = new Room
+        var room102 = new Unit
         {
             PgOwnerId = demoOwner.Id,
             PropertyId = demoProperty.Id,
-            RoomNumber = "102",
-            Floor = 1,
-            SharingType = "Double",
-            BaseRent = 9500m,
+            FloorId = floor1.Id,
+            Type = UnitType.Room,
+            Name = "102",
+            HasBeds = true,
             SecurityDeposit = 19000m
         };
 
-        var room201 = new Room
+        var room201 = new Unit
         {
             PgOwnerId = demoOwner.Id,
             PropertyId = demoProperty.Id,
-            RoomNumber = "201",
-            Floor = 2,
-            SharingType = "Triple",
-            BaseRent = 7500m,
+            FloorId = floor2.Id,
+            Type = UnitType.Room,
+            Name = "201",
+            HasBeds = true,
             SecurityDeposit = 15000m
         };
 
-        db.Rooms.AddRange(room101, room102, room201);
+        db.Units.AddRange(room101, room102, room201);
         await db.SaveChangesAsync();
 
         var beds = new List<Bed>
         {
-            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, RoomId = room101.Id, BedLabel = "101-A", Status = BedStatus.Available },
-            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, RoomId = room102.Id, BedLabel = "102-A", Status = BedStatus.Available },
-            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, RoomId = room102.Id, BedLabel = "102-B", Status = BedStatus.Available },
-            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, RoomId = room201.Id, BedLabel = "201-A", Status = BedStatus.Available },
-            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, RoomId = room201.Id, BedLabel = "201-B", Status = BedStatus.Available },
-            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, RoomId = room201.Id, BedLabel = "201-C", Status = BedStatus.Available }
+            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, UnitId = room101.Id, BedLabel = "A", MonthlyRent = 14000m, Status = BedStatus.Vacant },
+            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, UnitId = room102.Id, BedLabel = "A", MonthlyRent = 9500m, Status = BedStatus.Vacant },
+            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, UnitId = room102.Id, BedLabel = "B", MonthlyRent = 9500m, Status = BedStatus.Vacant },
+            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, UnitId = room201.Id, BedLabel = "A", MonthlyRent = 7500m, Status = BedStatus.Vacant },
+            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, UnitId = room201.Id, BedLabel = "B", MonthlyRent = 7500m, Status = BedStatus.Vacant },
+            new() { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, UnitId = room201.Id, BedLabel = "C", MonthlyRent = 7500m, Status = BedStatus.Vacant }
         };
 
         db.Beds.AddRange(beds);
@@ -161,6 +167,6 @@ public static class DbSeeder
 
         await transaction.CommitAsync();
 
-        logger.LogInformation("Seeded 1 SuperAdmin, 1 PgOwner, 1 PgProperty, 1 PgManager, 3 Rooms, and 6 Beds.");
+        logger.LogInformation("Seeded 1 SuperAdmin, 1 PgOwner, 1 PgProperty, 1 PgManager, 2 Floors, 3 Units, and 6 Beds.");
     }
 }

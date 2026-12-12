@@ -23,8 +23,11 @@ public class AppDbContext : DbContext
 
     public DbSet<User> Users => Set<User>();
     public DbSet<PgProperty> PgProperties => Set<PgProperty>();
+    public DbSet<Amenity> Amenities => Set<Amenity>();
+    public DbSet<PropertyAmenity> PropertyAmenities => Set<PropertyAmenity>();
+    public DbSet<Floor> Floors => Set<Floor>();
+    public DbSet<Unit> Units => Set<Unit>();
     public DbSet<ManagerAssignment> ManagerAssignments => Set<ManagerAssignment>();
-    public DbSet<Room> Rooms => Set<Room>();
     public DbSet<Bed> Beds => Set<Bed>();
     public DbSet<AdvanceBooking> AdvanceBookings => Set<AdvanceBooking>();
     public DbSet<GuestStay> GuestStays => Set<GuestStay>();
@@ -47,8 +50,11 @@ public class AppDbContext : DbContext
 
         ConfigureUser(modelBuilder);
         ConfigurePgProperty(modelBuilder);
+        ConfigureAmenity(modelBuilder);
+        ConfigurePropertyAmenity(modelBuilder);
+        ConfigureFloor(modelBuilder);
+        ConfigureUnit(modelBuilder);
         ConfigureManagerAssignment(modelBuilder);
-        ConfigureRoom(modelBuilder);
         ConfigureBed(modelBuilder);
         ConfigureAdvanceBooking(modelBuilder);
         ConfigureGuestStay(modelBuilder);
@@ -77,7 +83,9 @@ public class AppDbContext : DbContext
               (!RestrictByProperties || AllowedPropertyIdsList.Contains(e.Id)))));
 
         ConfigureTenantFilter<ManagerAssignment>(modelBuilder);
-        ConfigureTenantFilter<Room>(modelBuilder);
+        ConfigureTenantFilter<PropertyAmenity>(modelBuilder);
+        ConfigureTenantFilter<Floor>(modelBuilder);
+        ConfigureTenantFilter<Unit>(modelBuilder);
         ConfigureTenantFilter<Bed>(modelBuilder);
         ConfigureTenantFilter<AdvanceBooking>(modelBuilder);
         ConfigureTenantFilter<GuestStay>(modelBuilder);
@@ -144,6 +152,7 @@ public class AppDbContext : DbContext
             entity.HasKey(p => p.Id);
             entity.Property(p => p.PropertyCode).HasMaxLength(32).IsRequired();
             entity.Property(p => p.Name).HasMaxLength(150).IsRequired();
+            entity.Property(p => p.PgType).HasMaxLength(20).HasDefaultValue("Co-living").IsRequired();
             entity.Property(p => p.Address).HasMaxLength(300).IsRequired();
             entity.Property(p => p.City).HasMaxLength(100).IsRequired();
             entity.Property(p => p.Gstin).HasMaxLength(20);
@@ -185,27 +194,121 @@ public class AppDbContext : DbContext
         });
     }
 
-    private static void ConfigureRoom(ModelBuilder modelBuilder)
+    private static void ConfigureAmenity(ModelBuilder modelBuilder)
     {
-        modelBuilder.Entity<Room>(entity =>
+        modelBuilder.Entity<Amenity>(entity =>
         {
-            entity.HasKey(r => r.Id);
-            entity.Property(r => r.RoomNumber).HasMaxLength(30).IsRequired();
-            entity.Property(r => r.SharingType).HasMaxLength(50).IsRequired();
-            entity.Property(r => r.BaseRent).HasPrecision(12, 2);
-            entity.Property(r => r.SecurityDeposit).HasPrecision(12, 2);
+            entity.ToTable("Amenities");
+            entity.HasKey(a => a.Id);
+            entity.Property(a => a.Key).HasMaxLength(64);
+            entity.Property(a => a.Name).HasMaxLength(100).IsRequired();
+            entity.Property(a => a.Category).HasConversion<string>().HasMaxLength(32).IsRequired();
 
-            entity.HasIndex(r => new { r.PropertyId, r.RoomNumber }).IsUnique();
-            entity.HasIndex(r => new { r.PgOwnerId, r.PropertyId });
+            entity.HasIndex(a => a.Key).IsUnique();
+            entity.HasIndex(a => new { a.OwnerId, a.Name });
 
-            entity.HasOne(r => r.PgOwner)
+            entity.HasOne(a => a.Owner)
                 .WithMany()
-                .HasForeignKey(r => r.PgOwnerId)
+                .HasForeignKey(a => a.OwnerId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasOne(r => r.Property)
-                .WithMany(p => p.Rooms)
-                .HasForeignKey(r => r.PropertyId)
+            entity.HasData(
+                new Amenity { Id = 1, Key = "wifi", Name = "Wi-Fi", Category = Domain.Enums.AmenityCategory.Utilities, IsPredefined = true, SortOrder = 1 },
+                new Amenity { Id = 2, Key = "ro_drinking_water", Name = "RO drinking water", Category = Domain.Enums.AmenityCategory.Utilities, IsPredefined = true, SortOrder = 2 },
+                new Amenity { Id = 3, Key = "hot_water", Name = "Hot water", Category = Domain.Enums.AmenityCategory.Utilities, IsPredefined = true, SortOrder = 3 },
+                new Amenity { Id = 4, Key = "water_24x7", Name = "24x7 water supply", Category = Domain.Enums.AmenityCategory.Utilities, IsPredefined = true, SortOrder = 4 },
+                new Amenity { Id = 5, Key = "power_backup", Name = "Power backup", Category = Domain.Enums.AmenityCategory.Utilities, IsPredefined = true, SortOrder = 5 },
+                new Amenity { Id = 6, Key = "electricity_included", Name = "Electricity included", Category = Domain.Enums.AmenityCategory.Utilities, IsPredefined = true, SortOrder = 6 },
+                new Amenity { Id = 7, Key = "food_included", Name = "Food included", Category = Domain.Enums.AmenityCategory.Services, IsPredefined = true, SortOrder = 7 },
+                new Amenity { Id = 8, Key = "housekeeping", Name = "Housekeeping", Category = Domain.Enums.AmenityCategory.Services, IsPredefined = true, SortOrder = 8 },
+                new Amenity { Id = 9, Key = "laundry", Name = "Laundry", Category = Domain.Enums.AmenityCategory.Services, IsPredefined = true, SortOrder = 9 },
+                new Amenity { Id = 10, Key = "washing_machine", Name = "Washing machine", Category = Domain.Enums.AmenityCategory.Services, IsPredefined = true, SortOrder = 10 },
+                new Amenity { Id = 11, Key = "refrigerator", Name = "Refrigerator", Category = Domain.Enums.AmenityCategory.Services, IsPredefined = true, SortOrder = 11 },
+                new Amenity { Id = 12, Key = "common_kitchen", Name = "Common kitchen", Category = Domain.Enums.AmenityCategory.Services, IsPredefined = true, SortOrder = 12 },
+                new Amenity { Id = 13, Key = "two_wheeler_parking", Name = "Two-wheeler parking", Category = Domain.Enums.AmenityCategory.ParkingAndSafety, IsPredefined = true, SortOrder = 13 },
+                new Amenity { Id = 14, Key = "car_parking", Name = "Car parking", Category = Domain.Enums.AmenityCategory.ParkingAndSafety, IsPredefined = true, SortOrder = 14 },
+                new Amenity { Id = 15, Key = "cctv", Name = "CCTV", Category = Domain.Enums.AmenityCategory.ParkingAndSafety, IsPredefined = true, SortOrder = 15 },
+                new Amenity { Id = 16, Key = "security_guard", Name = "Security guard", Category = Domain.Enums.AmenityCategory.ParkingAndSafety, IsPredefined = true, SortOrder = 16 },
+                new Amenity { Id = 17, Key = "lift", Name = "Lift", Category = Domain.Enums.AmenityCategory.ParkingAndSafety, IsPredefined = true, SortOrder = 17 }
+            );
+        });
+    }
+
+    private static void ConfigurePropertyAmenity(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<PropertyAmenity>(entity =>
+        {
+            entity.ToTable("PropertyAmenities");
+            entity.HasKey(pa => pa.Id);
+            entity.HasIndex(pa => new { pa.PropertyId, pa.AmenityId }).IsUnique();
+            entity.HasIndex(pa => new { pa.PgOwnerId, pa.PropertyId });
+
+            entity.HasOne(pa => pa.PgOwner)
+                .WithMany()
+                .HasForeignKey(pa => pa.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(pa => pa.Property)
+                .WithMany(p => p.PropertyAmenities)
+                .HasForeignKey(pa => pa.PropertyId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(pa => pa.Amenity)
+                .WithMany(a => a.PropertyAmenities)
+                .HasForeignKey(pa => pa.AmenityId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureFloor(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Floor>(entity =>
+        {
+            entity.ToTable("Floors");
+            entity.HasKey(f => f.Id);
+            entity.Property(f => f.Label).HasMaxLength(60).IsRequired();
+
+            entity.HasIndex(f => new { f.PropertyId, f.Level }).IsUnique();
+            entity.HasIndex(f => new { f.PgOwnerId, f.PropertyId });
+
+            entity.HasOne(f => f.PgOwner)
+                .WithMany()
+                .HasForeignKey(f => f.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(f => f.Property)
+                .WithMany(p => p.Floors)
+                .HasForeignKey(f => f.PropertyId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureUnit(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Unit>(entity =>
+        {
+            entity.ToTable("Units");
+            entity.HasKey(u => u.Id);
+            entity.Property(u => u.Type).HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(u => u.Name).HasMaxLength(30).IsRequired();
+            entity.Property(u => u.SecurityDeposit).HasPrecision(12, 2);
+
+            entity.HasIndex(u => new { u.PropertyId, u.Name }).IsUnique();
+            entity.HasIndex(u => new { u.PgOwnerId, u.PropertyId, u.FloorId });
+
+            entity.HasOne(u => u.PgOwner)
+                .WithMany()
+                .HasForeignKey(u => u.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(u => u.Property)
+                .WithMany(p => p.Units)
+                .HasForeignKey(u => u.PropertyId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(u => u.Floor)
+                .WithMany(f => f.Units)
+                .HasForeignKey(u => u.FloorId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }
@@ -216,9 +319,10 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(b => b.Id);
             entity.Property(b => b.BedLabel).HasMaxLength(30).IsRequired();
+            entity.Property(b => b.MonthlyRent).HasPrecision(12, 2).IsRequired();
             entity.Property(b => b.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
 
-            entity.HasIndex(b => new { b.RoomId, b.BedLabel }).IsUnique();
+            entity.HasIndex(b => new { b.UnitId, b.BedLabel }).IsUnique();
             entity.HasIndex(b => new { b.PgOwnerId, b.PropertyId });
 
             entity.HasOne(b => b.PgOwner)
@@ -231,9 +335,9 @@ public class AppDbContext : DbContext
                 .HasForeignKey(b => b.PropertyId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasOne(b => b.Room)
-                .WithMany(r => r.Beds)
-                .HasForeignKey(b => b.RoomId)
+            entity.HasOne(b => b.Unit)
+                .WithMany(u => u.Beds)
+                .HasForeignKey(b => b.UnitId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }
@@ -575,7 +679,7 @@ public class AppDbContext : DbContext
             entity.Property(er => er.TotalBill).HasPrecision(12, 2);
             entity.Property(er => er.SplitPerTenant).HasPrecision(12, 2);
 
-            entity.HasIndex(er => new { er.RoomId, er.BillingMonth }).IsUnique();
+            entity.HasIndex(er => new { er.UnitId, er.BillingMonth }).IsUnique();
             entity.HasIndex(er => new { er.PgOwnerId, er.PropertyId, er.BillingMonth });
 
             entity.HasOne(er => er.PgOwner)
@@ -588,9 +692,9 @@ public class AppDbContext : DbContext
                 .HasForeignKey(er => er.PropertyId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasOne(er => er.Room)
-                .WithMany(r => r.ElectricityReadings)
-                .HasForeignKey(er => er.RoomId)
+            entity.HasOne(er => er.Unit)
+                .WithMany(u => u.ElectricityReadings)
+                .HasForeignKey(er => er.UnitId)
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(er => er.RecordedByUser)
@@ -715,9 +819,9 @@ public class AppDbContext : DbContext
                 .HasForeignKey(i => i.PropertyId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasOne(i => i.Room)
+            entity.HasOne(i => i.Unit)
                 .WithMany()
-                .HasForeignKey(i => i.RoomId)
+                .HasForeignKey(i => i.UnitId)
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(i => i.Bed)

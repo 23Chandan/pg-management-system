@@ -7,7 +7,7 @@ public class GuestOnboardingInvite : ITenantEntity
     public int Id { get; set; }
     public int PgOwnerId { get; set; }
     public int PropertyId { get; set; }
-    public int RoomId { get; set; }
+    public int UnitId { get; set; }
     public int BedId { get; set; }
     public string GuestName { get; set; } = string.Empty;
     public string WhatsAppNumber { get; set; } = string.Empty;
@@ -27,7 +27,7 @@ public class GuestOnboardingInvite : ITenantEntity
     // Navigation properties
     public User PgOwner { get; set; } = null!;
     public PgProperty Property { get; set; } = null!;
-    public Room Room { get; set; } = null!;
+    public Unit Unit { get; set; } = null!;
     public Bed Bed { get; set; } = null!;
     public GuestStay? GuestStay { get; set; }
     public RentInvoice? InitialInvoice { get; set; }

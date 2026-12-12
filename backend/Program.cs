@@ -40,6 +40,7 @@ builder.Services.AddHttpClient("MetaWhatsApp");
 
 builder.Services.AddScoped<TenantContextService>();
 builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContextService>());
+builder.Services.AddScoped<IPropertySetupService, PropertySetupService>();
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddScoped<IGuestCheckInService, GuestCheckInService>();
 builder.Services.AddScoped<IRentCalculationService, RentCalculationService>();

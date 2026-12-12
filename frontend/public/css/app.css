@@ -88,7 +88,8 @@ body {
     box-shadow: 0 6px 14px rgba(15, 23, 42, 0.07);
 }
 
-.bed-tile-Available {
+.bed-tile-Available,
+.bed-tile-Vacant {
     background-color: #ecfdf5;
     border-color: #a7f3d0;
 }
@@ -118,7 +119,7 @@ body {
     gap: 0.3rem;
 }
 
-.pill-Available, .pill-Paid, .pill-Sent { background: #d1fae5; color: #065f46; }
+.pill-Available, .pill-Vacant, .pill-Paid, .pill-Sent { background: #d1fae5; color: #065f46; }
 .pill-Reserved, .pill-Pending, .pill-Partial, .pill-Queued { background: #fef3c7; color: #92400e; }
 .pill-Occupied, .pill-Confirmed, .pill-CheckedIn, .pill-FestivalBroadcast, .pill-BirthdayWish { background: #e0e7ff; color: #3730a3; }
 .pill-Maintenance, .pill-Cancelled, .pill-Unpaid, .pill-PaymentReceipt, .pill-Welcome { background: #e2e8f0; color: #334155; }

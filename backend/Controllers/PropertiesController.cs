@@ -16,11 +16,23 @@ public class PropertiesController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
+    private readonly IPropertySetupService _setupService;
 
-    public PropertiesController(AppDbContext db, ITenantContext tenantContext)
+    public PropertiesController(
+        AppDbContext db,
+        ITenantContext tenantContext,
+        IPropertySetupService setupService)
     {
         _db = db;
         _tenantContext = tenantContext;
+        _setupService = setupService;
+    }
+
+    [HttpGet("/api/amenities")]
+    public async Task<ActionResult<List<AmenityDto>>> GetAmenities(CancellationToken ct)
+    {
+        var list = await _setupService.GetAmenityCatalogAsync(ct: ct);
+        return Ok(list);
     }
 
     [HttpGet]
@@ -29,29 +41,15 @@ public class PropertiesController : ControllerBase
         var properties = await _db.PgProperties
             .AsNoTracking()
             .Include(p => p.Owner)
-            .Include(p => p.Rooms)
+            .Include(p => p.Floors)
+            .Include(p => p.Units)
             .Include(p => p.Beds)
+            .Include(p => p.PropertyAmenities)
+                .ThenInclude(pa => pa.Amenity)
             .OrderBy(p => p.Name)
-            .Select(p => new PropertySummaryDto(
-                p.Id,
-                p.OwnerId,
-                p.Owner.FullName,
-                p.PropertyCode,
-                p.Name,
-                p.Address,
-                p.City,
-                p.Gstin,
-                !string.IsNullOrWhiteSpace(p.RazorpayKeyId),
-                p.Rooms.Count,
-                p.Beds.Count,
-                p.Beds.Count(b => b.Status == BedStatus.Available),
-                p.Beds.Count(b => b.Status == BedStatus.Reserved),
-                p.Beds.Count(b => b.Status == BedStatus.Occupied),
-                p.Beds.Count(b => b.Status == BedStatus.Maintenance),
-                p.CreatedAt))
             .ToListAsync();
 
-        return Ok(properties);
+        return Ok(properties.Select(PropertySetupService.ToPropertySummaryDto).ToList());
     }
 
     [HttpGet("{id:int}")]
@@ -60,40 +58,30 @@ public class PropertiesController : ControllerBase
         var property = await _db.PgProperties
             .AsNoTracking()
             .Include(p => p.Owner)
-            .Include(p => p.Rooms)
+            .Include(p => p.Floors)
+            .Include(p => p.Units)
             .Include(p => p.Beds)
-            .Where(p => p.Id == id)
-            .Select(p => new PropertySummaryDto(
-                p.Id,
-                p.OwnerId,
-                p.Owner.FullName,
-                p.PropertyCode,
-                p.Name,
-                p.Address,
-                p.City,
-                p.Gstin,
-                !string.IsNullOrWhiteSpace(p.RazorpayKeyId),
-                p.Rooms.Count,
-                p.Beds.Count,
-                p.Beds.Count(b => b.Status == BedStatus.Available),
-                p.Beds.Count(b => b.Status == BedStatus.Reserved),
-                p.Beds.Count(b => b.Status == BedStatus.Occupied),
-                p.Beds.Count(b => b.Status == BedStatus.Maintenance),
-                p.CreatedAt))
-            .FirstOrDefaultAsync();
+            .Include(p => p.PropertyAmenities)
+                .ThenInclude(pa => pa.Amenity)
+            .FirstOrDefaultAsync(p => p.Id == id);
 
         if (property is null)
         {
             return NotFound(new { message = "Property not found in your scope." });
         }
 
-        return Ok(property);
+        return Ok(PropertySetupService.ToPropertySummaryDto(property));
     }
 
     [HttpPost]
     [Authorize(Roles = "SuperAdmin,PgOwner")]
-    public async Task<ActionResult<PropertySummaryDto>> CreateProperty([FromBody] CreatePropertyRequest request)
+    public async Task<ActionResult<PropertySummaryDto>> CreateProperty([FromBody] CreatePropertyRequest request, CancellationToken ct)
     {
+        if (!PropertyLayoutHelper.TryNormalizePgType(request.PgType, out var normalizedPgType))
+        {
+            return BadRequest(new { message = "PG type must be Boys, Girls, or Co-living." });
+        }
+
         int ownerId;
         if (_tenantContext.IsSuperAdmin)
         {
@@ -118,12 +106,14 @@ public class PropertiesController : ControllerBase
 
         var owner = await _db.Users
             .AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Id == ownerId && u.Role == UserRole.PgOwner && u.IsActive);
+            .FirstOrDefaultAsync(u => u.Id == ownerId && u.Role == UserRole.PgOwner && u.IsActive, ct);
 
         if (owner is null)
         {
             return BadRequest(new { message = "Target PgOwner does not exist or is inactive." });
         }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
 
         var propertyCode = await GenerateUniquePropertyCodeAsync(request.PropertyCode, request.Name);
 
@@ -132,8 +122,9 @@ public class PropertiesController : ControllerBase
             OwnerId = ownerId,
             PropertyCode = propertyCode,
             Name = request.Name.Trim(),
+            PgType = normalizedPgType,
             Address = request.Address.Trim(),
-            City = request.City.Trim(),
+            City = (request.City ?? string.Empty).Trim(),
             Gstin = request.Gstin?.Trim(),
             RazorpayKeyId = request.RazorpayKeyId?.Trim(),
             RazorpayKeySecret = request.RazorpayKeySecret?.Trim(),
@@ -141,45 +132,52 @@ public class PropertiesController : ControllerBase
         };
 
         _db.PgProperties.Add(property);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
 
-        var dto = new PropertySummaryDto(
-            property.Id,
-            property.OwnerId,
-            owner.FullName,
-            property.PropertyCode,
-            property.Name,
-            property.Address,
-            property.City,
-            property.Gstin,
-            !string.IsNullOrWhiteSpace(property.RazorpayKeyId),
-            0, 0, 0, 0, 0, 0,
-            property.CreatedAt);
+        await _setupService.SyncPropertyAmenitiesAsync(property, request.AmenityIds, request.CustomAmenities, ct);
 
+        await tx.CommitAsync(ct);
+
+        var created = await _db.PgProperties
+            .AsNoTracking()
+            .Include(p => p.Owner)
+            .Include(p => p.Floors)
+            .Include(p => p.Units)
+            .Include(p => p.Beds)
+            .Include(p => p.PropertyAmenities)
+                .ThenInclude(pa => pa.Amenity)
+            .FirstAsync(p => p.Id == property.Id, ct);
+
+        var dto = PropertySetupService.ToPropertySummaryDto(created);
         return CreatedAtAction(nameof(GetProperty), new { id = property.Id }, dto);
     }
 
     [HttpPut("{id:int}")]
     [Authorize(Roles = "SuperAdmin,PgOwner")]
-    public async Task<ActionResult<PropertySummaryDto>> UpdateProperty(int id, [FromBody] UpdatePropertyRequest request)
+    public async Task<ActionResult<PropertySummaryDto>> UpdateProperty(int id, [FromBody] UpdatePropertyRequest request, CancellationToken ct)
     {
+        if (!PropertyLayoutHelper.TryNormalizePgType(request.PgType, out var normalizedPgType))
+        {
+            return BadRequest(new { message = "PG type must be Boys, Girls, or Co-living." });
+        }
+
         var property = await _db.PgProperties
             .Include(p => p.Owner)
-            .Include(p => p.Rooms)
-            .Include(p => p.Beds)
-            .FirstOrDefaultAsync(p => p.Id == id);
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
 
         if (property is null)
         {
             return NotFound(new { message = "Property not found in your scope." });
         }
 
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
         if (!string.IsNullOrWhiteSpace(request.PropertyCode))
         {
             var requestedCode = SanitizePropertyCode(request.PropertyCode);
             var codeInUse = await _db.PgProperties
                 .IgnoreQueryFilters()
-                .AnyAsync(p => p.Id != id && p.PropertyCode == requestedCode);
+                .AnyAsync(p => p.Id != id && p.PropertyCode == requestedCode, ct);
             if (codeInUse)
             {
                 return Conflict(new { message = $"Property code '{requestedCode}' is already in use." });
@@ -188,8 +186,12 @@ public class PropertiesController : ControllerBase
         }
 
         property.Name = request.Name.Trim();
+        property.PgType = normalizedPgType;
         property.Address = request.Address.Trim();
-        property.City = request.City.Trim();
+        if (request.City is not null)
+        {
+            property.City = request.City.Trim();
+        }
         property.Gstin = request.Gstin?.Trim();
         if (request.RazorpayKeyId is not null)
         {
@@ -200,25 +202,26 @@ public class PropertiesController : ControllerBase
             property.RazorpayKeySecret = request.RazorpayKeySecret.Trim();
         }
 
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
 
-        return Ok(new PropertySummaryDto(
-            property.Id,
-            property.OwnerId,
-            property.Owner.FullName,
-            property.PropertyCode,
-            property.Name,
-            property.Address,
-            property.City,
-            property.Gstin,
-            !string.IsNullOrWhiteSpace(property.RazorpayKeyId),
-            property.Rooms.Count,
-            property.Beds.Count,
-            property.Beds.Count(b => b.Status == BedStatus.Available),
-            property.Beds.Count(b => b.Status == BedStatus.Reserved),
-            property.Beds.Count(b => b.Status == BedStatus.Occupied),
-            property.Beds.Count(b => b.Status == BedStatus.Maintenance),
-            property.CreatedAt));
+        if (request.AmenityIds is not null || request.CustomAmenities is not null)
+        {
+            await _setupService.SyncPropertyAmenitiesAsync(property, request.AmenityIds, request.CustomAmenities, ct);
+        }
+
+        await tx.CommitAsync(ct);
+
+        var updated = await _db.PgProperties
+            .AsNoTracking()
+            .Include(p => p.Owner)
+            .Include(p => p.Floors)
+            .Include(p => p.Units)
+            .Include(p => p.Beds)
+            .Include(p => p.PropertyAmenities)
+                .ThenInclude(pa => pa.Amenity)
+            .FirstAsync(p => p.Id == id, ct);
+
+        return Ok(PropertySetupService.ToPropertySummaryDto(updated));
     }
 
     private async Task<string> GenerateUniquePropertyCodeAsync(string? requestedCode, string propertyName)

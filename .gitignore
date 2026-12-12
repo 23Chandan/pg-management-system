@@ -1,4 +1,6 @@
 # .NET / Visual Studio
+bin/
+obj/
 backend/bin/
 backend/obj/
 backend/logs/

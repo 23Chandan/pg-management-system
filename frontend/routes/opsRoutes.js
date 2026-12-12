@@ -1009,13 +1009,81 @@ router.post('/onboarding/:id/cancel', async (req, res) => {
 
     try {
         await api.post(`/api/onboarding-invites/${req.params.id}/cancel`);
-        setFlash(res, 'info', 'Onboarding invite cancelled and bed released back to Available.');
+        setFlash(res, 'info', 'Onboarding invite cancelled and bed released back to Vacant.');
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to cancel onboarding invite.'));
     }
 
     return res.redirect(back);
+});
+
+// JSON Proxy endpoints for Screen 2: Floors, Units & Beds builder
+async function forwardSetupJson(req, res, fn) {
+    try {
+        const result = await fn();
+        if (result.status === 204) {
+            return res.status(204).send();
+        }
+        return res.status(result.status || 200).json(result.data);
+    } catch (err) {
+        if (err.response?.status === 401) {
+            return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+        }
+        const status = err.response?.status || 500;
+        const message = extractApiError(err, 'Operation failed.');
+        return res.status(status).json({ message });
+    }
+}
+
+router.get('/setup/properties/:propertyId/layout', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.get(`/api/properties/${req.params.propertyId}/layout`));
+});
+
+router.post('/setup/properties/:propertyId/floors', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/properties/${req.params.propertyId}/floors`, req.body));
+});
+
+router.put('/setup/floors/:floorId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.put(`/api/floors/${req.params.floorId}`, req.body));
+});
+
+router.post('/setup/floors/:floorId/copy', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/floors/${req.params.floorId}/copy`, req.body));
+});
+
+router.delete('/setup/floors/:floorId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.delete(`/api/floors/${req.params.floorId}`));
+});
+
+router.post('/setup/floors/:floorId/units', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/floors/${req.params.floorId}/units`, req.body));
+});
+
+router.post('/setup/floors/:floorId/units/bulk', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/floors/${req.params.floorId}/units/bulk`, req.body));
+});
+
+router.put('/setup/units/:unitId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.put(`/api/units/${req.params.unitId}`, req.body));
+});
+
+router.post('/setup/units/:unitId/duplicate', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.post(`/api/units/${req.params.unitId}/duplicate`, req.body));
+});
+
+router.delete('/setup/units/:unitId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    return forwardSetupJson(req, res, () => api.delete(`/api/units/${req.params.unitId}`));
 });
 
 module.exports = router;

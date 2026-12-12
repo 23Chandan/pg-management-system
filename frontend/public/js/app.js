@@ -908,7 +908,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const openBedDrawer = (tile) => {
             const bedId = tile.getAttribute('data-bed-id') || '';
             const bedLabel = tile.getAttribute('data-bed-label') || '';
-            const status = tile.getAttribute('data-bed-status') || 'Available';
+            const status = tile.getAttribute('data-bed-status') || 'Vacant';
             const roomNumber = tile.getAttribute('data-room-number') || '';
             const propertyName = tile.getAttribute('data-property-name') || '';
             const sharing = tile.getAttribute('data-sharing-type') || '';
@@ -1025,7 +1025,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         actionsPanel.appendChild(makePostForm(`/ops/onboarding/${inviteId}/cancel`, { returnTo }, 'btn btn-outline-danger w-100', 'Cancel Invite & Release Bed'));
                     }
                 }
-            } else if (status === 'Available') {
+            } else if (status === 'Vacant' || status === 'Available') {
                 if (occPanel) occPanel.classList.add('d-none');
                 if (actionsPanel) {
                     actionsPanel.appendChild(makeModalButton('#walkInCheckInModal', {
@@ -1043,7 +1043,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 if (occPanel) occPanel.classList.add('d-none');
                 if (actionsPanel) {
-                    actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Available' }, 'btn btn-success w-100', 'Mark Bed Available'));
+                    actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Vacant' }, 'btn btn-success w-100', 'Mark Bed Vacant'));
                 }
             }
 

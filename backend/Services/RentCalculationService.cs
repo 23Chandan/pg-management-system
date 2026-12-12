@@ -218,7 +218,7 @@ public class RentCalculationService : IRentCalculationService
             .Include(s => s.Property)
             .Include(s => s.GuestUser)
             .Include(s => s.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .Where(s =>
                 s.CheckInDate <= monthEnd &&
                 (s.IsActive || (s.CheckOutDate.HasValue && s.CheckOutDate.Value >= monthStart)));
@@ -242,7 +242,7 @@ public class RentCalculationService : IRentCalculationService
         var stayIds = candidateStays.Select(s => s.Id).ToList();
         var roomIds = candidateStays
             .Where(s => s.Bed != null)
-            .Select(s => s.Bed!.RoomId)
+            .Select(s => s.Bed!.UnitId)
             .Distinct()
             .ToList();
 
@@ -253,8 +253,8 @@ public class RentCalculationService : IRentCalculationService
         var roomElectricityMap = roomIds.Count == 0
             ? new Dictionary<int, decimal>()
             : await readingsQuery
-                .Where(er => er.BillingMonth == billingMonth && roomIds.Contains(er.RoomId))
-                .ToDictionaryAsync(er => er.RoomId, er => er.SplitPerTenant, cancellationToken);
+                .Where(er => er.BillingMonth == billingMonth && roomIds.Contains(er.UnitId))
+                .ToDictionaryAsync(er => er.UnitId, er => er.SplitPerTenant, cancellationToken);
 
         IQueryable<RentInvoice> existingQuery = bypassTenantFilters
             ? _db.RentInvoices.IgnoreQueryFilters()
@@ -288,7 +288,7 @@ public class RentCalculationService : IRentCalculationService
                 continue;
             }
 
-            var electricityShare = stay.Bed != null && roomElectricityMap.TryGetValue(stay.Bed.RoomId, out var share)
+            var electricityShare = stay.Bed != null && roomElectricityMap.TryGetValue(stay.Bed.UnitId, out var share)
                 ? share
                 : 0m;
 
@@ -343,7 +343,7 @@ public class RentCalculationService : IRentCalculationService
             .Include(s => s.Property)
             .Include(s => s.GuestUser)
             .Include(s => s.Bed)
-                .ThenInclude(b => b.Room)
+                .ThenInclude(b => b.Unit)
             .FirstOrDefaultAsync(s => s.Id == stayId, cancellationToken)
             ?? throw new KeyNotFoundException("Guest stay not found in your scope.");
 
@@ -386,7 +386,7 @@ public class RentCalculationService : IRentCalculationService
         {
             var reading = await _db.ElectricityReadings
                 .AsNoTracking()
-                .FirstOrDefaultAsync(er => er.RoomId == stay.Bed.RoomId && er.BillingMonth == billingMonth, cancellationToken);
+                .FirstOrDefaultAsync(er => er.UnitId == stay.Bed.UnitId && er.BillingMonth == billingMonth, cancellationToken);
             if (reading is not null)
             {
                 effectiveElectricity = reading.SplitPerTenant;

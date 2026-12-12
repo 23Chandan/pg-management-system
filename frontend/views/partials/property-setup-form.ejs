@@ -1,0 +1,201 @@
+<%
+    const isEdit = mode === 'edit' && property;
+    const actionUrl = isEdit
+        ? `${basePath}/properties/${property.id}`
+        : `${basePath}/properties`;
+    const selectedAmenityIds = new Set(
+        isEdit && Array.isArray(property.amenities)
+            ? property.amenities.filter(a => a.isPredefined).map(a => a.id)
+            : []
+    );
+    const existingCustomAmenities = isEdit && Array.isArray(property.amenities)
+        ? property.amenities.filter(a => !a.isPredefined).map(a => a.name)
+        : [];
+    const catalog = Array.isArray(amenities) ? amenities : [];
+    const utilities = catalog.filter(a => a.isPredefined && a.category === 'Utilities');
+    const services = catalog.filter(a => a.isPredefined && a.category === 'Services');
+    const parkingSafety = catalog.filter(a => a.isPredefined && a.category === 'ParkingAndSafety');
+    const currentPgType = (isEdit && property.pgType) ? property.pgType : 'Co-living';
+%>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <div class="small text-muted mb-1">
+            <a href="<%= basePath %>?tab=properties" class="text-decoration-none">Properties</a>
+            <span class="mx-1">/</span>
+            <span><%= isEdit ? property.name : 'New Property' %></span>
+        </div>
+        <h4 class="fw-bold mb-0">
+            <i class="bi bi-building-gear me-2 text-primary"></i>
+            <%= isEdit ? 'Edit Property & Amenities' : 'Create PG Property & Amenities' %>
+        </h4>
+    </div>
+    <div class="d-flex gap-2">
+        <% if (isEdit) { %>
+            <a href="<%= basePath %>/properties/<%= property.id %>/layout" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-layers me-1"></i>Floors, Rooms &amp; Halls
+            </a>
+        <% } %>
+        <a href="<%= basePath %>?tab=properties" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left me-1"></i>Back
+        </a>
+    </div>
+</div>
+
+<form method="POST" action="<%= actionUrl %>" class="row g-4" id="propertySetupForm" novalidate>
+    <div class="col-lg-5">
+        <div class="pro-card p-4 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-info-circle me-2 text-primary"></i>Basic Property Details</h6>
+            <div class="row g-3">
+                <% if (!isEdit && basePath === '/admin' && Array.isArray(owners)) { %>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1" for="propOwnerId">PG Owner <span class="text-danger">*</span></label>
+                        <select id="propOwnerId" name="ownerId" class="form-select form-select-sm" required>
+                            <option value="">Select Owner...</option>
+                            <% owners.forEach(o => { %>
+                                <option value="<%= o.id %>" <%= Number(selectedOwnerId) === o.id ? 'selected' : '' %>><%= o.fullName %></option>
+                            <% }) %>
+                        </select>
+                        <div class="invalid-feedback">Please select a PG owner.</div>
+                    </div>
+                <% } %>
+
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="propName">PG Name <span class="text-danger">*</span></label>
+                    <input id="propName" type="text" name="name" class="form-control" maxlength="150"
+                        value="<%= isEdit ? property.name : '' %>" placeholder="e.g. Sunrise Co-Living PG" required />
+                    <div class="invalid-feedback">PG name is required.</div>
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-2 d-block">PG Type <span class="text-danger">*</span></label>
+                    <div class="row g-2">
+                        <% ['Boys', 'Girls', 'Co-living'].forEach(pgTypeOpt => {
+                            const optId = `pgType_${pgTypeOpt.replace(/[^a-zA-Z]/g, '')}`;
+                        %>
+                            <div class="col-4">
+                                <label class="pgms-amenity-check justify-content-center" for="<%= optId %>">
+                                    <input class="form-check-input m-0" type="radio" name="pgType" id="<%= optId %>"
+                                        value="<%= pgTypeOpt %>" <%= currentPgType === pgTypeOpt ? 'checked' : '' %> required />
+                                    <span class="small fw-semibold"><%= pgTypeOpt %></span>
+                                </label>
+                            </div>
+                        <% }) %>
+                    </div>
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="propAddress">Address <span class="text-danger">*</span></label>
+                    <textarea id="propAddress" name="address" rows="2" class="form-control" maxlength="300"
+                        placeholder="Street, Area, Landmark" required><%= isEdit ? property.address : '' %></textarea>
+                    <div class="invalid-feedback">Address is required.</div>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1" for="propCity">City</label>
+                    <input id="propCity" type="text" name="city" class="form-control form-control-sm" maxlength="100"
+                        value="<%= isEdit ? property.city : '' %>" placeholder="e.g. Bengaluru" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1" for="propCode">QR Code Slug (optional)</label>
+                    <input id="propCode" type="text" name="propertyCode" class="form-control form-control-sm" maxlength="32"
+                        value="<%= isEdit ? property.propertyCode : '' %>" placeholder="Auto if blank" />
+                </div>
+
+                <div class="col-12">
+                    <a class="small text-decoration-none fw-semibold" data-bs-toggle="collapse" href="#advancedPropFields" role="button" aria-expanded="false">
+                        <i class="bi bi-sliders me-1"></i>Tax &amp; Payment Settings (Optional)
+                    </a>
+                    <div class="collapse mt-2" id="advancedPropFields">
+                        <div class="row g-2 pt-2 border-top">
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold mb-1" for="propGstin">GSTIN</label>
+                                <input id="propGstin" type="text" name="gstin" class="form-control form-control-sm" maxlength="20"
+                                    value="<%= isEdit ? (property.gstin || '') : '' %>" placeholder="29ABCDE1234F1Z5" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold mb-1" for="propRzpKey">Razorpay Key ID</label>
+                                <input id="propRzpKey" type="text" name="razorpayKeyId" class="form-control form-control-sm" placeholder="Optional" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold mb-1" for="propRzpSecret">Razorpay Secret</label>
+                                <input id="propRzpSecret" type="text" name="razorpayKeySecret" class="form-control form-control-sm" placeholder="Optional" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="pro-card p-4 h-100 d-flex flex-column justify-content-between gap-4">
+            <div class="d-flex flex-column gap-4">
+                <div>
+                    <h6 class="fw-bold mb-1"><i class="bi bi-check2-all me-2 text-success"></i>Amenities &amp; Facilities</h6>
+                    <p class="text-muted small mb-0">Select all utilities, services, and safety features included at this PG.</p>
+                </div>
+
+                <% const groups = [
+                    { title: 'Utilities', icon: 'bi-lightning-charge', items: utilities },
+                    { title: 'Services', icon: 'bi-cup-hot', items: services },
+                    { title: 'Parking & Safety', icon: 'bi-shield-check', items: parkingSafety }
+                ]; %>
+
+                <% groups.forEach(group => { %>
+                    <div>
+                        <div class="kpi-label mb-2"><i class="bi <%= group.icon %> me-1"></i><%= group.title %></div>
+                        <div class="row g-2">
+                            <% group.items.forEach(item => {
+                                const cbId = `amenity_${item.id}`;
+                            %>
+                                <div class="col-6 col-sm-4">
+                                    <label class="pgms-amenity-check" for="<%= cbId %>">
+                                        <input class="form-check-input m-0 flex-shrink-0" type="checkbox" name="amenityIds"
+                                            value="<%= item.id %>" id="<%= cbId %>"
+                                            <%= selectedAmenityIds.has(item.id) ? 'checked' : '' %> />
+                                        <span class="small fw-medium"><%= item.name %></span>
+                                    </label>
+                                </div>
+                            <% }) %>
+                        </div>
+                    </div>
+                <% }) %>
+
+                <div>
+                    <div class="kpi-label mb-2"><i class="bi bi-plus-square me-1"></i>Other Amenities</div>
+                    <div class="input-group input-group-sm mb-2">
+                        <input type="text" id="otherAmenityInput" class="form-control" maxlength="100"
+                            placeholder="e.g. Gym, Study room, Biometric gate..." />
+                        <button type="button" id="addOtherAmenityBtn" class="btn btn-outline-primary fw-semibold">
+                            <i class="bi bi-plus-lg me-1"></i>Add
+                        </button>
+                    </div>
+                    <div id="customAmenityValidation" class="text-danger small mb-2 d-none"></div>
+                    <div id="customAmenitiesList" class="d-flex flex-wrap gap-2">
+                        <% existingCustomAmenities.forEach(name => { %>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center gap-2 py-2 px-3" data-custom-chip>
+                                <span><%= name %></span>
+                                <input type="hidden" name="customAmenities" value="<%= name %>" />
+                                <button type="button" class="btn-close" style="font-size: 0.6rem;" aria-label="Remove <%= name %>" data-remove-custom-amenity></button>
+                            </span>
+                        <% }) %>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pt-3 border-top d-flex flex-wrap justify-content-end gap-2">
+                <a href="<%= basePath %>?tab=properties" class="btn btn-outline-secondary">Cancel</a>
+                <button type="submit" name="nextAction" value="stay" class="btn btn-outline-primary fw-semibold" data-submit-btn>
+                    <i class="bi bi-check2 me-1"></i><%= isEdit ? 'Save Changes' : 'Save Property' %>
+                </button>
+                <button type="submit" name="nextAction" value="layout" class="btn btn-primary fw-semibold" data-submit-btn>
+                    <i class="bi bi-layers me-1"></i><%= isEdit ? 'Save & Manage Floors' : 'Save & Setup Floors' %>
+                </button>
+            </div>
+        </div>
+    </div>
+</form>
+
+<script src="/js/property-setup.js" defer></script>

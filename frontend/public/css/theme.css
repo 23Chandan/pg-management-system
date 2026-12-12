@@ -188,7 +188,8 @@ body {
     color: var(--text-primary);
 }
 
-.bed-tile-Available {
+.bed-tile-Available,
+.bed-tile-Vacant {
     background-color: var(--status-success-soft);
     border-color: rgba(16, 185, 129, 0.35);
     border-left-color: var(--status-success);
@@ -313,6 +314,7 @@ body {
 }
 
 [data-theme="dark"] .pill-Available,
+[data-theme="dark"] .pill-Vacant,
 [data-theme="dark"] .pill-Paid,
 [data-theme="dark"] .pill-Sent,
 [data-theme="dark"] .pill-Approved,
@@ -573,4 +575,175 @@ textarea.form-control {
         background-color: var(--border-color);
         margin: 0.5rem auto 0.25rem;
     }
+}
+
+/* Property Setup & Floor Layout Builder */
+.pgms-amenity-check {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-subtle);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    user-select: none;
+    height: 100%;
+}
+
+.pgms-amenity-check:hover {
+    border-color: var(--accent-primary);
+}
+
+.pgms-amenity-check:has(input:checked) {
+    background: var(--accent-soft);
+    border-color: var(--accent-primary);
+}
+
+.pgms-segmented {
+    display: inline-flex;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 4px;
+}
+
+.pgms-segmented-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-weight: 600;
+    font-size: 0.85rem;
+    padding: 0.4rem 0.9rem;
+    border-radius: 8px;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.pgms-segmented-btn.active {
+    background: var(--accent-primary);
+    color: #fff;
+}
+
+.pgms-floor-tabs {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding-bottom: 0.35rem;
+    scrollbar-width: thin;
+}
+
+.pgms-floor-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    white-space: nowrap;
+    padding: 0.5rem 0.9rem;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-weight: 600;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.pgms-floor-tab:hover {
+    border-color: var(--accent-primary);
+    color: var(--text-primary);
+}
+
+.pgms-floor-tab.active {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: #fff;
+}
+
+.pgms-unit-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    padding: 1rem;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.pgms-unit-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--card-shadow-hover);
+    border-color: var(--accent-primary);
+}
+
+.pgms-add-unit-card {
+    border: 2px dashed var(--border-color);
+    border-radius: 14px;
+    padding: 1.5rem 1rem;
+    height: 100%;
+    min-height: 170px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.pgms-add-unit-card:hover {
+    border-color: var(--accent-primary);
+    color: var(--accent-primary);
+    background: var(--accent-soft);
+}
+
+.pgms-bed-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.22rem 0.55rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+}
+
+.pgms-bed-chip-Vacant {
+    background: var(--status-success-soft);
+    border-color: rgba(16, 185, 129, 0.35);
+    color: var(--status-success);
+}
+
+.pgms-bed-chip-Occupied {
+    background: var(--accent-soft);
+    border-color: rgba(99, 102, 241, 0.4);
+    color: var(--accent-primary);
+}
+
+.pgms-bed-chip-Reserved {
+    background: var(--status-warning-soft);
+    border-color: rgba(245, 158, 11, 0.4);
+    color: var(--status-warning);
+}
+
+.pgms-bed-chip-Maintenance {
+    background: var(--bg-subtle);
+    border-color: var(--border-color);
+    color: var(--text-secondary);
+}
+
+.pgms-stepper-btn {
+    width: 38px;
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    font-weight: 700;
 }

@@ -10,10 +10,24 @@ public enum UserRole
 
 public enum BedStatus
 {
-    Available,
+    Vacant,
     Reserved,
     Occupied,
     Maintenance
+}
+
+public enum UnitType
+{
+    Room,
+    Hall
+}
+
+public enum AmenityCategory
+{
+    Utilities,
+    Services,
+    ParkingAndSafety,
+    Other
 }
 
 public enum InvoiceStatus

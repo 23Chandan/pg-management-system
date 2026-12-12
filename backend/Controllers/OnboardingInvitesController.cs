@@ -44,7 +44,7 @@ public class OnboardingInvitesController : ControllerBase
         var query = _db.GuestOnboardingInvites
             .AsNoTracking()
             .Include(i => i.Property)
-            .Include(i => i.Room)
+            .Include(i => i.Unit)
             .Include(i => i.Bed)
             .AsQueryable();
 

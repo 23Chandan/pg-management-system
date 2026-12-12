@@ -51,7 +51,7 @@ public class BedsController : ControllerBase
 
         if (roomId.HasValue)
         {
-            query = query.Where(b => b.RoomId == roomId.Value);
+            query = query.Where(b => b.UnitId == roomId.Value);
         }
 
         if (status.HasValue)
@@ -60,7 +60,7 @@ public class BedsController : ControllerBase
         }
 
         var beds = await query
-            .OrderBy(b => b.RoomId)
+            .OrderBy(b => b.UnitId)
             .ThenBy(b => b.BedLabel)
             .ToListAsync();
 
@@ -75,33 +75,39 @@ public class BedsController : ControllerBase
     {
         if (request.Status is BedStatus.Occupied or BedStatus.Reserved)
         {
-            return BadRequest(new { message = "New beds can only be created with Available or Maintenance status." });
+            return BadRequest(new { message = "New beds can only be created with Vacant or Maintenance status." });
         }
 
-        var room = await _db.Rooms
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == request.RoomId);
-
-        if (room is null)
+        if (request.MonthlyRent <= 0m)
         {
-            return NotFound(new { message = "Room not found in your scope." });
+            return BadRequest(new { message = "Monthly rent must be greater than 0." });
+        }
+
+        var unit = await _db.Units
+            .FirstOrDefaultAsync(u => u.Id == request.RoomId);
+
+        if (unit is null)
+        {
+            return NotFound(new { message = "Unit not found in your scope." });
         }
 
         var normalizedLabel = request.BedLabel.Trim();
         var duplicate = await _db.Beds
-            .AnyAsync(b => b.RoomId == room.Id && b.BedLabel.ToLower() == normalizedLabel.ToLower());
+            .AnyAsync(b => b.UnitId == unit.Id && b.BedLabel.ToLower() == normalizedLabel.ToLower());
 
         if (duplicate)
         {
-            return Conflict(new { message = $"Bed '{normalizedLabel}' already exists in this room." });
+            return Conflict(new { message = $"Bed '{normalizedLabel}' already exists in this unit." });
         }
 
+        unit.HasBeds = true;
         var bed = new Bed
         {
-            PgOwnerId = room.PgOwnerId,
-            PropertyId = room.PropertyId,
-            RoomId = room.Id,
+            PgOwnerId = unit.PgOwnerId,
+            PropertyId = unit.PropertyId,
+            UnitId = unit.Id,
             BedLabel = normalizedLabel,
+            MonthlyRent = decimal.Round(request.MonthlyRent, 2, MidpointRounding.AwayFromZero),
             Status = request.Status
         };
 
@@ -109,9 +115,9 @@ public class BedsController : ControllerBase
         await _db.SaveChangesAsync();
 
         var dto = new BedMatrixDto(
-            bed.Id, bed.PgOwnerId, bed.PropertyId, bed.RoomId, bed.BedLabel, bed.Status, null, null);
+            bed.Id, bed.PgOwnerId, bed.PropertyId, bed.UnitId, bed.BedLabel, bed.Status, null, null, null, bed.MonthlyRent);
 
-        return CreatedAtAction(nameof(GetBeds), new { roomId = bed.RoomId }, dto);
+        return CreatedAtAction(nameof(GetBeds), new { roomId = bed.UnitId }, dto);
     }
 
     [HttpPatch("{id:int}/status")]
@@ -137,6 +143,6 @@ public class BedsController : ControllerBase
         await _db.SaveChangesAsync();
 
         return Ok(new BedMatrixDto(
-            bed.Id, bed.PgOwnerId, bed.PropertyId, bed.RoomId, bed.BedLabel, bed.Status, null, null));
+            bed.Id, bed.PgOwnerId, bed.PropertyId, bed.UnitId, bed.BedLabel, bed.Status, null, null, null, bed.MonthlyRent));
     }
 }

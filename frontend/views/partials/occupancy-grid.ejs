@@ -15,7 +15,7 @@
             <label class="form-label small fw-semibold mb-1">Bed Status</label>
             <select name="status" class="form-select form-select-sm">
                 <option value="">All Statuses</option>
-                <% ['Available', 'Reserved', 'Occupied', 'Maintenance'].forEach(st => { %>
+                <% ['Vacant', 'Reserved', 'Occupied', 'Maintenance'].forEach(st => { %>
                     <option value="<%= st %>" <%= filters.status === st ? 'selected' : '' %>><%= st %></option>
                 <% }) %>
             </select>
@@ -25,7 +25,7 @@
             <a href="<%= basePath %>?tab=<%= tabName %>" class="btn btn-outline-secondary btn-sm">Reset</a>
         </div>
         <div class="col-md-3 d-flex flex-wrap gap-2 justify-content-md-end small">
-            <span class="status-pill pill-Available"><i class="bi bi-circle-fill" style="font-size:0.5rem;"></i>Available (<%= occupancy.summary.availableBeds %>)</span>
+            <span class="status-pill pill-Vacant"><i class="bi bi-circle-fill" style="font-size:0.5rem;"></i>Vacant (<%= occupancy.summary.availableBeds %>)</span>
             <span class="status-pill pill-Reserved"><i class="bi bi-circle-fill" style="font-size:0.5rem;"></i>Reserved (<%= occupancy.summary.reservedBeds %>)</span>
             <span class="status-pill pill-Occupied"><i class="bi bi-circle-fill" style="font-size:0.5rem;"></i>Occupied (<%= occupancy.summary.occupiedBeds %>)</span>
         </div>
@@ -45,15 +45,27 @@
                 <div class="room-card h-100">
                     <div class="room-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div>
-                            <span class="fw-bold">Room <%= room.roomNumber %></span>
-                            <span class="badge bg-secondary-subtle text-body border ms-1">Floor <%= room.floor %></span>
+                            <span class="fw-bold"><%= room.unitType === 'Hall' ? room.roomNumber : `Room ${room.roomNumber}` %></span>
+                            <% if (room.unitType === 'Hall') { %><span class="badge bg-info-subtle text-info-emphasis ms-1">Hall</span><% } %>
+                            <span class="badge bg-secondary-subtle text-body border ms-1"><%= room.floorLabel || `Floor ${room.floor}` %></span>
                             <span class="badge bg-secondary-subtle text-body border ms-1"><%= room.sharingType %></span>
                             <% if (room.isAc) { %><span class="badge bg-info-subtle text-info-emphasis ms-1">AC</span><% } %>
                             <% if (room.hasAttachedBathroom) { %><span class="badge bg-success-subtle text-success ms-1">Attached Bath</span><% } %>
+                            <% if (room.hasBalcony) { %><span class="badge bg-secondary-subtle text-body border ms-1">Balcony</span><% } %>
                             <div class="small text-muted mt-1"><%= room.propertyName %></div>
                         </div>
                         <div class="text-end small">
-                            <div class="fw-semibold">INR <%= Number(room.baseRent).toLocaleString('en-IN') %>/mo</div>
+                            <% if (room.hasBeds === false || room.totalBeds === 0) { %>
+                                <div class="fw-semibold text-muted">Common Area</div>
+                            <% } else { %>
+                                <div class="fw-semibold">
+                                    <% if (room.minRent != null && room.maxRent != null && room.minRent !== room.maxRent) { %>
+                                        INR <%= Number(room.minRent).toLocaleString('en-IN') %>–<%= Number(room.maxRent).toLocaleString('en-IN') %>/mo
+                                    <% } else { %>
+                                        INR <%= Number(room.baseRent).toLocaleString('en-IN') %>/mo
+                                    <% } %>
+                                </div>
+                            <% } %>
                             <div class="text-muted">Deposit: <%= room.securityDeposit != null ? `INR ${Number(room.securityDeposit).toLocaleString('en-IN')}` : 'Per guest' %></div>
                         </div>
                     </div>
@@ -71,7 +83,7 @@
                                         data-room-number="<%= room.roomNumber %>"
                                         data-property-name="<%= room.propertyName %>"
                                         data-sharing-type="<%= room.sharingType %>"
-                                        data-base-rent="<%= room.baseRent %>"
+                                        data-base-rent="<%= bed.monthlyRent || room.baseRent %>"
                                         data-security-deposit="<%= room.securityDeposit ?? '' %>"
                                         data-is-ac="<%= room.isAc ? 'true' : 'false' %>"
                                         data-attached-bath="<%= room.hasAttachedBathroom ? 'true' : 'false' %>"
@@ -130,8 +142,8 @@
                                                         <span class="status-pill pill-Reserved">Pending Self-Onboarding</span>
                                                     </div>
                                                 </div>
-                                            <% } else if (bed.status === 'Available') { %>
-                                                <div class="small text-success mb-2">Tap to quick-book or check in.</div>
+                                            <% } else if (bed.status === 'Vacant' || bed.status === 'Available') { %>
+                                                <div class="small text-success mb-2">Tap to quick-book or check in · &#8377;<%= Number(bed.monthlyRent || room.baseRent).toLocaleString('en-IN') %>/mo</div>
                                             <% } else { %>
                                                 <div class="small text-muted mb-2">Temporarily under maintenance.</div>
                                             <% } %>

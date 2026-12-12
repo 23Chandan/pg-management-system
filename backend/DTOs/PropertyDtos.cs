@@ -2,24 +2,37 @@ using System.ComponentModel.DataAnnotations;
 
 namespace PgManagement.Api.DTOs;
 
+public record AmenityDto(
+    int Id,
+    string? Key,
+    string Name,
+    string Category,
+    bool IsPredefined);
+
 public record CreatePropertyRequest(
     [Required, MaxLength(150)] string Name,
     [Required, MaxLength(300)] string Address,
-    [Required, MaxLength(100)] string City,
+    [MaxLength(100)] string? City = null,
+    [MaxLength(20)] string PgType = "Co-living",
     [MaxLength(20)] string? Gstin = null,
     [MaxLength(100)] string? RazorpayKeyId = null,
     [MaxLength(200)] string? RazorpayKeySecret = null,
     int? OwnerId = null,
-    [MaxLength(32)] string? PropertyCode = null);
+    [MaxLength(32)] string? PropertyCode = null,
+    List<int>? AmenityIds = null,
+    List<string>? CustomAmenities = null);
 
 public record UpdatePropertyRequest(
     [Required, MaxLength(150)] string Name,
     [Required, MaxLength(300)] string Address,
-    [Required, MaxLength(100)] string City,
+    [MaxLength(100)] string? City = null,
+    [MaxLength(20)] string PgType = "Co-living",
     [MaxLength(20)] string? Gstin = null,
     [MaxLength(100)] string? RazorpayKeyId = null,
     [MaxLength(200)] string? RazorpayKeySecret = null,
-    [MaxLength(32)] string? PropertyCode = null);
+    [MaxLength(32)] string? PropertyCode = null,
+    List<int>? AmenityIds = null,
+    List<string>? CustomAmenities = null);
 
 public record PropertySummaryDto(
     int Id,
@@ -37,4 +50,9 @@ public record PropertySummaryDto(
     int ReservedBeds,
     int OccupiedBeds,
     int MaintenanceBeds,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string PgType = "Co-living",
+    int FloorCount = 0,
+    int RoomCount = 0,
+    int HallCount = 0,
+    List<AmenityDto>? Amenities = null);

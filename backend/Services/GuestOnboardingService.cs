@@ -72,11 +72,11 @@ public class GuestOnboardingService : IGuestOnboardingService
     {
         var bed = await _db.Beds
             .Include(b => b.Property)
-            .Include(b => b.Room)
+            .Include(b => b.Unit)
             .FirstOrDefaultAsync(b => b.Id == request.BedId, cancellationToken)
             ?? throw new KeyNotFoundException("Selected bed was not found in your scope.");
 
-        if (bed.Status != BedStatus.Available)
+        if (bed.Status != BedStatus.Vacant)
         {
             throw new InvalidOperationException($"Bed '{bed.BedLabel}' is not available (current status: {bed.Status}).");
         }
@@ -85,7 +85,7 @@ public class GuestOnboardingService : IGuestOnboardingService
             ? DateOnly.FromDateTime(DateTime.UtcNow)
             : request.CheckInDate;
 
-        var agreedRent = request.AgreedMonthlyRent > 0m ? request.AgreedMonthlyRent : bed.Room.BaseRent;
+        var agreedRent = request.AgreedMonthlyRent > 0m ? request.AgreedMonthlyRent : bed.MonthlyRent;
         var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
@@ -138,11 +138,11 @@ public class GuestOnboardingService : IGuestOnboardingService
     {
         var bed = await _db.Beds
             .Include(b => b.Property)
-            .Include(b => b.Room)
+            .Include(b => b.Unit)
             .FirstOrDefaultAsync(b => b.Id == request.BedId, cancellationToken)
             ?? throw new KeyNotFoundException("Selected bed was not found in your scope.");
 
-        if (bed.Status != BedStatus.Available)
+        if (bed.Status != BedStatus.Vacant)
         {
             throw new InvalidOperationException($"Bed '{bed.BedLabel}' is currently {bed.Status} and cannot be reserved for onboarding.");
         }
@@ -168,7 +168,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         }
 
         var token = Guid.NewGuid().ToString("N")[..16];
-        var agreedRent = request.AgreedMonthlyRent > 0m ? request.AgreedMonthlyRent : bed.Room.BaseRent;
+        var agreedRent = request.AgreedMonthlyRent > 0m ? request.AgreedMonthlyRent : bed.MonthlyRent;
         var deposit = Math.Round(request.SecurityDepositAmount, 2, MidpointRounding.AwayFromZero);
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
@@ -177,7 +177,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         {
             PgOwnerId = bed.PgOwnerId,
             PropertyId = bed.PropertyId,
-            RoomId = bed.RoomId,
+            UnitId = bed.UnitId,
             BedId = bed.Id,
             GuestName = request.GuestName.Trim(),
             WhatsAppNumber = request.WhatsAppNumber.Trim(),
@@ -198,7 +198,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         await transaction.CommitAsync(cancellationToken);
 
         invite.Property = bed.Property;
-        invite.Room = bed.Room;
+        invite.Unit = bed.Unit;
         invite.Bed = bed;
 
         var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
@@ -213,7 +213,7 @@ public class GuestOnboardingService : IGuestOnboardingService
     {
         var invite = await _db.GuestOnboardingInvites
             .Include(i => i.Property)
-            .Include(i => i.Room)
+            .Include(i => i.Unit)
             .Include(i => i.Bed)
             .FirstOrDefaultAsync(i => i.Id == inviteId, cancellationToken)
             ?? throw new KeyNotFoundException("Onboarding invite not found in your scope.");
@@ -226,7 +226,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         invite.OnboardingStatus = GuestOnboardingStatus.Cancelled;
         if (invite.Bed.Status == BedStatus.Reserved)
         {
-            invite.Bed.Status = BedStatus.Available;
+            invite.Bed.Status = BedStatus.Vacant;
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -240,7 +240,7 @@ public class GuestOnboardingService : IGuestOnboardingService
     {
         var invite = await _db.GuestOnboardingInvites
             .Include(i => i.Property)
-            .Include(i => i.Room)
+            .Include(i => i.Unit)
             .Include(i => i.Bed)
             .FirstOrDefaultAsync(i => i.Id == inviteId, cancellationToken)
             ?? throw new KeyNotFoundException("Onboarding invite not found in your scope.");
@@ -265,7 +265,8 @@ public class GuestOnboardingService : IGuestOnboardingService
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Include(i => i.Property)
-            .Include(i => i.Room)
+            .Include(i => i.Unit)
+                .ThenInclude(u => u.Beds)
             .Include(i => i.Bed)
             .Include(i => i.GuestStay)
                 .ThenInclude(s => s!.GuestUser)
@@ -285,7 +286,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         var whatsappShareUrl = directPayPageUrl is not null
             ? WhatsAppLinkHelper.BuildWhatsAppLink(
                 guestPhone,
-                BuildPaymentShareMessage(invite.Property.Name, invite.Room.RoomNumber, invite.Bed.BedLabel, payable, directPayPageUrl))
+                BuildPaymentShareMessage(invite.Property.Name, invite.Unit.Name, invite.Bed.BedLabel, payable, directPayPageUrl))
             : null;
 
         return new PublicOnboardingInviteDetailDto(
@@ -293,10 +294,10 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.Property.Name,
             invite.Property.Address,
             invite.Property.City,
-            invite.Room.RoomNumber,
-            invite.Room.SharingType,
-            invite.Room.IsAc,
-            invite.Room.HasAttachedBathroom,
+            invite.Unit.Name,
+            PropertyLayoutHelper.GetSharingLabel(invite.Unit.HasBeds, invite.Unit.Beds.Count),
+            invite.Unit.IsAc,
+            invite.Unit.HasAttachedBathroom,
             invite.Bed.BedLabel,
             invite.GuestName,
             invite.WhatsAppNumber,
@@ -323,7 +324,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         var invite = await _db.GuestOnboardingInvites
             .IgnoreQueryFilters()
             .Include(i => i.Property)
-            .Include(i => i.Room)
+            .Include(i => i.Unit)
             .Include(i => i.Bed)
             .FirstOrDefaultAsync(i => i.OnboardingToken == normalized, cancellationToken)
             ?? throw new KeyNotFoundException("Onboarding invite link is invalid or expired.");
@@ -338,7 +339,7 @@ public class GuestOnboardingService : IGuestOnboardingService
             throw new InvalidOperationException("This onboarding invite was cancelled by PG management.");
         }
 
-        if (invite.Bed.Status is not (BedStatus.Reserved or BedStatus.Available))
+        if (invite.Bed.Status is not (BedStatus.Reserved or BedStatus.Vacant))
         {
             throw new InvalidOperationException($"Assigned bed '{invite.Bed.BedLabel}' is no longer available (status: {invite.Bed.Status}).");
         }
@@ -625,7 +626,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         CancellationToken cancellationToken)
     {
         var guest = stay.GuestUser;
-        var roomNumber = stay.Bed?.Room.RoomNumber ?? "-";
+        var roomNumber = stay.Bed?.Unit.Name ?? "-";
         var bedLabel = stay.Bed?.BedLabel ?? "-";
         var message = BuildPaymentShareMessage(stay.Property.Name, roomNumber, bedLabel, invoice.TotalAmount, paymentUrl);
         var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(guest.Phone, message);
@@ -672,7 +673,7 @@ public class GuestOnboardingService : IGuestOnboardingService
     }
 
     public static string BuildOnboardingInviteMessage(GuestOnboardingInvite invite, string onboardingUrl) =>
-        $"Welcome to {invite.Property.Name}, {invite.GuestName}! Your bed ({invite.Room.RoomNumber}-{invite.Bed.BedLabel}) is reserved. Please complete your registration here: {onboardingUrl}";
+        $"Welcome to {invite.Property.Name}, {invite.GuestName}! Your bed ({invite.Unit.Name}-{invite.Bed.BedLabel}) is reserved. Please complete your registration here: {onboardingUrl}";
 
     public static string BuildPaymentShareMessage(
         string propertyName,
@@ -696,10 +697,10 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.Id,
             invite.PropertyId,
             invite.Property.Name,
-            invite.RoomId,
-            invite.Room.RoomNumber,
-            invite.Room.IsAc,
-            invite.Room.HasAttachedBathroom,
+            invite.UnitId,
+            invite.Unit.Name,
+            invite.Unit.IsAc,
+            invite.Unit.HasAttachedBathroom,
             invite.BedId,
             invite.Bed.BedLabel,
             invite.GuestName,

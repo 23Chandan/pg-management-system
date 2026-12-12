@@ -1,7 +1,7 @@
 <%
     const availBedsList = occupancy && Array.isArray(occupancy.rooms)
         ? occupancy.rooms.flatMap(r => r.beds
-            .filter(b => b.status === 'Available')
+            .filter(b => b.status === 'Vacant' || b.status === 'Available')
             .map(b => ({
                 id: b.id,
                 bedLabel: b.bedLabel,
@@ -9,7 +9,7 @@
                 propertyName: r.propertyName,
                 roomNumber: r.roomNumber,
                 sharingType: r.sharingType,
-                baseRent: r.baseRent,
+                baseRent: b.monthlyRent || r.baseRent,
                 isAc: r.isAc,
                 hasAttachedBathroom: r.hasAttachedBathroom
             })))

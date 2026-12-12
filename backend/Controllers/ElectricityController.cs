@@ -44,7 +44,7 @@ public class ElectricityController : ControllerBase
         var query = _db.ElectricityReadings
             .AsNoTracking()
             .Include(er => er.Property)
-            .Include(er => er.Room)
+            .Include(er => er.Unit)
             .AsQueryable();
 
         if (propertyId.HasValue)
@@ -54,7 +54,7 @@ public class ElectricityController : ControllerBase
 
         if (roomId.HasValue)
         {
-            query = query.Where(er => er.RoomId == roomId.Value);
+            query = query.Where(er => er.UnitId == roomId.Value);
         }
 
         if (!string.IsNullOrWhiteSpace(billingMonth))
@@ -65,7 +65,7 @@ public class ElectricityController : ControllerBase
         var readings = await query
             .OrderByDescending(er => er.BillingMonth)
             .ThenBy(er => er.Property.Name)
-            .ThenBy(er => er.Room.RoomNumber)
+            .ThenBy(er => er.Unit.Name)
             .ToListAsync();
 
         return Ok(readings.Select(er => new ElectricityReadingDto(
@@ -73,8 +73,8 @@ public class ElectricityController : ControllerBase
             er.PgOwnerId,
             er.PropertyId,
             er.Property.Name,
-            er.RoomId,
-            er.Room.RoomNumber,
+            er.UnitId,
+            er.Unit.Name,
             er.BillingMonth,
             er.PreviousReading,
             er.CurrentReading,
@@ -100,20 +100,20 @@ public class ElectricityController : ControllerBase
             return BadRequest(new { message = "BillingMonth must be in YYYY-MM format." });
         }
 
-        var room = await _db.Rooms
-            .Include(r => r.Property)
-            .FirstOrDefaultAsync(r => r.Id == request.RoomId);
+        var unit = await _db.Units
+            .Include(u => u.Property)
+            .FirstOrDefaultAsync(u => u.Id == request.RoomId);
 
-        if (room is null)
+        if (unit is null)
         {
-            return NotFound(new { message = "Room not found in your scope." });
+            return NotFound(new { message = "Unit not found in your scope." });
         }
 
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
         var billingMonth = request.BillingMonth.Trim();
         var activeStayIds = await _db.GuestStays
-            .Where(s => s.Bed != null && s.Bed.RoomId == room.Id && s.IsActive)
+            .Where(s => s.Bed != null && s.Bed.UnitId == unit.Id && s.IsActive)
             .Select(s => s.Id)
             .ToListAsync();
 
@@ -125,7 +125,7 @@ public class ElectricityController : ControllerBase
             : totalBill;
 
         var existing = await _db.ElectricityReadings
-            .FirstOrDefaultAsync(er => er.RoomId == room.Id && er.BillingMonth == billingMonth);
+            .FirstOrDefaultAsync(er => er.UnitId == unit.Id && er.BillingMonth == billingMonth);
 
         decimal previousSplit = existing?.SplitPerTenant ?? 0m;
         decimal delta = splitPerTenant - previousSplit;
@@ -147,9 +147,9 @@ public class ElectricityController : ControllerBase
         {
             reading = new ElectricityReading
             {
-                PgOwnerId = room.PgOwnerId,
-                PropertyId = room.PropertyId,
-                RoomId = room.Id,
+                PgOwnerId = unit.PgOwnerId,
+                PropertyId = unit.PropertyId,
+                UnitId = unit.Id,
                 BillingMonth = billingMonth,
                 PreviousReading = request.PreviousReading,
                 CurrentReading = request.CurrentReading,
@@ -163,14 +163,14 @@ public class ElectricityController : ControllerBase
             _db.ElectricityReadings.Add(reading);
         }
 
-        // Automatically add per-tenant share (or delta if updating) to existing unpaid/partial/overdue invoices for this room & month
+        // Automatically add per-tenant share (or delta if updating) to existing unpaid/partial/overdue invoices for this unit & month
         var invoices = await _db.RentInvoices
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
             .Where(i =>
                 i.BillingMonth == billingMonth &&
                 i.Stay.Bed != null &&
-                i.Stay.Bed.RoomId == room.Id &&
+                i.Stay.Bed.UnitId == unit.Id &&
                 i.Status != InvoiceStatus.Paid)
             .ToListAsync();
 
@@ -196,9 +196,9 @@ public class ElectricityController : ControllerBase
             reading.Id,
             reading.PgOwnerId,
             reading.PropertyId,
-            room.Property.Name,
-            reading.RoomId,
-            room.RoomNumber,
+            unit.Property.Name,
+            reading.UnitId,
+            unit.Name,
             reading.BillingMonth,
             reading.PreviousReading,
             reading.CurrentReading,
