@@ -10,6 +10,8 @@ public static class DbSeeder
     {
         var db = serviceProvider.GetRequiredService<AppDbContext>();
         var logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbSeeder");
+        var env = serviceProvider.GetRequiredService<IHostEnvironment>();
+        var configuration = serviceProvider.GetRequiredService<IConfiguration>();
 
         await db.Database.MigrateAsync();
 
@@ -25,6 +27,12 @@ public static class DbSeeder
                 p.PropertyCode = $"PG-{p.Id:D4}";
             }
             await db.SaveChangesAsync();
+        }
+
+        if (!env.IsDevelopment())
+        {
+            await SeedBootstrapSuperAdminIfConfiguredAsync(db, configuration, logger);
+            return;
         }
 
         if (await db.Users.IgnoreQueryFilters().AnyAsync())
@@ -168,5 +176,56 @@ public static class DbSeeder
         await transaction.CommitAsync();
 
         logger.LogInformation("Seeded 1 SuperAdmin, 1 PgOwner, 1 PgProperty, 1 PgManager, 2 Floors, 3 Units, and 6 Beds.");
+    }
+
+    private static async Task SeedBootstrapSuperAdminIfConfiguredAsync(
+        AppDbContext db,
+        IConfiguration configuration,
+        ILogger logger)
+    {
+        var bootstrapEmail = configuration["BOOTSTRAP_SUPERADMIN_EMAIL"]?.Trim().ToLowerInvariant();
+        var bootstrapPassword = configuration["BOOTSTRAP_SUPERADMIN_PASSWORD"];
+
+        if (string.IsNullOrWhiteSpace(bootstrapEmail) || string.IsNullOrWhiteSpace(bootstrapPassword))
+        {
+            var hasSuperAdmin = await db.Users
+                .IgnoreQueryFilters()
+                .AnyAsync(u => u.Role == UserRole.SuperAdmin);
+            if (!hasSuperAdmin)
+            {
+                logger.LogWarning(
+                    "No SuperAdmin exists and BOOTSTRAP_SUPERADMIN_EMAIL / BOOTSTRAP_SUPERADMIN_PASSWORD are not set. Skipping demo seeding.");
+            }
+            return;
+        }
+
+        var existing = await db.Users
+            .IgnoreQueryFilters()
+            .AnyAsync(u => u.Role == UserRole.SuperAdmin ||
+                           (u.Email != null && u.Email.ToLower() == bootstrapEmail));
+
+        if (existing)
+        {
+            return;
+        }
+
+        var fullName = configuration["BOOTSTRAP_SUPERADMIN_NAME"]?.Trim();
+        var phone = configuration["BOOTSTRAP_SUPERADMIN_PHONE"]?.Trim();
+
+        db.Users.Add(new User
+        {
+            FullName = string.IsNullOrWhiteSpace(fullName) ? "Platform Super Admin" : fullName,
+            Email = bootstrapEmail,
+            Phone = string.IsNullOrWhiteSpace(phone) ? "+919000000001" : phone,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(bootstrapPassword),
+            Role = UserRole.SuperAdmin,
+            ParentOwnerId = null,
+            PropertyId = null,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await db.SaveChangesAsync();
+        logger.LogInformation("Created bootstrap SuperAdmin account ({Email}).", bootstrapEmail);
     }
 }

@@ -11,9 +11,14 @@ public class PgProperty
     public string City { get; set; } = string.Empty;
     public string? Gstin { get; set; }
     public string? RazorpayKeyId { get; set; }
+    /// <summary>Encrypted at rest via ASP.NET Core Data Protection (IPropertySecretProtector).</summary>
     public string? RazorpayKeySecret { get; set; }
+    /// <summary>Encrypted at rest via ASP.NET Core Data Protection (IPropertySecretProtector).</summary>
+    public string? RazorpayWebhookSecret { get; set; }
     public string? CashfreeAppId { get; set; }
+    /// <summary>Encrypted at rest via ASP.NET Core Data Protection (IPropertySecretProtector).</summary>
     public string? CashfreeSecretKey { get; set; }
+    /// <summary>Encrypted at rest via ASP.NET Core Data Protection (IPropertySecretProtector).</summary>
     public string? CashfreeWebhookSecret { get; set; }
     public string? HouseRules { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

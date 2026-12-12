@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
 
 namespace PgManagement.Api.Services;
 
@@ -98,6 +99,56 @@ public static partial class OnboardingSecurityHelper
 
         last4 = trimmed.ToUpperInvariant();
         return true;
+    }
+
+    public static string MaskPhone(string? rawPhone)
+    {
+        if (string.IsNullOrWhiteSpace(rawPhone))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = rawPhone.Trim();
+        var digits = new string(trimmed.Where(char.IsDigit).ToArray());
+        if (digits.Length >= 4)
+        {
+            return $"******{digits[^4..]}";
+        }
+
+        return trimmed.Length >= 4
+            ? $"******{trimmed[^4..]}"
+            : "****";
+    }
+
+    public static string ResolveSigningSecret(
+        IHostEnvironment env,
+        IOptions<OnboardingOptions> options,
+        IConfiguration configuration)
+    {
+        var configuredSecret = options.Value.FileSigningSecret?.Trim();
+        if (env.IsProduction())
+        {
+            if (string.IsNullOrWhiteSpace(configuredSecret) || configuredSecret.Length < 32)
+            {
+                throw new InvalidOperationException(
+                    "Onboarding:FileSigningSecret must be configured and at least 32 characters long in Production.");
+            }
+            return configuredSecret;
+        }
+
+        var jwtFallback = configuration["Jwt:Key"]?.Trim();
+        if (!string.IsNullOrWhiteSpace(configuredSecret))
+        {
+            return configuredSecret;
+        }
+
+        if (!string.IsNullOrWhiteSpace(jwtFallback))
+        {
+            return jwtFallback;
+        }
+
+        throw new InvalidOperationException(
+            "Onboarding:FileSigningSecret (or Jwt:Key in non-Production) must be configured.");
     }
 
     [GeneratedRegex(@"^[A-Za-z0-9]{4}$")]

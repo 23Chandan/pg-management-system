@@ -16,15 +16,18 @@ public class GuestsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IGuestCheckInService _checkInService;
+    private readonly IPrivateFileStorageService _fileStorage;
 
     public GuestsController(
         AppDbContext db,
         ITenantContext tenantContext,
-        IGuestCheckInService checkInService)
+        IGuestCheckInService checkInService,
+        IPrivateFileStorageService fileStorage)
     {
         _db = db;
         _tenantContext = tenantContext;
         _checkInService = checkInService;
+        _fileStorage = fileStorage;
     }
 
     [HttpGet]
@@ -191,9 +194,39 @@ public class GuestsController : ControllerBase
             activeStay.IdProofNumber = string.IsNullOrWhiteSpace(request.IdProofNumber)
                 ? activeStay.IdProofNumber
                 : request.IdProofNumber.Trim();
-            if (!string.IsNullOrWhiteSpace(request.IdProofUrl))
+            if (!string.IsNullOrWhiteSpace(request.IdProofBase64))
             {
-                activeStay.IdProofUrl = request.IdProofUrl.Trim();
+                try
+                {
+                    activeStay.IdProofFileKey = await _fileStorage.SaveIdProofFromDataUrlAsync(
+                        activeStay.PgOwnerId,
+                        request.IdProofBase64);
+                    activeStay.IdProofUrl = null;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return BadRequest(new { message = ex.Message });
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(request.IdProofFileKey))
+            {
+                var trimmedKey = request.IdProofFileKey.Trim().Replace('\\', '/').TrimStart('/');
+                if (!trimmedKey.StartsWith($"{activeStay.PgOwnerId}/", StringComparison.Ordinal))
+                {
+                    return BadRequest(new { message = "Invalid ID proof file key for this stay." });
+                }
+                activeStay.IdProofFileKey = trimmedKey;
+                activeStay.IdProofUrl = null;
+            }
+            else if (!string.IsNullOrWhiteSpace(request.IdProofUrl))
+            {
+                var trimmedUrl = request.IdProofUrl.Trim();
+                if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var uri) ||
+                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                {
+                    return BadRequest(new { message = "External ID proof URL must be a valid http(s) URL." });
+                }
+                activeStay.IdProofUrl = trimmedUrl;
             }
         }
 

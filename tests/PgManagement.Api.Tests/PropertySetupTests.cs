@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -81,6 +82,7 @@ public class PropertySetupTests
         }
 
         public AppDbContext CreateDb() => new(DbOptions, Tenant);
+        public PropertySecretProtector CreateProtector() => new(new EphemeralDataProtectionProvider());
 
         public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
     }
@@ -93,7 +95,7 @@ public class PropertySetupTests
 
         await using var db = fx.CreateDb();
         var setup = new PropertySetupService(db, fx.Tenant);
-        var propsCtrl = new PropertiesController(db, fx.Tenant, setup);
+        var propsCtrl = new PropertiesController(db, fx.Tenant, setup, fx.CreateProtector());
 
         var propRes = await propsCtrl.CreateProperty(
             new CreatePropertyRequest("Alpha Boys PG", "12 MG Road", "Bengaluru", "Boys", AmenityIds: [1, 7], CustomAmenities: ["Biometric Gate"]),
@@ -162,7 +164,7 @@ public class PropertySetupTests
         await using (var dbA = fx.CreateDb())
         {
             var setupA = new PropertySetupService(dbA, fx.Tenant);
-            var propsCtrlA = new PropertiesController(dbA, fx.Tenant, setupA);
+            var propsCtrlA = new PropertiesController(dbA, fx.Tenant, setupA, fx.CreateProtector());
             var created = await propsCtrlA.CreateProperty(
                 new CreatePropertyRequest("Owner A PG", "Addr A", "Bengaluru", "Girls", AmenityIds: [1], CustomAmenities: ["Private Terrace"]),
                 CancellationToken.None);
@@ -183,7 +185,7 @@ public class PropertySetupTests
         await using (var dbB = fx.CreateDb())
         {
             var setupB = new PropertySetupService(dbB, fx.Tenant);
-            var propsCtrlB = new PropertiesController(dbB, fx.Tenant, setupB);
+            var propsCtrlB = new PropertiesController(dbB, fx.Tenant, setupB, fx.CreateProtector());
             var bedsCtrlB = new BedsController(dbB, fx.Tenant);
 
             // Cannot list or fetch Owner A's property
@@ -222,7 +224,7 @@ public class PropertySetupTests
 
         await using var db = fx.CreateDb();
         var setup = new PropertySetupService(db, fx.Tenant);
-        var propsCtrl = new PropertiesController(db, fx.Tenant, setup);
+        var propsCtrl = new PropertiesController(db, fx.Tenant, setup, fx.CreateProtector());
 
         var prop1 = Assert.IsType<PropertySummaryDto>(Assert.IsType<CreatedAtActionResult>(
             (await propsCtrl.CreateProperty(new CreatePropertyRequest("PG One", "Addr 1", "City", "Co-living"), CancellationToken.None)).Result).Value);
@@ -266,7 +268,7 @@ public class PropertySetupTests
 
         await using var db = fx.CreateDb();
         var setup = new PropertySetupService(db, fx.Tenant);
-        var propsCtrl = new PropertiesController(db, fx.Tenant, setup);
+        var propsCtrl = new PropertiesController(db, fx.Tenant, setup, fx.CreateProtector());
 
         var propRes = await propsCtrl.CreateProperty(
             new CreatePropertyRequest(

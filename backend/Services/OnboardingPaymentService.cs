@@ -189,7 +189,11 @@ public class OnboardingPaymentService : IOnboardingPaymentService
             throw new InvalidOperationException("This payment does not have an associated Cashfree payment link.");
         }
 
-        var verification = await _cashfreeService.VerifyPaymentLinkAsync(payment.CashfreeLinkId, cancellationToken);
+        var property = payment.Property ?? await _db.PgProperties
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(p => p.Id == payment.PropertyId, cancellationToken);
+
+        var verification = await _cashfreeService.VerifyPaymentLinkAsync(payment.CashfreeLinkId, property, cancellationToken);
         var alreadyPaid = payment.PaymentStatus == OnboardingPaymentStatus.Paid;
 
         if (!verification.IsPaid)

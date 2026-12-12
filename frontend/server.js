@@ -23,6 +23,7 @@ for (const fileName of [`.env.${activeEnv}.local`, `.env.${activeEnv}`, '.env'])
 
 const express = require('express');
 const cookieParser = require('cookie-parser');
+const helmet = require('helmet');
 
 const { flashMiddleware } = require('./middleware/flash');
 const {
@@ -30,6 +31,7 @@ const {
     noCacheProtectedRoutes,
     handleApiUnauthorized
 } = require('./middleware/authMiddleware');
+const { csrfOriginCheck } = require('./middleware/csrfProtection');
 const { buildWhatsAppLink, normalizeWhatsAppPhone } = require('./services/whatsappHelper');
 
 const authRoutes = require('./routes/authRoutes');
@@ -40,22 +42,101 @@ const managerRoutes = require('./routes/managerRoutes');
 const guestRoutes = require('./routes/guestRoutes');
 const opsRoutes = require('./routes/opsRoutes');
 
+const isProduction = activeEnv === 'production' || process.env.NODE_ENV === 'production';
+if (isProduction) {
+    const rawAppBaseUrl = (process.env.APP_BASE_URL || '').trim();
+    if (!rawAppBaseUrl) {
+        throw new Error('APP_BASE_URL must be configured when running in production.');
+    }
+    try {
+        new URL(rawAppBaseUrl);
+    } catch {
+        throw new Error('APP_BASE_URL must be a valid absolute URL (e.g., https://pgms.example.com).');
+    }
+}
+
 const app = express();
 app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 3000);
+
+app.use(helmet({
+    crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    contentSecurityPolicy: {
+        directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: [
+                "'self'",
+                "'unsafe-inline'",
+                "'unsafe-eval'",
+                'https://cdn.jsdelivr.net',
+                'https://cdn.tailwindcss.com',
+                'https://unpkg.com',
+                'https://sdk.cashfree.com',
+                'https://checkout.razorpay.com'
+            ],
+            scriptSrcAttr: ["'unsafe-inline'"],
+            styleSrc: [
+                "'self'",
+                "'unsafe-inline'",
+                'https://cdn.jsdelivr.net',
+                'https://fonts.googleapis.com'
+            ],
+            fontSrc: [
+                "'self'",
+                'https://cdn.jsdelivr.net',
+                'https://fonts.gstatic.com',
+                'data:'
+            ],
+            imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+            connectSrc: [
+                "'self'",
+                'https://api.razorpay.com',
+                'https://lumberjack.razorpay.com',
+                'https://api.cashfree.com',
+                'https://sandbox.cashfree.com',
+                'https://sdk.cashfree.com',
+                'https://cdn.jsdelivr.net',
+                'https://unpkg.com'
+            ],
+            frameSrc: [
+                "'self'",
+                'https://api.razorpay.com',
+                'https://checkout.razorpay.com',
+                'https://sdk.cashfree.com',
+                'https://payments.cashfree.com',
+                'https://payments-test.cashfree.com'
+            ],
+            formAction: [
+                "'self'",
+                'https://payments.cashfree.com',
+                'https://payments-test.cashfree.com',
+                'https://api.razorpay.com'
+            ],
+            objectSrc: ["'self'", 'data:', 'blob:'],
+            upgradeInsecureRequests: isProduction ? [] : null
+        }
+    }
+}));
 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.locals.buildWhatsAppLink = buildWhatsAppLink;
 app.locals.normalizeWhatsAppPhone = normalizeWhatsAppPhone;
 
+app.get('/health', (req, res) => {
+    res.status(200).json({ status: 'ok' });
+});
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
-app.use(express.static(path.join(__dirname, 'public')));
+app.use('/uploads', (req, res) => res.status(404).end());
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore' }));
 
 app.use(flashMiddleware);
 app.use(attachUserIfPresent);
+app.use(csrfOriginCheck);
 
 app.use('/', authRoutes);
 app.use('/', publicRoutes);
@@ -76,11 +157,13 @@ app.use((req, res) => {
 
 app.use((err, req, res, next) => {
     if (handleApiUnauthorized(err, req, res)) return;
-    console.error('Unhandled BFF error:', err);
+    console.error('Unhandled BFF error:', isProduction ? (err?.message || 'Unexpected error') : err);
     res.status(500).render('error', {
         title: 'Server Error',
         statusCode: 500,
-        message: err.message || 'An unexpected server error occurred.'
+        message: isProduction
+            ? 'An unexpected server error occurred. Please try again later.'
+            : (err.message || 'An unexpected server error occurred.')
     });
 });
 

@@ -225,4 +225,20 @@ public record QrSelfOnboardingResponseDto(
     string PropertyName,
     string StayStatus,
     string? SelectedBedLabel,
-    string Message);
+    string Message,
+    bool RequiresOtpVerification = false,
+    string? MaskedPhone = null,
+    string? DevOtpPreview = null);
+
+public record JoinOtpVerifyRequest(
+    [Required, MaxLength(20)] string Phone,
+    [Required, MaxLength(10)] string Otp);
+
+public record JoinOtpResendRequest(
+    [Required, MaxLength(20)] string Phone);
+
+public record JoinOtpResultDto(
+    bool Verified,
+    string Message,
+    string? MaskedPhone = null,
+    string? DevOtpPreview = null);

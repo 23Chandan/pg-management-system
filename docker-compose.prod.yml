@@ -1,0 +1,120 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pgms}
+      POSTGRES_USER: ${POSTGRES_USER:-pgms_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-pgms_user} -d $${POSTGRES_DB:-pgms}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - pgms_internal
+
+  pgms-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-8080}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      AllowedHosts: ${ALLOWED_HOSTS:?ALLOWED_HOSTS must be set}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-pgms};Username=${POSTGRES_USER:-pgms_user};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      DATABASE_URL: ${DATABASE_URL:-}
+      PG_TRUST_SERVER_CERTIFICATE: ${PG_TRUST_SERVER_CERTIFICATE:-false}
+      Jwt__Key: ${JWT_KEY:?JWT_KEY must be set}
+      Jwt__Issuer: ${JWT_ISSUER:-PgManagement.Api}
+      Jwt__Audience: ${JWT_AUDIENCE:-PgManagement.Client}
+      Jwt__ExpiryMinutes: ${JWT_EXPIRY_MINUTES:-10}
+      Onboarding__FileSigningSecret: ${ONBOARDING_FILE_SIGNING_SECRET:?ONBOARDING_FILE_SIGNING_SECRET must be set}
+      Onboarding__PrivateStorageRoot: /app/App_Data/private-idproofs
+      DataProtection__KeyPath: /app/dp-keys
+      FRONTEND_URL: ${APP_BASE_URL:?APP_BASE_URL must be set}
+      Cors__AllowedOrigins__0: ${APP_BASE_URL:?APP_BASE_URL must be set}
+      BOOTSTRAP_SUPERADMIN_EMAIL: ${BOOTSTRAP_SUPERADMIN_EMAIL:-}
+      BOOTSTRAP_SUPERADMIN_PASSWORD: ${BOOTSTRAP_SUPERADMIN_PASSWORD:-}
+      BOOTSTRAP_SUPERADMIN_NAME: ${BOOTSTRAP_SUPERADMIN_NAME:-}
+      BOOTSTRAP_SUPERADMIN_PHONE: ${BOOTSTRAP_SUPERADMIN_PHONE:-}
+      Razorpay__DefaultKeyId: ${RAZORPAY_DEFAULT_KEY_ID:-}
+      Razorpay__DefaultKeySecret: ${RAZORPAY_DEFAULT_KEY_SECRET:-}
+      Razorpay__WebhookSecret: ${RAZORPAY_WEBHOOK_SECRET:-}
+      Razorpay__AllowSimulatedOrders: "false"
+      Cashfree__AppId: ${CASHFREE_APP_ID:-}
+      Cashfree__SecretKey: ${CASHFREE_SECRET_KEY:-}
+      Cashfree__Environment: ${CASHFREE_ENVIRONMENT:-PRODUCTION}
+      Cashfree__WebhookSecret: ${CASHFREE_WEBHOOK_SECRET:-}
+      Cashfree__AllowSimulatedOrders: "false"
+      WhatsApp__Provider: ${WHATSAPP_PROVIDER:-MetaCloud}
+      WhatsApp__Enabled: ${WHATSAPP_ENABLED:-false}
+      WhatsApp__PhoneNumberId: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WhatsApp__AccessToken: ${WHATSAPP_ACCESS_TOKEN:-}
+      WhatsApp__SimulateWhenDisabled: "false"
+      Smtp__Enabled: ${SMTP_ENABLED:-false}
+      Smtp__Host: ${SMTP_HOST:-smtp.gmail.com}
+      Smtp__Port: ${SMTP_PORT:-587}
+      Smtp__EnableSsl: ${SMTP_ENABLE_SSL:-true}
+      Smtp__Username: ${SMTP_USERNAME:-}
+      Smtp__Password: ${SMTP_PASSWORD:-}
+      Smtp__FromEmail: ${SMTP_FROM_EMAIL:-noreply@pgms.example.com}
+      Smtp__FromName: ${SMTP_FROM_NAME:-PG Management System}
+      Smtp__SimulateWhenDisabled: "false"
+    volumes:
+      - api_app_data:/app/App_Data
+      - api_dp_keys:/app/dp-keys
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - pgms_internal
+
+  pgms-web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      pgms-api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      APP_BASE_URL: ${APP_BASE_URL:?APP_BASE_URL must be set}
+      API_BASE_URL: ${API_BASE_URL:-http://pgms-api:8080}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      CASHFREE_WEBHOOK_SECRET: ${CASHFREE_WEBHOOK_SECRET:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - pgms_internal
+
+volumes:
+  postgres_data:
+  api_app_data:
+  api_dp_keys:
+
+networks:
+  pgms_internal:
+    driver: bridge

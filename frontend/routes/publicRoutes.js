@@ -4,9 +4,20 @@ const path = require('path');
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { setFlash } = require('../middleware/flash');
+const { cookieOptions, clearCookieOptions } = require('../middleware/cookieConfig');
 const { buildWhatsAppLink } = require('../services/whatsappHelper');
+const { resolveFrontendBaseUrl } = require('../services/appUrl');
+const { createAuthOtpLimiter } = require('../middleware/rateLimiters');
+
+const JOIN_OTP_COOKIE = 'pgms_join_otp';
 
 const router = express.Router();
+const joinOtpLimiter = createAuthOtpLimiter({
+    max: 5,
+    windowMs: 60 * 1000,
+    redirectTo: (req) => `/join/${encodeURIComponent(String(req.params.propertyCode || '').trim())}?submitted=true`
+});
+const onboardOtpLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000 });
 
 router.get('/find-pg', async (req, res) => {
     const city = String(req.query.city || '').trim();
@@ -41,8 +52,23 @@ router.get('/find-pg', async (req, res) => {
 router.get('/join/:propertyCode', async (req, res) => {
     const propertyCode = String(req.params.propertyCode || '').trim();
     const submitted = req.query.submitted === 'true';
+    const verified = req.query.verified === 'true';
     const guestEmail = req.query.email ? String(req.query.email) : '';
     const bedLabel = req.query.bed ? String(req.query.bed) : '';
+
+    let joinOtp = null;
+    const rawJoinOtp = req.cookies?.[JOIN_OTP_COOKIE];
+    if (rawJoinOtp) {
+        try {
+            joinOtp = JSON.parse(rawJoinOtp);
+        } catch {
+            joinOtp = null;
+        }
+    }
+    if (verified && rawJoinOtp) {
+        res.clearCookie(JOIN_OTP_COOKIE, clearCookieOptions());
+        joinOtp = null;
+    }
 
     try {
         const api = createApiClient();
@@ -52,7 +78,9 @@ router.get('/join/:propertyCode', async (req, res) => {
             title: `Join ${data.name} — QR Self-Onboarding`,
             pg: data,
             submitted,
-            submittedInfo: submitted ? { email: guestEmail, bedLabel } : null,
+            verified,
+            joinOtp,
+            submittedInfo: submitted ? { email: guestEmail || joinOtp?.email || '', bedLabel: bedLabel || joinOtp?.bedLabel || '' } : null,
             errorMessage: null
         });
     } catch (err) {
@@ -60,6 +88,8 @@ router.get('/join/:propertyCode', async (req, res) => {
             title: 'PG Onboarding Not Found',
             pg: null,
             submitted: false,
+            verified: false,
+            joinOtp: null,
             submittedInfo: null,
             errorMessage: extractApiError(err, `PG property code "${propertyCode}" was not found.`)
         });
@@ -83,6 +113,18 @@ router.post('/join/:propertyCode', async (req, res) => {
             notes: req.body.notes || null
         });
 
+        if (data.requiresOtpVerification) {
+            res.cookie(JOIN_OTP_COOKIE, JSON.stringify({
+                phone: req.body.phone,
+                maskedPhone: data.maskedPhone,
+                devOtpPreview: data.devOtpPreview || null,
+                email: req.body.email || '',
+                bedLabel: data.selectedBedLabel || ''
+            }), cookieOptions(10 * 60 * 1000));
+        } else {
+            res.clearCookie(JOIN_OTP_COOKIE, clearCookieOptions());
+        }
+
         setFlash(res, 'success', data.message || 'Onboarding request submitted! Pending PG verification.');
         const bedParam = data.selectedBedLabel ? `&bed=${encodeURIComponent(data.selectedBedLabel)}` : '';
         return res.redirect(`/join/${encodeURIComponent(propertyCode)}?submitted=true&email=${encodeURIComponent(req.body.email || '')}${bedParam}`);
@@ -92,6 +134,63 @@ router.post('/join/:propertyCode', async (req, res) => {
     }
 });
 
+router.post('/join/:propertyCode/verify-otp', joinOtpLimiter, async (req, res) => {
+    const propertyCode = String(req.params.propertyCode || '').trim();
+    let phone = String(req.body.phone || '').trim();
+    if (!phone && req.cookies?.[JOIN_OTP_COOKIE]) {
+        try {
+            phone = JSON.parse(req.cookies[JOIN_OTP_COOKIE]).phone || '';
+        } catch {
+            phone = '';
+        }
+    }
+    const otp = String(req.body.otp || '').trim();
+    const api = createApiClient();
+
+    try {
+        const { data } = await api.post(`/api/public/join/${encodeURIComponent(propertyCode)}/verify-otp`, {
+            phone,
+            otp
+        });
+        res.clearCookie(JOIN_OTP_COOKIE, clearCookieOptions());
+        setFlash(res, 'success', data.message || 'Mobile verified! Your guest account is now active.');
+        return res.redirect(`/join/${encodeURIComponent(propertyCode)}?submitted=true&verified=true`);
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Invalid or expired OTP.'));
+        return res.redirect(`/join/${encodeURIComponent(propertyCode)}?submitted=true`);
+    }
+});
+
+router.post('/join/:propertyCode/resend-otp', joinOtpLimiter, async (req, res) => {
+    const propertyCode = String(req.params.propertyCode || '').trim();
+    let joinOtp = null;
+    if (req.cookies?.[JOIN_OTP_COOKIE]) {
+        try {
+            joinOtp = JSON.parse(req.cookies[JOIN_OTP_COOKIE]);
+        } catch {
+            joinOtp = null;
+        }
+    }
+    const phone = String(req.body.phone || joinOtp?.phone || '').trim();
+    const api = createApiClient();
+
+    try {
+        const { data } = await api.post(`/api/public/join/${encodeURIComponent(propertyCode)}/resend-otp`, { phone });
+        if (joinOtp) {
+            res.cookie(JOIN_OTP_COOKIE, JSON.stringify({
+                ...joinOtp,
+                maskedPhone: data.maskedPhone || joinOtp.maskedPhone,
+                devOtpPreview: data.devOtpPreview || null
+            }), cookieOptions(10 * 60 * 1000));
+        }
+        setFlash(res, 'info', data.message || 'Verification OTP resent.');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Unable to resend verification OTP.'));
+    }
+
+    return res.redirect(`/join/${encodeURIComponent(propertyCode)}?submitted=true`);
+});
+
 // Two-Mode Guest Self-Onboarding by Token
 router.get('/onboard/:token', async (req, res) => {
     const token = String(req.params.token || '').trim();
@@ -99,7 +198,7 @@ router.get('/onboard/:token', async (req, res) => {
     const paymentReturned = req.query.payment === 'returned';
     const payUrl = req.query.payUrl ? String(req.query.payUrl) : '';
     const invoiceId = req.query.invoiceId ? String(req.query.invoiceId) : '';
-    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+    const frontendBaseUrl = resolveFrontendBaseUrl(req);
     const api = createApiClient();
 
     try {
@@ -107,9 +206,7 @@ router.get('/onboard/:token', async (req, res) => {
             params: { frontendBaseUrl }
         });
         const resolvedInvoiceId = invoiceId || data.initialInvoiceId || '';
-        const directPayUrl = resolvedInvoiceId
-            ? `${frontendBaseUrl}/pay/${resolvedInvoiceId}`
-            : (data.directPayPageUrl || payUrl || '');
+        const directPayUrl = data.directPayPageUrl || payUrl || '';
 
         return res.render('public/onboard-guest', {
             title: `Guest Self-Onboarding · ${data.propertyName}`,
@@ -137,7 +234,7 @@ router.get('/onboard/:token', async (req, res) => {
     }
 });
 
-router.post('/onboard/:token/otp/request', async (req, res) => {
+router.post('/onboard/:token/otp/request', onboardOtpLimiter, async (req, res) => {
     const token = String(req.params.token || '').trim();
     const api = createApiClient();
     try {
@@ -152,7 +249,7 @@ router.post('/onboard/:token/otp/request', async (req, res) => {
     }
 });
 
-router.post('/onboard/:token/otp/verify', async (req, res) => {
+router.post('/onboard/:token/otp/verify', onboardOtpLimiter, async (req, res) => {
     const token = String(req.params.token || '').trim();
     const api = createApiClient();
     try {
@@ -171,7 +268,7 @@ router.post('/onboard/:token/otp/verify', async (req, res) => {
 
 router.post('/onboard/:token', async (req, res) => {
     const token = String(req.params.token || '').trim();
-    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+    const frontendBaseUrl = resolveFrontendBaseUrl(req);
     const api = createApiClient();
     const idProofBase64 = String(req.body.idProofBase64 || '').trim();
 
@@ -198,7 +295,7 @@ router.post('/onboard/:token', async (req, res) => {
             frontendBaseUrl
         });
 
-        const checkoutUrl = data.checkoutPaymentUrl || data.directPayPageUrl || `${frontendBaseUrl}/pay/${data.invoiceId}`;
+        const checkoutUrl = data.checkoutPaymentUrl || data.directPayPageUrl || '';
         if (checkoutUrl && /^https?:\/\//i.test(checkoutUrl) && !checkoutUrl.includes('/pay/')) {
             return res.redirect(checkoutUrl);
         }
@@ -212,16 +309,16 @@ router.post('/onboard/:token', async (req, res) => {
     }
 });
 
-// Direct Public Checkout Page for Initial Onboarding / Rent Invoice
-router.get('/pay/:invoiceId', async (req, res) => {
-    const invoiceId = Number(req.params.invoiceId);
+// Direct Public Checkout Page for Initial Onboarding / Rent Invoice (signed token)
+router.get('/pay/:token', async (req, res) => {
+    const token = String(req.params.token || '').trim();
     const linkId = String(req.query.link_id || req.query.linkId || '').trim();
     const api = createApiClient();
 
     try {
         if (linkId) {
             try {
-                const { data: verifyRes } = await api.post(`/api/public/pay/${invoiceId}/verify-cashfree`, { orderId: linkId });
+                const { data: verifyRes } = await api.post(`/api/public/pay/${encodeURIComponent(token)}/verify-cashfree`, { orderId: linkId });
                 if (verifyRes.status === 'paid' || verifyRes.status === 'already_processed') {
                     setFlash(res, 'success', `Payment confirmed (${verifyRes.paymentId || linkId})! Invoice is now ${verifyRes.invoiceStatus}.`);
                 } else {
@@ -232,28 +329,30 @@ router.get('/pay/:invoiceId', async (req, res) => {
             }
         }
 
-        const { data } = await api.get(`/api/public/pay/${invoiceId}`);
+        const { data } = await api.get(`/api/public/pay/${encodeURIComponent(token)}`);
         return res.render('public/pay-invoice', {
-            title: `Pay Invoice #${invoiceId} · ${data.propertyName}`,
+            title: `Pay Invoice #${data.invoiceId} · ${data.propertyName}`,
+            payToken: token,
             invoice: data,
             errorMessage: null
         });
     } catch (err) {
         return res.status(err.response?.status || 404).render('public/pay-invoice', {
             title: 'Invoice Not Found',
+            payToken: token,
             invoice: null,
             errorMessage: extractApiError(err, 'Invoice could not be loaded.')
         });
     }
 });
 
-router.post('/pay/:invoiceId/cashfree-link', async (req, res) => {
-    const invoiceId = Number(req.params.invoiceId);
-    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+router.post('/pay/:token/cashfree-link', async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    const frontendBaseUrl = resolveFrontendBaseUrl(req);
     const api = createApiClient();
 
     try {
-        const { data } = await api.post(`/api/public/pay/${invoiceId}/cashfree-link`, null, {
+        const { data } = await api.post(`/api/public/pay/${encodeURIComponent(token)}/cashfree-link`, null, {
             params: { frontendBaseUrl }
         });
         if (data.linkUrl) {
@@ -264,7 +363,7 @@ router.post('/pay/:invoiceId/cashfree-link', async (req, res) => {
         setFlash(res, 'danger', extractApiError(err, 'Unable to generate Cashfree payment link.'));
     }
 
-    return res.redirect(`/pay/${invoiceId}`);
+    return res.redirect(`/pay/${encodeURIComponent(token)}`);
 });
 
 router.get('/privacy-policy', (req, res) => {

@@ -2,6 +2,7 @@ const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
+const { resolveFrontendBaseUrl } = require('../services/appUrl');
 
 const router = express.Router();
 
@@ -81,7 +82,7 @@ router.get('/', async (req, res) => {
             api.get('/api/onboarding-invites', {
                 params: {
                     ...(propertyId ? { propertyId } : {}),
-                    frontendBaseUrl: `${req.protocol}://${req.get('host')}`
+                    frontendBaseUrl: resolveFrontendBaseUrl(req)
                 }
             }).catch(() => ({ data: [] }))
         ]);

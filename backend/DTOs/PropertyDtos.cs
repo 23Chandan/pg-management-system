@@ -24,7 +24,8 @@ public record CreatePropertyRequest(
     [MaxLength(100)] string? CashfreeAppId = null,
     [MaxLength(200)] string? CashfreeSecretKey = null,
     [MaxLength(200)] string? CashfreeWebhookSecret = null,
-    [MaxLength(4000)] string? HouseRules = null);
+    [MaxLength(4000)] string? HouseRules = null,
+    [MaxLength(200)] string? RazorpayWebhookSecret = null);
 
 public record UpdatePropertyRequest(
     [Required, MaxLength(150)] string Name,
@@ -40,7 +41,8 @@ public record UpdatePropertyRequest(
     [MaxLength(100)] string? CashfreeAppId = null,
     [MaxLength(200)] string? CashfreeSecretKey = null,
     [MaxLength(200)] string? CashfreeWebhookSecret = null,
-    [MaxLength(4000)] string? HouseRules = null);
+    [MaxLength(4000)] string? HouseRules = null,
+    [MaxLength(200)] string? RazorpayWebhookSecret = null);
 
 public record PropertySummaryDto(
     int Id,

@@ -24,6 +24,7 @@ function buildPropertyPayload(body, extra = {}) {
         gstin: body.gstin || null,
         razorpayKeyId: body.razorpayKeyId || null,
         razorpayKeySecret: body.razorpayKeySecret || null,
+        razorpayWebhookSecret: body.razorpayWebhookSecret || null,
         cashfreeAppId: body.cashfreeAppId || null,
         cashfreeSecretKey: body.cashfreeSecretKey || null,
         cashfreeWebhookSecret: body.cashfreeWebhookSecret || null,

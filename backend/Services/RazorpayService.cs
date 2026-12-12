@@ -24,18 +24,23 @@ public interface IRazorpayService
     bool VerifyWebhookSignature(
         string rawPayload,
         string signatureHeader,
-        string? propertyKeySecret);
+        string? propertyWebhookSecret);
 }
 
 public class RazorpayService : IRazorpayService
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly RazorpayOptions _options;
+    private readonly IPropertySecretProtector _secretProtector;
 
-    public RazorpayService(IHttpClientFactory httpClientFactory, IOptions<RazorpayOptions> options)
+    public RazorpayService(
+        IHttpClientFactory httpClientFactory,
+        IOptions<RazorpayOptions> options,
+        IPropertySecretProtector secretProtector)
     {
         _httpClientFactory = httpClientFactory;
         _options = options.Value;
+        _secretProtector = secretProtector;
     }
 
     public async Task<RazorpayOrderCreated> CreateOrderAsync(
@@ -48,8 +53,9 @@ public class RazorpayService : IRazorpayService
             ? property.RazorpayKeyId.Trim()
             : _options.DefaultKeyId.Trim();
 
-        var keySecret = !string.IsNullOrWhiteSpace(property.RazorpayKeySecret)
-            ? property.RazorpayKeySecret.Trim()
+        var decryptedPropertySecret = _secretProtector.Unprotect(property.RazorpayKeySecret);
+        var keySecret = !string.IsNullOrWhiteSpace(decryptedPropertySecret)
+            ? decryptedPropertySecret
             : _options.DefaultKeySecret.Trim();
 
         var receipt = $"inv_{invoice.Id}_{invoice.BillingMonth.Replace("-", "")}";
@@ -109,7 +115,7 @@ public class RazorpayService : IRazorpayService
         return new RazorpayOrderCreated(orderId, keyId, receipt, IsSimulated: false);
     }
 
-    public bool VerifyWebhookSignature(string rawPayload, string signatureHeader, string? propertyKeySecret)
+    public bool VerifyWebhookSignature(string rawPayload, string signatureHeader, string? propertyWebhookSecret)
     {
         if (string.IsNullOrWhiteSpace(rawPayload) || string.IsNullOrWhiteSpace(signatureHeader))
         {
@@ -124,10 +130,10 @@ public class RazorpayService : IRazorpayService
         {
             candidateSecrets.Add(_options.WebhookSecret.Trim());
         }
-        if (!string.IsNullOrWhiteSpace(propertyKeySecret) &&
-            !candidateSecrets.Contains(propertyKeySecret.Trim(), StringComparer.Ordinal))
+        if (!string.IsNullOrWhiteSpace(propertyWebhookSecret) &&
+            !candidateSecrets.Contains(propertyWebhookSecret.Trim(), StringComparer.Ordinal))
         {
-            candidateSecrets.Add(propertyKeySecret.Trim());
+            candidateSecrets.Add(propertyWebhookSecret.Trim());
         }
 
         foreach (var secret in candidateSecrets)

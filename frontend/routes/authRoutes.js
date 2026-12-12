@@ -11,8 +11,11 @@ const {
     requireAuth
 } = require('../middleware/authMiddleware');
 const { setFlash, setPaidReceipt } = require('../middleware/flash');
+const { createAuthOtpLimiter } = require('../middleware/rateLimiters');
 
 const router = express.Router();
+const loginLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000, redirectTo: '/login' });
+const guestOtpLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000 });
 
 router.get('/', noCacheProtectedRoutes, (req, res) => {
     if (req.user) {
@@ -41,7 +44,7 @@ router.get('/login', noCacheProtectedRoutes, (req, res) => {
     return res.render('auth/login', { title: 'Sign In', statusBanner });
 });
 
-router.post('/login', noCacheProtectedRoutes, async (req, res) => {
+router.post('/login', noCacheProtectedRoutes, loginLimiter, async (req, res) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
@@ -64,7 +67,7 @@ router.post('/login', noCacheProtectedRoutes, async (req, res) => {
     }
 });
 
-router.post('/login/guest-otp/request', noCacheProtectedRoutes, async (req, res) => {
+router.post('/login/guest-otp/request', noCacheProtectedRoutes, guestOtpLimiter, async (req, res) => {
     const phone = String(req.body.phone || '').trim();
     if (!phone) {
         return res.status(400).json({ sent: false, message: 'Please enter your registered mobile number.' });
@@ -81,7 +84,7 @@ router.post('/login/guest-otp/request', noCacheProtectedRoutes, async (req, res)
     }
 });
 
-router.post('/login/guest-otp/verify', noCacheProtectedRoutes, async (req, res) => {
+router.post('/login/guest-otp/verify', noCacheProtectedRoutes, guestOtpLimiter, async (req, res) => {
     const phone = String(req.body.phone || '').trim();
     const otp = String(req.body.otp || '').trim();
     if (!phone || !otp) {
@@ -130,7 +133,6 @@ async function handleLogout(req, res) {
 }
 
 router.post('/logout', noCacheProtectedRoutes, handleLogout);
-router.get('/logout', noCacheProtectedRoutes, handleLogout);
 
 router.post('/session/keepalive', noCacheProtectedRoutes, requireAuth, async (req, res) => {
     try {

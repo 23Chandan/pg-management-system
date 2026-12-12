@@ -3,6 +3,7 @@ const { createApiClient, extractApiError } = require('../services/apiClient');
 const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash, setPaymentConfirmation, setPaidReceipt, setWhatsAppShareBanner } = require('../middleware/flash');
 const { buildWhatsAppLink } = require('../services/whatsappHelper');
+const { resolveFrontendBaseUrl } = require('../services/appUrl');
 
 const router = express.Router();
 
@@ -74,7 +75,7 @@ router.post('/beds/:id/status', async (req, res) => {
 router.post('/bookings', async (req, res) => {
     const back = safeRedirectPath(req, '/manager');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
-    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+    const returnUrl = `${resolveFrontendBaseUrl(req)}/payments/cashfree-link/return?link_id={link_id}`;
     const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
     const cashReceived = req.body.cashReceived === 'on' || req.body.cashReceived === 'true';
 
@@ -168,7 +169,7 @@ router.post('/bookings/:id/check-in', async (req, res) => {
 router.post('/guests/register', async (req, res) => {
     const back = safeRedirectPath(req, '/manager');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
-    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+    const returnUrl = `${resolveFrontendBaseUrl(req)}/payments/cashfree-link/return?link_id={link_id}`;
     const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
     const cashReceived = req.body.cashReceived === 'on' || req.body.cashReceived === 'true';
 
@@ -204,7 +205,7 @@ router.post('/guests/register', async (req, res) => {
 router.post('/guests/check-in', async (req, res) => {
     const back = safeRedirectPath(req, '/manager');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
-    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+    const returnUrl = `${resolveFrontendBaseUrl(req)}/payments/cashfree-link/return?link_id={link_id}`;
     const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
     const cashReceived = req.body.cashReceived === 'on' || req.body.cashReceived === 'true';
 
@@ -289,7 +290,7 @@ router.post('/onboarding-payments/:id/mark-cash-paid', async (req, res) => {
 router.post('/onboarding-payments/:id/send-reminder', async (req, res) => {
     const back = safeRedirectPath(req, '/manager?tab=payments');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
-    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+    const returnUrl = `${resolveFrontendBaseUrl(req)}/payments/cashfree-link/return?link_id={link_id}`;
 
     try {
         const { data } = await api.post(`/api/onboarding-payments/${req.params.id}/send-reminder`, {
@@ -322,7 +323,7 @@ router.post('/onboarding-payments/:id/send-reminder', async (req, res) => {
 router.post('/onboarding-payments/send-due-reminders', async (req, res) => {
     const back = safeRedirectPath(req, '/manager?tab=payments');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
-    const returnUrl = `${req.protocol}://${req.get('host')}/payments/cashfree-link/return?link_id={link_id}`;
+    const returnUrl = `${resolveFrontendBaseUrl(req)}/payments/cashfree-link/return?link_id={link_id}`;
 
     try {
         const { data } = await api.post('/api/onboarding-payments/send-due-reminders', {
@@ -868,7 +869,7 @@ router.post('/stays/:stayId/reject-onboarding', async (req, res) => {
 router.post('/onboarding/manual', async (req, res) => {
     const back = safeRedirectPath(req, '/manager?tab=onboarding');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
-    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+    const frontendBaseUrl = resolveFrontendBaseUrl(req);
 
     try {
         const { data } = await api.post('/api/onboarding-invites/manual', {
@@ -920,7 +921,7 @@ router.post('/onboarding/manual', async (req, res) => {
 router.post('/onboarding/invite', async (req, res) => {
     const back = safeRedirectPath(req, '/manager?tab=onboarding');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
-    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+    const frontendBaseUrl = resolveFrontendBaseUrl(req);
 
     try {
         const { data } = await api.post('/api/onboarding-invites/invite', {
@@ -966,7 +967,7 @@ router.post('/onboarding/invite', async (req, res) => {
 router.post('/onboarding/:id/resend', async (req, res) => {
     const back = safeRedirectPath(req, '/manager?tab=onboarding');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
-    const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
+    const frontendBaseUrl = resolveFrontendBaseUrl(req);
 
     try {
         const { data } = await api.post(`/api/onboarding-invites/${req.params.id}/resend`, null, {
@@ -1034,6 +1035,25 @@ router.get('/stays/:stayId/id-proof', async (req, res) => {
         if (handleApiUnauthorized(err, req, res)) return;
         const status = err.response?.status || 500;
         return res.status(status).send(extractApiError(err, 'Unable to load private ID proof document.'));
+    }
+});
+
+router.get('/payments/:paymentId/proof', async (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        const { data } = await api.get(`/api/files/upi-proof/sign/${req.params.paymentId}`);
+        if (!data?.signedUrl) {
+            return res.status(404).send('No private payment proof on file.');
+        }
+        const fileRes = await api.get(data.signedUrl, { responseType: 'arraybuffer' });
+        const contentType = fileRes.headers['content-type'] || 'application/octet-stream';
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.send(Buffer.from(fileRes.data));
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        const status = err.response?.status || 500;
+        return res.status(status).send(extractApiError(err, 'Unable to load private payment proof.'));
     }
 });
 

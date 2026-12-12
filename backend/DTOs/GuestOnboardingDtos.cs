@@ -175,4 +175,5 @@ public record PublicPayInvoiceDto(
     DateOnly DueDate,
     string Status,
     string? GatewayOrderId,
-    string? CashfreePaymentLink);
+    string? CashfreePaymentLink,
+    string? PublicPayToken = null);

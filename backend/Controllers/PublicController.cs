@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using PgManagement.Api.Data;
 using PgManagement.Api.Domain.Entities;
@@ -18,17 +19,26 @@ public class PublicController : ControllerBase
     private readonly IGuestOnboardingService _onboardingService;
     private readonly ICashfreeService _cashfreeService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
+    private readonly IPublicPaymentTokenService _publicPaymentTokenService;
+    private readonly IWhatsAppService _whatsAppService;
+    private readonly IWebHostEnvironment _env;
 
     public PublicController(
         AppDbContext db,
         IGuestOnboardingService onboardingService,
         ICashfreeService cashfreeService,
-        IOnlinePaymentRecorder paymentRecorder)
+        IOnlinePaymentRecorder paymentRecorder,
+        IPublicPaymentTokenService publicPaymentTokenService,
+        IWhatsAppService whatsAppService,
+        IWebHostEnvironment env)
     {
         _db = db;
         _onboardingService = onboardingService;
         _cashfreeService = cashfreeService;
         _paymentRecorder = paymentRecorder;
+        _publicPaymentTokenService = publicPaymentTokenService;
+        _whatsAppService = whatsAppService;
+        _env = env;
     }
 
     [HttpGet("pgs")]
@@ -171,10 +181,21 @@ public class PublicController : ControllerBase
     }
 
     [HttpPost("join/{propertyCode}")]
+    [EnableRateLimiting("AuthStrict")]
     public async Task<ActionResult<QrSelfOnboardingResponseDto>> SubmitSelfOnboarding(
         string propertyCode,
         [FromBody] QrSelfOnboardingRequest request)
     {
+        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
+        {
+            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number (starting with 6-9)." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Password) && request.Password.Trim().Length < 6)
+        {
+            return BadRequest(new { message = "Password must be at least 6 characters." });
+        }
+
         var code = propertyCode.Trim().ToUpperInvariant();
         var property = await _db.PgProperties
             .IgnoreQueryFilters()
@@ -205,7 +226,6 @@ public class PublicController : ControllerBase
         }
 
         var email = request.Email.Trim().ToLowerInvariant();
-        var phone = request.Phone.Trim();
 
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
@@ -214,6 +234,8 @@ public class PublicController : ControllerBase
             .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == email);
 
         User guestUser;
+        string? issuedOtp = null;
+
         if (existingUser is not null)
         {
             if (existingUser.Role != UserRole.Guest || existingUser.ParentOwnerId != property.OwnerId)
@@ -232,28 +254,36 @@ public class PublicController : ControllerBase
             }
 
             guestUser = existingUser;
-            guestUser.FullName = request.FullName.Trim();
-            guestUser.Phone = phone;
-            guestUser.DateOfBirth ??= request.DateOfBirth;
-            guestUser.PropertyId = property.Id;
+            if (!guestUser.IsActive)
+            {
+                issuedOtp = OnboardingSecurityHelper.GenerateOtpCode();
+                guestUser.OtpCodeHash = OnboardingSecurityHelper.HashOtp(issuedOtp, guestUser.Phone);
+                guestUser.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
+                guestUser.OtpAttempts = 0;
+            }
         }
         else
         {
             var rawPassword = string.IsNullOrWhiteSpace(request.Password)
-                ? $"Pg@{new string(phone.Where(char.IsDigit).TakeLast(6).ToArray()).PadLeft(6, '0')}"
-                : request.Password;
+                ? OnboardingSecurityHelper.GenerateSecureToken()
+                : request.Password.Trim();
+
+            issuedOtp = OnboardingSecurityHelper.GenerateOtpCode();
 
             guestUser = new User
             {
                 FullName = request.FullName.Trim(),
                 Email = email,
-                Phone = phone,
+                Phone = normalizedPhone,
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(rawPassword),
                 Role = UserRole.Guest,
                 ParentOwnerId = property.OwnerId,
                 PropertyId = property.Id,
                 DateOfBirth = request.DateOfBirth,
-                IsActive = true,
+                IsActive = false,
+                OtpCodeHash = OnboardingSecurityHelper.HashOtp(issuedOtp, normalizedPhone),
+                OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(10),
+                OtpAttempts = 0,
                 CreatedAt = DateTime.UtcNow
             };
             _db.Users.Add(guestUser);
@@ -280,6 +310,20 @@ public class PublicController : ControllerBase
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
 
+        var requiresOtp = !guestUser.IsActive && !string.IsNullOrWhiteSpace(issuedOtp);
+        if (requiresOtp)
+        {
+            await _whatsAppService.SendTextMessageAsync(
+                guestUser.Phone,
+                $"Your PGMS guest verification OTP for {property.Name} is {issuedOtp}. Valid for 10 minutes.",
+                allowTemplateFallback: true);
+        }
+
+        var maskedPhone = OnboardingSecurityHelper.MaskPhone(guestUser.Phone);
+        var message = requiresOtp
+            ? $"Onboarding request submitted! Enter the 6-digit OTP sent to {maskedPhone} to activate your guest account."
+            : "Onboarding request submitted! PG management will verify your details and assign your bed shortly.";
+
         return Ok(new QrSelfOnboardingResponseDto(
             stay.Id,
             guestUser.Id,
@@ -287,7 +331,139 @@ public class PublicController : ControllerBase
             property.Name,
             stay.StayStatus.ToString(),
             selectedBed?.BedLabel,
-            "Onboarding request submitted! PG management will verify your details and assign your bed shortly."));
+            message,
+            RequiresOtpVerification: requiresOtp,
+            MaskedPhone: requiresOtp ? maskedPhone : null,
+            DevOtpPreview: requiresOtp && _env.IsDevelopment() ? issuedOtp : null));
+    }
+
+    [HttpPost("join/{propertyCode}/verify-otp")]
+    [EnableRateLimiting("AuthStrict")]
+    public async Task<ActionResult<JoinOtpResultDto>> VerifyJoinOtp(
+        string propertyCode,
+        [FromBody] JoinOtpVerifyRequest request)
+    {
+        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
+        {
+            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number." });
+        }
+
+        var code = propertyCode.Trim().ToUpperInvariant();
+        var property = await _db.PgProperties
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.PropertyCode.ToUpper() == code);
+
+        if (property is null)
+        {
+            return NotFound(new { message = "PG property code not found." });
+        }
+
+        var guest = await _db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.Role == UserRole.Guest && u.ParentOwnerId == property.OwnerId && u.Phone == normalizedPhone)
+            .OrderByDescending(u => u.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        if (guest is null)
+        {
+            return NotFound(new { message = "Guest account not found for this property and mobile number." });
+        }
+
+        if (guest.IsActive)
+        {
+            return Ok(new JoinOtpResultDto(true, "Your guest account is already verified and active.", OnboardingSecurityHelper.MaskPhone(guest.Phone)));
+        }
+
+        if (string.IsNullOrWhiteSpace(guest.OtpCodeHash) || !guest.OtpExpiresAtUtc.HasValue)
+        {
+            return BadRequest(new { message = "No active OTP found. Please request a new OTP." });
+        }
+
+        if (guest.OtpExpiresAtUtc.Value < DateTime.UtcNow)
+        {
+            return BadRequest(new { message = "OTP has expired. Please request a new OTP." });
+        }
+
+        if (guest.OtpAttempts >= 5)
+        {
+            return BadRequest(new { message = "Too many invalid OTP attempts. Please request a new OTP." });
+        }
+
+        if (!OnboardingSecurityHelper.VerifyOtpHash(request.Otp, normalizedPhone, guest.OtpCodeHash))
+        {
+            guest.OtpAttempts += 1;
+            await _db.SaveChangesAsync();
+            return BadRequest(new { message = "Invalid OTP code." });
+        }
+
+        guest.IsActive = true;
+        guest.OtpCodeHash = null;
+        guest.OtpExpiresAtUtc = null;
+        guest.OtpAttempts = 0;
+        await _db.SaveChangesAsync();
+
+        return Ok(new JoinOtpResultDto(
+            true,
+            "Mobile number verified! Your guest account is now active.",
+            OnboardingSecurityHelper.MaskPhone(guest.Phone)));
+    }
+
+    [HttpPost("join/{propertyCode}/resend-otp")]
+    [EnableRateLimiting("AuthStrict")]
+    public async Task<ActionResult<JoinOtpResultDto>> ResendJoinOtp(
+        string propertyCode,
+        [FromBody] JoinOtpResendRequest request)
+    {
+        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
+        {
+            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number." });
+        }
+
+        var code = propertyCode.Trim().ToUpperInvariant();
+        var property = await _db.PgProperties
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.PropertyCode.ToUpper() == code);
+
+        if (property is null)
+        {
+            return NotFound(new { message = "PG property code not found." });
+        }
+
+        var guest = await _db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.Role == UserRole.Guest && u.ParentOwnerId == property.OwnerId && u.Phone == normalizedPhone)
+            .OrderByDescending(u => u.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        if (guest is null)
+        {
+            return NotFound(new { message = "Guest account not found for this property and mobile number." });
+        }
+
+        if (guest.IsActive)
+        {
+            return Ok(new JoinOtpResultDto(true, "Your guest account is already active.", OnboardingSecurityHelper.MaskPhone(guest.Phone)));
+        }
+
+        var otp = OnboardingSecurityHelper.GenerateOtpCode();
+        guest.OtpCodeHash = OnboardingSecurityHelper.HashOtp(otp, normalizedPhone);
+        guest.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
+        guest.OtpAttempts = 0;
+        await _db.SaveChangesAsync();
+
+        await _whatsAppService.SendTextMessageAsync(
+            normalizedPhone,
+            $"Your PGMS guest verification OTP for {property.Name} is {otp}. Valid for 10 minutes.",
+            allowTemplateFallback: true);
+
+        var masked = OnboardingSecurityHelper.MaskPhone(normalizedPhone);
+        return Ok(new JoinOtpResultDto(
+            false,
+            $"Verification OTP resent to {masked}.",
+            masked,
+            _env.IsDevelopment() ? otp : null));
     }
 
     [HttpGet("onboard/{token}")]
@@ -305,6 +481,7 @@ public class PublicController : ControllerBase
     }
 
     [HttpPost("onboard/{token}/otp/request")]
+    [EnableRateLimiting("AuthStrict")]
     public async Task<ActionResult<PublicOtpResponseDto>> RequestInviteOtp(string token)
     {
         try
@@ -322,6 +499,7 @@ public class PublicController : ControllerBase
     }
 
     [HttpPost("onboard/{token}/otp/verify")]
+    [EnableRateLimiting("AuthStrict")]
     public async Task<ActionResult<PublicOtpResponseDto>> VerifyInviteOtp(
         string token,
         [FromBody] PublicOtpVerifyRequest request)
@@ -364,9 +542,15 @@ public class PublicController : ControllerBase
         }
     }
 
-    [HttpGet("pay/{invoiceId:int}")]
-    public async Task<ActionResult<PublicPayInvoiceDto>> GetPublicInvoice(int invoiceId)
+    [HttpGet("pay/{token}")]
+    [EnableRateLimiting("PublicPay")]
+    public async Task<ActionResult<PublicPayInvoiceDto>> GetPublicInvoice(string token)
     {
+        if (!_publicPaymentTokenService.TryParseInvoiceToken(token, out var invoiceId, out var pgOwnerId))
+        {
+            return NotFound(new { message = "Invoice payment link is invalid or expired." });
+        }
+
         var invoice = await _db.RentInvoices
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -376,7 +560,7 @@ public class PublicController : ControllerBase
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
                     .ThenInclude(b => b!.Unit)
-            .FirstOrDefaultAsync(i => i.Id == invoiceId);
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.PgOwnerId == pgOwnerId);
 
         if (invoice is null)
         {
@@ -395,7 +579,7 @@ public class PublicController : ControllerBase
             invoice.Property.Name,
             invoice.Property.Address,
             invoice.Stay.GuestUser.FullName,
-            invoice.Stay.GuestUser.Phone,
+            OnboardingSecurityHelper.MaskPhone(invoice.Stay.GuestUser.Phone),
             invoice.Stay.Bed?.Unit.Name ?? "-",
             invoice.Stay.Bed?.BedLabel ?? "Unassigned",
             invoice.BillingMonth,
@@ -410,14 +594,21 @@ public class PublicController : ControllerBase
             invoice.DueDate,
             invoice.Status.ToString(),
             invoice.GatewayOrderId,
-            invite?.CheckoutPaymentUrl));
+            invite?.CheckoutPaymentUrl,
+            token));
     }
 
-    [HttpPost("pay/{invoiceId:int}/cashfree-link")]
+    [HttpPost("pay/{token}/cashfree-link")]
+    [EnableRateLimiting("PublicPay")]
     public async Task<ActionResult<object>> CreateOrGetPublicCashfreeLink(
-        int invoiceId,
+        string token,
         [FromQuery] string? frontendBaseUrl = null)
     {
+        if (!_publicPaymentTokenService.TryParseInvoiceToken(token, out var invoiceId, out var pgOwnerId))
+        {
+            return NotFound(new { message = "Invoice payment link is invalid or expired." });
+        }
+
         var invoice = await _db.RentInvoices
             .IgnoreQueryFilters()
             .Include(i => i.Property)
@@ -425,7 +616,7 @@ public class PublicController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
-            .FirstOrDefaultAsync(i => i.Id == invoiceId);
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.PgOwnerId == pgOwnerId);
 
         if (invoice is null)
         {
@@ -453,7 +644,7 @@ public class PublicController : ControllerBase
             invoice.Stay.GuestUser.FullName,
             invoice.Stay.GuestUser.Phone,
             invoice.Stay.GuestUser.Email ?? string.Empty,
-            $"{baseUrl}/pay/{invoice.Id}?link_id={{link_id}}");
+            $"{baseUrl}/pay/{Uri.EscapeDataString(token)}?link_id={{link_id}}");
 
         invoice.GatewayOrderId = created.LinkId;
         await _db.SaveChangesAsync();
@@ -461,17 +652,23 @@ public class PublicController : ControllerBase
         return Ok(new { linkId = created.LinkId, linkUrl = created.LinkUrl });
     }
 
-    [HttpPost("pay/{invoiceId:int}/verify-cashfree")]
+    [HttpPost("pay/{token}/verify-cashfree")]
+    [EnableRateLimiting("PublicPay")]
     public async Task<ActionResult<CashfreePaymentVerificationDto>> VerifyPublicCashfreeLink(
-        int invoiceId,
+        string token,
         [FromBody] VerifyCashfreeOrderRequest request)
     {
+        if (!_publicPaymentTokenService.TryParseInvoiceToken(token, out var invoiceId, out var pgOwnerId))
+        {
+            return NotFound(new { message = "Invoice payment link is invalid or expired." });
+        }
+
         var invoice = await _db.RentInvoices
             .IgnoreQueryFilters()
             .Include(i => i.Property)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.GuestUser)
-            .FirstOrDefaultAsync(i => i.Id == invoiceId);
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.PgOwnerId == pgOwnerId);
 
         if (invoice is null)
         {
@@ -479,7 +676,7 @@ public class PublicController : ControllerBase
         }
 
         var linkId = request.OrderId.Trim();
-        var verification = await _cashfreeService.VerifyPaymentLinkAsync(linkId);
+        var verification = await _cashfreeService.VerifyPaymentLinkAsync(linkId, invoice.Property);
         if (!verification.IsPaid)
         {
             return Ok(new CashfreePaymentVerificationDto(

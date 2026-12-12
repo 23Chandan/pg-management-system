@@ -63,14 +63,14 @@
                                     <i class="bi bi-lightning-fill me-1"></i>Pay &#8377;<%= Number(invoice.balanceDue).toFixed(2) %> via Cashfree
                                 </a>
                             <% } else { %>
-                                <form method="POST" action="/pay/<%= invoice.invoiceId %>/cashfree-link" class="m-0">
+                                <form method="POST" action="/pay/<%= encodeURIComponent(payToken) %>/cashfree-link" class="m-0">
                                     <button type="submit" class="btn btn-primary btn-lg w-100 fw-semibold">
                                         <i class="bi bi-lightning-fill me-1"></i>Pay &#8377;<%= Number(invoice.balanceDue).toFixed(2) %> via Cashfree
                                     </button>
                                 </form>
                             <% } %>
                             <% if (invoice.gatewayOrderId) { %>
-                                <a href="/pay/<%= invoice.invoiceId %>?link_id=<%= encodeURIComponent(invoice.gatewayOrderId) %>" class="btn btn-outline-success">
+                                <a href="/pay/<%= encodeURIComponent(payToken) %>?link_id=<%= encodeURIComponent(invoice.gatewayOrderId) %>" class="btn btn-outline-success">
                                     <i class="bi bi-arrow-clockwise me-1"></i>Verify Payment Status
                                 </a>
                             <% } %>

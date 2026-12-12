@@ -300,10 +300,16 @@ public class OnboardingPaymentsController : ControllerBase
         try
         {
             var outcome = await _paymentService.VerifyCashfreeLinkAsync(payment);
+            var dto = DomainMappers.ToOnboardingPaymentDto(outcome.Payment);
+            var maskedDto = dto with
+            {
+                GuestPhone = OnboardingSecurityHelper.MaskPhone(dto.GuestPhone),
+                GuestEmail = null
+            };
             return Ok(new OnboardingPaymentVerifyResultDto(
                 outcome.ResultStatus,
                 outcome.CashfreeLinkStatus,
-                DomainMappers.ToOnboardingPaymentDto(outcome.Payment)));
+                maskedDto));
         }
         catch (InvalidOperationException ex)
         {

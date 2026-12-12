@@ -194,7 +194,7 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">WhatsApp Number <span class="text-danger">*</span></label>
-                        <input type="tel" name="phone" class="form-control" maxlength="16" value="<%= invite.whatsAppNumber %>" required />
+                        <input type="tel" name="phone" class="form-control" maxlength="16" value="" placeholder="Confirm 10-digit number (ending in <%= (invite.whatsAppNumber || '').slice(-4) %>)" required />
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Email Address <span class="text-danger">*</span></label>

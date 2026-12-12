@@ -17,15 +17,18 @@ public class PropertiesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IPropertySetupService _setupService;
+    private readonly IPropertySecretProtector _secretProtector;
 
     public PropertiesController(
         AppDbContext db,
         ITenantContext tenantContext,
-        IPropertySetupService setupService)
+        IPropertySetupService setupService,
+        IPropertySecretProtector secretProtector)
     {
         _db = db;
         _tenantContext = tenantContext;
         _setupService = setupService;
+        _secretProtector = secretProtector;
     }
 
     [HttpGet("/api/amenities")]
@@ -127,10 +130,11 @@ public class PropertiesController : ControllerBase
             City = (request.City ?? string.Empty).Trim(),
             Gstin = request.Gstin?.Trim(),
             RazorpayKeyId = request.RazorpayKeyId?.Trim(),
-            RazorpayKeySecret = request.RazorpayKeySecret?.Trim(),
+            RazorpayKeySecret = _secretProtector.Protect(request.RazorpayKeySecret),
+            RazorpayWebhookSecret = _secretProtector.Protect(request.RazorpayWebhookSecret),
             CashfreeAppId = request.CashfreeAppId?.Trim(),
-            CashfreeSecretKey = request.CashfreeSecretKey?.Trim(),
-            CashfreeWebhookSecret = request.CashfreeWebhookSecret?.Trim(),
+            CashfreeSecretKey = _secretProtector.Protect(request.CashfreeSecretKey),
+            CashfreeWebhookSecret = _secretProtector.Protect(request.CashfreeWebhookSecret),
             HouseRules = string.IsNullOrWhiteSpace(request.HouseRules) ? null : request.HouseRules.Trim(),
             CreatedAt = DateTime.UtcNow
         };
@@ -203,7 +207,11 @@ public class PropertiesController : ControllerBase
         }
         if (request.RazorpayKeySecret is not null)
         {
-            property.RazorpayKeySecret = request.RazorpayKeySecret.Trim();
+            property.RazorpayKeySecret = _secretProtector.Protect(request.RazorpayKeySecret);
+        }
+        if (request.RazorpayWebhookSecret is not null)
+        {
+            property.RazorpayWebhookSecret = _secretProtector.Protect(request.RazorpayWebhookSecret);
         }
         if (request.CashfreeAppId is not null)
         {
@@ -211,11 +219,11 @@ public class PropertiesController : ControllerBase
         }
         if (request.CashfreeSecretKey is not null)
         {
-            property.CashfreeSecretKey = request.CashfreeSecretKey.Trim();
+            property.CashfreeSecretKey = _secretProtector.Protect(request.CashfreeSecretKey);
         }
         if (request.CashfreeWebhookSecret is not null)
         {
-            property.CashfreeWebhookSecret = request.CashfreeWebhookSecret.Trim();
+            property.CashfreeWebhookSecret = _secretProtector.Protect(request.CashfreeWebhookSecret);
         }
         if (request.HouseRules is not null)
         {

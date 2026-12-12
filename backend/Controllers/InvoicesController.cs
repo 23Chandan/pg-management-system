@@ -21,6 +21,7 @@ public class InvoicesController : ControllerBase
     private readonly ICashfreeService _cashfreeService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
     private readonly IWhatsAppService _whatsAppService;
+    private readonly IPrivateFileStorageService _fileStorage;
 
     public InvoicesController(
         AppDbContext db,
@@ -29,7 +30,8 @@ public class InvoicesController : ControllerBase
         IRazorpayService razorpayService,
         ICashfreeService cashfreeService,
         IOnlinePaymentRecorder paymentRecorder,
-        IWhatsAppService whatsAppService)
+        IWhatsAppService whatsAppService,
+        IPrivateFileStorageService fileStorage)
     {
         _db = db;
         _tenantContext = tenantContext;
@@ -38,6 +40,7 @@ public class InvoicesController : ControllerBase
         _cashfreeService = cashfreeService;
         _paymentRecorder = paymentRecorder;
         _whatsAppService = whatsAppService;
+        _fileStorage = fileStorage;
     }
 
     [HttpGet]
@@ -602,7 +605,7 @@ public class InvoicesController : ControllerBase
             return Forbid();
         }
 
-        var verification = await _cashfreeService.VerifyOrderAsync(orderId);
+        var verification = await _cashfreeService.VerifyOrderAsync(orderId, invoice.Property);
         if (!verification.IsPaid)
         {
             return Ok(new CashfreePaymentVerificationDto(
@@ -671,6 +674,45 @@ public class InvoicesController : ControllerBase
             return BadRequest(new { message = $"Submitted amount ({request.Amount}) exceeds remaining balance ({remaining})." });
         }
 
+        string storedProofRef;
+        if (!string.IsNullOrWhiteSpace(request.ProofImageBase64))
+        {
+            try
+            {
+                var fileKey = await _fileStorage.SavePaymentProofFromDataUrlAsync(
+                    invoice.PgOwnerId,
+                    request.ProofImageBase64);
+                storedProofRef = $"private:{fileKey}";
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(request.ProofFileKey))
+        {
+            var trimmedKey = request.ProofFileKey.Trim().Replace('\\', '/').TrimStart('/');
+            if (!trimmedKey.StartsWith($"{invoice.PgOwnerId}/", StringComparison.Ordinal))
+            {
+                return BadRequest(new { message = "Invalid payment proof file key for this invoice." });
+            }
+            storedProofRef = $"private:{trimmedKey}";
+        }
+        else if (!string.IsNullOrWhiteSpace(request.ProofScreenshotUrl))
+        {
+            var trimmedUrl = request.ProofScreenshotUrl.Trim();
+            if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                return BadRequest(new { message = "Screenshot URL must be a valid http(s) URL." });
+            }
+            storedProofRef = trimmedUrl;
+        }
+        else
+        {
+            return BadRequest(new { message = "Please upload a UPI receipt screenshot or provide a valid screenshot URL." });
+        }
+
         var payment = new PaymentTransaction
         {
             PgOwnerId = invoice.PgOwnerId,
@@ -680,7 +722,7 @@ public class InvoicesController : ControllerBase
             Amount = Math.Round(request.Amount, 2),
             PaymentMode = PaymentMode.Upi,
             PaidAt = DateTime.UtcNow,
-            ProofScreenshotUrl = request.ProofScreenshotUrl.Trim(),
+            ProofScreenshotUrl = storedProofRef,
             ApprovalStatus = PaymentApprovalStatus.PendingApproval
         };
 
