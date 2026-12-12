@@ -67,7 +67,9 @@ public record UpdateGuestProfileRequest(
     [MaxLength(20)] string? EmergencyContactPhone = null,
     [MaxLength(50)] string? IdProofType = null,
     [MaxLength(100)] string? IdProofNumber = null,
-    [MaxLength(500)] string? IdProofUrl = null);
+    [MaxLength(500)] string? IdProofUrl = null,
+    [MaxLength(260)] string? IdProofFileKey = null,
+    string? IdProofBase64 = null);
 
 public record GuestStayDto(
     int Id,

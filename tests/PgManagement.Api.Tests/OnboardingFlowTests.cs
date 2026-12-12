@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -75,6 +76,8 @@ public class OnboardingFlowTests
         public CashfreeOptions CashfreeOpts { get; }
         public WhatsAppOptions WhatsAppOpts { get; }
         public PrivateFileStorageService FileStorage { get; }
+        public PublicPaymentTokenService PublicPayTokens { get; }
+        public PropertySecretProtector SecretProtector { get; }
 
         public User OwnerA { get; private set; } = null!;
         public User OwnerB { get; private set; } = null!;
@@ -128,6 +131,11 @@ public class OnboardingFlowTests
                 new TestWebHostEnvironment(_tempRoot),
                 Options.Create(OnboardingOpts),
                 Configuration);
+            PublicPayTokens = new PublicPaymentTokenService(
+                new TestWebHostEnvironment(_tempRoot),
+                Options.Create(OnboardingOpts),
+                Configuration);
+            SecretProtector = new PropertySecretProtector(new EphemeralDataProtectionProvider());
         }
 
         public async Task InitializeAsync()
@@ -161,7 +169,7 @@ public class OnboardingFlowTests
             ActAs(OwnerA);
 
             var setup = new PropertySetupService(db, Tenant);
-            var propsCtrl = new PropertiesController(db, Tenant, setup);
+            var propsCtrl = new PropertiesController(db, Tenant, setup, SecretProtector);
             var propRes = await propsCtrl.CreateProperty(
                 new CreatePropertyRequest(
                     Name: "Alpha Nest PG",
@@ -216,7 +224,7 @@ public class OnboardingFlowTests
         {
             var rent = new RentCalculationService(db, Options.Create(new BillingOptions()));
             var wa = new MetaWhatsAppService(new DummyHttpClientFactory(), new TestOptionsMonitor<WhatsAppOptions>(WhatsAppOpts), NullLogger<MetaWhatsAppService>.Instance);
-            var cf = new CashfreeService(new DummyHttpClientFactory(), Options.Create(CashfreeOpts));
+            var cf = new CashfreeService(new DummyHttpClientFactory(), Options.Create(CashfreeOpts), SecretProtector);
             var recorder = new OnlinePaymentRecorder(db, rent, wa, NullLogger<OnlinePaymentRecorder>.Instance);
 
             return new GuestOnboardingService(
@@ -225,6 +233,7 @@ public class OnboardingFlowTests
                 cf,
                 wa,
                 FileStorage,
+                PublicPayTokens,
                 recorder,
                 new TestOptionsMonitor<WhatsAppOptions>(WhatsAppOpts),
                 new TestOptionsMonitor<OnboardingOptions>(OnboardingOpts),
@@ -237,12 +246,12 @@ public class OnboardingFlowTests
         {
             var rent = new RentCalculationService(db, Options.Create(new BillingOptions()));
             var wa = new MetaWhatsAppService(new DummyHttpClientFactory(), new TestOptionsMonitor<WhatsAppOptions>(WhatsAppOpts), NullLogger<MetaWhatsAppService>.Instance);
-            var cf = new CashfreeService(new DummyHttpClientFactory(), Options.Create(CashfreeOpts));
-            var rzp = new RazorpayService(new DummyHttpClientFactory(), Options.Create(new RazorpayOptions()));
+            var cf = new CashfreeService(new DummyHttpClientFactory(), Options.Create(CashfreeOpts), SecretProtector);
+            var rzp = new RazorpayService(new DummyHttpClientFactory(), Options.Create(new RazorpayOptions()), SecretProtector);
             var recorder = new OnlinePaymentRecorder(db, rent, wa, NullLogger<OnlinePaymentRecorder>.Instance);
             var onb = CreateOnboardingService(db);
 
-            return new WebhooksController(db, rzp, cf, recorder, onb, NullLogger<WebhooksController>.Instance);
+            return new WebhooksController(db, rzp, cf, recorder, onb, SecretProtector, NullLogger<WebhooksController>.Instance);
         }
 
         public async ValueTask DisposeAsync()
@@ -738,7 +747,7 @@ public class OnboardingFlowTests
         await using var dbB = fx.CreateDb();
         fx.ActAs(fx.OwnerB);
         var svcB = fx.CreateOnboardingService(dbB);
-        var filesCtrlB = new FilesController(dbB, fx.FileStorage);
+        var filesCtrlB = new FilesController(dbB, fx.Tenant, fx.FileStorage);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             svcB.CreateSelfOnboardingInviteAsync(
@@ -755,5 +764,357 @@ public class OnboardingFlowTests
 
         var signAttemptB = await filesCtrlB.SignStayIdProofUrl(manual.Stay.Id, CancellationToken.None);
         Assert.IsType<NotFoundObjectResult>(signAttemptB);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("too-short-secret-under-32")]
+    public void PrivateFileStorage_Production_Requires32CharFileSigningSecret(string secret)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pgms-sec-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var env = new TestWebHostEnvironment(tempDir) { EnvironmentName = "Production" };
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Jwt:Key"] = "This_Is_A_Very_Long_Jwt_Key_That_Must_Not_Be_Used_As_Prod_Fallback_2026!"
+                })
+                .Build();
+            var opts = Options.Create(new OnboardingOptions
+            {
+                FileSigningSecret = secret,
+                PrivateStorageRoot = Path.Combine(tempDir, "idproofs")
+            });
+
+            Assert.Throws<InvalidOperationException>(() =>
+                new PrivateFileStorageService(env, opts, config));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void PrivateFileStorage_Development_HasNoHardcodedFallback()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pgms-sec-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var env = new TestWebHostEnvironment(tempDir) { EnvironmentName = "Development" };
+            var emptyConfig = new ConfigurationBuilder().Build();
+            var opts = Options.Create(new OnboardingOptions
+            {
+                FileSigningSecret = "",
+                PrivateStorageRoot = Path.Combine(tempDir, "idproofs")
+            });
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new PrivateFileStorageService(env, opts, emptyConfig));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RazorpayWebhook_RejectsPropertyKeySecret_AndAcceptsPropertyWebhookSecret()
+    {
+        await using var fx = new TestFixture();
+        await fx.InitializeAsync();
+        await using var db = fx.CreateDb();
+
+        var prop = await db.PgProperties.FirstAsync(p => p.Id == fx.PropertyA.Id);
+        prop.RazorpayKeyId = "rzp_test_prop_a";
+        prop.RazorpayKeySecret = "rzp_api_key_secret_must_not_verify_webhook";
+        prop.RazorpayWebhookSecret = "rzp_webhook_secret_prop_a_only";
+
+        var stay = new GuestStay
+        {
+            PgOwnerId = fx.OwnerA.Id,
+            PropertyId = prop.Id,
+            GuestUserId = fx.OwnerA.Id,
+            BedId = fx.BedA.Id,
+            CheckInDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            AgreedMonthlyRent = 9500m,
+            StayStatus = GuestStayStatus.Active,
+            IsActive = true
+        };
+        db.GuestStays.Add(stay);
+        await db.SaveChangesAsync();
+
+        var invoice = new RentInvoice
+        {
+            PgOwnerId = fx.OwnerA.Id,
+            PropertyId = prop.Id,
+            StayId = stay.Id,
+            BillingMonth = "2026-12",
+            BaseRent = 9500m,
+            TotalAmount = 9500m,
+            DueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5)),
+            Status = InvoiceStatus.Unpaid,
+            GatewayOrderId = "order_rzp_prop_a"
+        };
+        db.RentInvoices.Add(invoice);
+        await db.SaveChangesAsync();
+
+        var body = $$"""
+        {
+          "event": "payment.captured",
+          "payload": {
+            "payment": {
+              "entity": {
+                "id": "pay_rzp_1",
+                "order_id": "order_rzp_prop_a",
+                "amount": 950000,
+                "method": "upi",
+                "notes": { "invoiceId": "{{invoice.Id}}" }
+              }
+            }
+          }
+        }
+        """;
+
+        string SignRzp(string secret)
+        {
+            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+            return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+        }
+
+        var ctrl = fx.CreateWebhooksController(db);
+
+        // Signing with RazorpayKeySecret MUST be rejected
+        var ctxBad = new DefaultHttpContext();
+        ctxBad.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        ctxBad.Request.Headers["X-Razorpay-Signature"] = SignRzp(prop.RazorpayKeySecret);
+        ctrl.ControllerContext = new ControllerContext { HttpContext = ctxBad };
+        Assert.IsType<UnauthorizedObjectResult>(await ctrl.RazorpayWebhook());
+
+        // Signing with RazorpayWebhookSecret MUST succeed
+        var ctxGood = new DefaultHttpContext();
+        ctxGood.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        ctxGood.Request.Headers["X-Razorpay-Signature"] = SignRzp(prop.RazorpayWebhookSecret);
+        ctrl.ControllerContext = new ControllerContext { HttpContext = ctxGood };
+        Assert.IsType<OkObjectResult>(await ctrl.RazorpayWebhook());
+    }
+
+    [Fact]
+    public async Task PublicInvoice_RejectsSequentialId_MasksPhone_AndJoinRequiresOtpWithoutPredictablePassword()
+    {
+        await using var fx = new TestFixture();
+        await fx.InitializeAsync();
+        await using var db = fx.CreateDb();
+
+        var svc = fx.CreateOnboardingService(db);
+        var manual = await svc.OnboardManualAsync(
+            new ManualGuestOnboardingRequest(
+                BedId: fx.BedA.Id,
+                FullName: "Masked Guest",
+                WhatsAppNumber: "9876543210",
+                CheckInDate: DateOnly.FromDateTime(DateTime.UtcNow),
+                AgreedMonthlyRent: 9500m,
+                SecurityDepositAmount: 10000m,
+                InitialPaymentOption: InitialPaymentOption.RentAndDeposit,
+                IdProofType: "Aadhaar",
+                IdProofLast4: "3210",
+                IdProofBase64: SamplePngDataUrl),
+            "http://localhost:3000");
+
+        var rent = new RentCalculationService(db, Options.Create(new BillingOptions()));
+        var wa = new MetaWhatsAppService(new DummyHttpClientFactory(), new TestOptionsMonitor<WhatsAppOptions>(fx.WhatsAppOpts), NullLogger<MetaWhatsAppService>.Instance);
+        var cf = new CashfreeService(new DummyHttpClientFactory(), Options.Create(fx.CashfreeOpts), fx.SecretProtector);
+        var recorder = new OnlinePaymentRecorder(db, rent, wa, NullLogger<OnlinePaymentRecorder>.Instance);
+        var publicCtrl = new PublicController(
+            db,
+            svc,
+            cf,
+            recorder,
+            fx.PublicPayTokens,
+            wa,
+            new TestWebHostEnvironment(Path.GetTempPath()) { EnvironmentName = "Development" });
+
+        fx.ActPublic();
+
+        // Sequential integer IDOR blocked
+        var enumRes = await publicCtrl.GetPublicInvoice(manual.InitialInvoice.Id.ToString());
+        Assert.IsType<NotFoundObjectResult>(enumRes.Result);
+
+        // Signed token succeeds with masked phone
+        var tokenSegment = manual.DirectPayPageUrl!.Split('/').Last();
+        var okRes = await publicCtrl.GetPublicInvoice(tokenSegment);
+        var okObj = Assert.IsType<OkObjectResult>(okRes.Result);
+        var dto = Assert.IsType<PublicPayInvoiceDto>(okObj.Value);
+        Assert.Equal("******3210", dto.GuestPhone);
+
+        // Public QR join: no deterministic Pg@<last6> password, inactive until OTP verified
+        var joinRes = await publicCtrl.SubmitSelfOnboarding(
+            fx.PropertyA.PropertyCode,
+            new QrSelfOnboardingRequest(
+                FullName: "QR Guest",
+                Email: "qrguest@test.local",
+                Phone: "9812345678",
+                PreferredBedId: fx.BedB.Id));
+        var joinOk = Assert.IsType<OkObjectResult>(joinRes.Result);
+        var joinDto = Assert.IsType<QrSelfOnboardingResponseDto>(joinOk.Value);
+        Assert.True(joinDto.RequiresOtpVerification);
+        Assert.Equal("******5678", joinDto.MaskedPhone);
+        Assert.False(string.IsNullOrWhiteSpace(joinDto.DevOtpPreview));
+
+        var createdUser = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.Id == joinDto.GuestUserId);
+        Assert.False(createdUser.IsActive);
+        Assert.False(BCrypt.Net.BCrypt.Verify("Pg@345678", createdUser.PasswordHash));
+
+        // Verify OTP activates user
+        var verifyRes = await publicCtrl.VerifyJoinOtp(
+            fx.PropertyA.PropertyCode,
+            new JoinOtpVerifyRequest("9812345678", joinDto.DevOtpPreview!));
+        var verifyOk = Assert.IsType<OkObjectResult>(verifyRes.Result);
+        var verifyDto = Assert.IsType<JoinOtpResultDto>(verifyOk.Value);
+        Assert.True(verifyDto.Verified);
+
+        var activatedUser = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.Id == joinDto.GuestUserId);
+        Assert.True(activatedUser.IsActive);
+    }
+
+    [Fact]
+    public void CashfreeService_PerPropertyCredentials_CheckedForOrderAndVerify()
+    {
+        var globalBlankOpts = Options.Create(new CashfreeOptions
+        {
+            AppId = "",
+            SecretKey = "",
+            AllowSimulatedOrders = false
+        });
+        var svc = new CashfreeService(
+            new DummyHttpClientFactory(),
+            globalBlankOpts,
+            new PropertySecretProtector(new EphemeralDataProtectionProvider()));
+        var prop = new PgProperty
+        {
+            Id = 1,
+            Name = "Prop A",
+            CashfreeAppId = "cf_prop_app_id",
+            CashfreeSecretKey = "cf_prop_secret_key"
+        };
+
+        Assert.False(svc.IsConfigured);
+        Assert.True(svc.IsConfiguredForProperty(prop));
+    }
+
+    [Fact]
+    public async Task PropertySecrets_EncryptedAtRest_AndDecryptedForWebhookAndGateway()
+    {
+        await using var fx = new TestFixture();
+        await fx.InitializeAsync();
+        await using var db = fx.CreateDb();
+
+        var setup = new PropertySetupService(db, fx.Tenant);
+        var propsCtrl = new PropertiesController(db, fx.Tenant, setup, fx.SecretProtector);
+
+        var createdRes = await propsCtrl.CreateProperty(
+            new CreatePropertyRequest(
+                Name: "Encrypted PG",
+                Address: "99 Park Street",
+                City: "Bengaluru",
+                RazorpayKeyId: "rzp_test_enc",
+                RazorpayKeySecret: "plain_rzp_secret_123",
+                CashfreeAppId: "cf_app_enc",
+                CashfreeSecretKey: "plain_cf_secret_456",
+                CashfreeWebhookSecret: "plain_cf_wh_789",
+                RazorpayWebhookSecret: "plain_rzp_wh_000"),
+            CancellationToken.None);
+
+        var summary = Assert.IsType<PropertySummaryDto>(Assert.IsType<CreatedAtActionResult>(createdRes.Result).Value);
+        var entity = await db.PgProperties.AsNoTracking().FirstAsync(p => p.Id == summary.Id);
+
+        Assert.StartsWith("dp:v1:", entity.RazorpayKeySecret);
+        Assert.StartsWith("dp:v1:", entity.RazorpayWebhookSecret);
+        Assert.StartsWith("dp:v1:", entity.CashfreeSecretKey);
+        Assert.StartsWith("dp:v1:", entity.CashfreeWebhookSecret);
+        Assert.DoesNotContain("plain_", entity.RazorpayKeySecret);
+        Assert.DoesNotContain("plain_", entity.CashfreeSecretKey);
+        Assert.DoesNotContain("plain_", entity.CashfreeWebhookSecret);
+
+        Assert.Equal("plain_rzp_secret_123", fx.SecretProtector.Unprotect(entity.RazorpayKeySecret));
+        Assert.Equal("plain_cf_secret_456", fx.SecretProtector.Unprotect(entity.CashfreeSecretKey));
+        Assert.Equal("plain_cf_wh_789", fx.SecretProtector.Unprotect(entity.CashfreeWebhookSecret));
+        Assert.Equal("plain_rzp_wh_000", fx.SecretProtector.Unprotect(entity.RazorpayWebhookSecret));
+
+        var cfSvc = new CashfreeService(new DummyHttpClientFactory(), Options.Create(fx.CashfreeOpts), fx.SecretProtector);
+        Assert.True(cfSvc.IsConfiguredForProperty(entity));
+        var payload = "{\"type\":\"PAYMENT_SUCCESS_WEBHOOK\"}";
+        var ts = "1700000123";
+        var sig = SignCashfreeWebhook("plain_cf_wh_789", ts, payload);
+        Assert.True(cfSvc.VerifyWebhookSignature(payload, ts, sig, entity));
+    }
+
+    [Fact]
+    public async Task PrivateUpiProofAndGuestIdProof_StoredPrivately_AndAuthorizedOnly()
+    {
+        await using var fx = new TestFixture();
+        await fx.InitializeAsync();
+        await using var db = fx.CreateDb();
+
+        var svc = fx.CreateOnboardingService(db);
+        var manual = await svc.OnboardManualAsync(
+            new ManualGuestOnboardingRequest(
+                BedId: fx.BedA.Id,
+                FullName: "Proof Guest",
+                WhatsAppNumber: "9876540011",
+                CheckInDate: DateOnly.FromDateTime(DateTime.UtcNow),
+                AgreedMonthlyRent: 9500m,
+                SecurityDepositAmount: 0m,
+                InitialPaymentOption: InitialPaymentOption.RentOnly,
+                IdProofType: "Aadhaar",
+                IdProofLast4: "0011",
+                IdProofBase64: SamplePngDataUrl),
+            "http://localhost:3000");
+
+        var guestUserId = manual.Stay.GuestUserId;
+
+        fx.Tenant.CurrentRole = UserRole.Guest;
+        fx.Tenant.CurrentUserId = guestUserId;
+        fx.Tenant.EffectiveOwnerId = fx.OwnerA.Id;
+        fx.Tenant.AssignedPropertyIds = [fx.PropertyA.Id];
+        fx.Tenant.RestrictToAssignedProperties = true;
+
+        var filesCtrl = new FilesController(db, fx.Tenant, fx.FileStorage);
+        var upiUpload = await filesCtrl.UploadUpiProof(
+            new UploadUpiProofFileRequest(manual.InitialInvoice.Id, SamplePngDataUrl),
+            CancellationToken.None);
+        Assert.IsType<OkObjectResult>(upiUpload);
+
+        var rent = new RentCalculationService(db, Options.Create(new BillingOptions()));
+        var wa = new MetaWhatsAppService(new DummyHttpClientFactory(), new TestOptionsMonitor<WhatsAppOptions>(fx.WhatsAppOpts), NullLogger<MetaWhatsAppService>.Instance);
+        var cf = new CashfreeService(new DummyHttpClientFactory(), Options.Create(fx.CashfreeOpts), fx.SecretProtector);
+        var rzp = new RazorpayService(new DummyHttpClientFactory(), Options.Create(new RazorpayOptions()), fx.SecretProtector);
+        var recorder = new OnlinePaymentRecorder(db, rent, wa, NullLogger<OnlinePaymentRecorder>.Instance);
+
+        var invCtrl = new InvoicesController(db, fx.Tenant, rent, rzp, cf, recorder, wa, fx.FileStorage);
+        var submitRes = await invCtrl.SubmitUpiProof(
+            manual.InitialInvoice.Id,
+            new SubmitUpiProofRequest(9500m, "UTR123456", ProofImageBase64: SamplePngDataUrl));
+        var txDto = Assert.IsType<PaymentTransactionDto>(Assert.IsType<OkObjectResult>(submitRes.Result).Value);
+        Assert.StartsWith("private:", txDto.ProofScreenshotUrl);
+
+        var signUpiRes = await filesCtrl.SignPaymentProofUrl(txDto.Id, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(signUpiRes);
+
+        var signIdRes = await filesCtrl.SignStayIdProofUrl(manual.Stay.Id, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(signIdRes);
+
+        fx.Tenant.CurrentUserId = fx.OwnerB.Id;
+        Assert.IsType<ForbidResult>(await filesCtrl.SignPaymentProofUrl(txDto.Id, CancellationToken.None));
+        Assert.IsType<ForbidResult>(await filesCtrl.SignStayIdProofUrl(manual.Stay.Id, CancellationToken.None));
     }
 }

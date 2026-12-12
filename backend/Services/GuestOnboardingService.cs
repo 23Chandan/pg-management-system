@@ -78,6 +78,7 @@ public class GuestOnboardingService : IGuestOnboardingService
     private readonly ICashfreeService _cashfreeService;
     private readonly IWhatsAppService _whatsAppService;
     private readonly IPrivateFileStorageService _fileStorage;
+    private readonly IPublicPaymentTokenService _publicPaymentTokenService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
     private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
     private readonly IOptionsMonitor<OnboardingOptions> _onboardingOptions;
@@ -91,6 +92,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         ICashfreeService cashfreeService,
         IWhatsAppService whatsAppService,
         IPrivateFileStorageService fileStorage,
+        IPublicPaymentTokenService publicPaymentTokenService,
         IOnlinePaymentRecorder paymentRecorder,
         IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
         IOptionsMonitor<OnboardingOptions> onboardingOptions,
@@ -103,6 +105,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         _cashfreeService = cashfreeService;
         _whatsAppService = whatsAppService;
         _fileStorage = fileStorage;
+        _publicPaymentTokenService = publicPaymentTokenService;
         _paymentRecorder = paymentRecorder;
         _whatsAppOptions = whatsAppOptions;
         _onboardingOptions = onboardingOptions;
@@ -282,7 +285,8 @@ public class GuestOnboardingService : IGuestOnboardingService
         invoice.Property = bed.Property;
         invoice.Stay = stay;
 
-        var directPayUrl = $"{baseUrl}/pay/{invoice.Id}";
+        var payToken = _publicPaymentTokenService.CreateInvoiceToken(invoice.Id, invoice.PgOwnerId);
+        var directPayUrl = $"{baseUrl}/pay/{payToken}";
         WhatsAppDispatchResponseDto? waResult = null;
         if (!isPaid)
         {
@@ -484,7 +488,11 @@ public class GuestOnboardingService : IGuestOnboardingService
             await _db.SaveChangesAsync(cancellationToken);
         }
 
-        return BuildPublicInviteDetailDto(invite, ResolveFrontendBaseUrl(frontendBaseUrl));
+        var resolvedBaseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
+        string? directPayPageUrl = invite.InitialInvoiceId.HasValue
+            ? $"{resolvedBaseUrl}/pay/{_publicPaymentTokenService.CreateInvoiceToken(invite.InitialInvoiceId.Value, invite.PgOwnerId)}"
+            : null;
+        return BuildPublicInviteDetailDto(invite, resolvedBaseUrl, directPayPageUrl);
     }
 
     public async Task<PublicOtpResponseDto> RequestPublicOtpAsync(
@@ -635,6 +643,11 @@ public class GuestOnboardingService : IGuestOnboardingService
             throw new InvalidOperationException("Please verify your WhatsApp number via OTP before submitting.");
         }
 
+        if (!string.Equals(normalizedMobile, invite.WhatsAppNumber, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Mobile number must match the verified WhatsApp number on this onboarding invite.");
+        }
+
         if (invite.Bed.Status is not (BedStatus.Reserved or BedStatus.Vacant))
         {
             throw new InvalidOperationException($"Assigned bed '{invite.Bed.BedLabel}' is no longer available (status: {invite.Bed.Status}).");
@@ -741,7 +754,8 @@ public class GuestOnboardingService : IGuestOnboardingService
         }
 
         var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
-        var directPayUrl = $"{baseUrl}/pay/{invoice.Id}";
+        var payToken = _publicPaymentTokenService.CreateInvoiceToken(invoice.Id, invoice.PgOwnerId);
+        var directPayUrl = $"{baseUrl}/pay/{payToken}";
         string checkoutUrl = invite.CheckoutPaymentUrl ?? directPayUrl;
 
         if (string.IsNullOrWhiteSpace(invite.GatewayOrderId) &&
@@ -1292,18 +1306,13 @@ public class GuestOnboardingService : IGuestOnboardingService
 
     public static PublicOnboardingInviteDetailDto BuildPublicInviteDetailDto(
         GuestOnboardingInvite invite,
-        string resolvedBaseUrl)
+        string resolvedBaseUrl,
+        string? directPayPageUrl = null)
     {
         var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
         var guestPhone = invite.GuestStay?.GuestUser?.Phone ?? invite.WhatsAppNumber;
-        var directPayPageUrl = invite.InitialInvoiceId.HasValue
-            ? $"{resolvedBaseUrl}/pay/{invite.InitialInvoiceId.Value}"
-            : null;
-        var whatsappShareUrl = directPayPageUrl is not null
-            ? WhatsAppLinkHelper.BuildWhatsAppLink(
-                guestPhone,
-                BuildPaymentShareMessage(invite.Property.Name, invite.Unit.Name, invite.Bed.BedLabel, payable, directPayPageUrl))
-            : null;
+        var maskedWhatsApp = OnboardingSecurityHelper.MaskPhone(invite.WhatsAppNumber);
+        var maskedGuestPhone = OnboardingSecurityHelper.MaskPhone(guestPhone);
 
         var houseRules = string.IsNullOrWhiteSpace(invite.Property.HouseRules)
             ? OnboardingSecurityHelper.DefaultHouseRulesText
@@ -1319,7 +1328,7 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.Unit.HasAttachedBathroom,
             invite.Bed.BedLabel,
             invite.GuestName,
-            invite.WhatsAppNumber,
+            maskedWhatsApp,
             invite.CheckInDate,
             invite.AgreedMonthlyRent,
             invite.SecurityDepositAmount,
@@ -1329,8 +1338,8 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.InitialInvoiceId,
             invite.CheckoutPaymentUrl,
             directPayPageUrl,
-            guestPhone,
-            whatsappShareUrl,
+            maskedGuestPhone,
+            null,
             houseRules,
             invite.ExpiresAtUtc,
             invite.OtpVerifiedAtUtc.HasValue,

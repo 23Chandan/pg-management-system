@@ -1,7 +1,12 @@
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using PgManagement.Api.Data;
@@ -10,9 +15,22 @@ using PgManagement.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var logsDirectory = Path.Combine(builder.Environment.ContentRootPath, "logs");
-Directory.CreateDirectory(logsDirectory);
-builder.Logging.AddProvider(new FileLoggerProvider(logsDirectory));
+if (builder.Environment.IsProduction())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole(options =>
+    {
+        options.IncludeScopes = true;
+        options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+        options.UseUtcTimestamp = true;
+    });
+}
+else
+{
+    var logsDirectory = Path.Combine(builder.Environment.ContentRootPath, "logs");
+    Directory.CreateDirectory(logsDirectory);
+    builder.Logging.AddProvider(new FileLoggerProvider(logsDirectory));
+}
 
 builder.Configuration.AddJsonFile(
     $"appsettings.{builder.Environment.EnvironmentName}.local.json",
@@ -49,6 +67,23 @@ builder.Services.AddScoped<IRazorpayService, RazorpayService>();
 builder.Services.AddScoped<ICashfreeService, CashfreeService>();
 builder.Services.AddScoped<IOnboardingPaymentService, OnboardingPaymentService>();
 builder.Services.AddSingleton<IPrivateFileStorageService, PrivateFileStorageService>();
+builder.Services.AddSingleton<IPublicPaymentTokenService, PublicPaymentTokenService>();
+
+var configuredDpKeyPath = builder.Configuration["DataProtection:KeyPath"];
+var effectiveDpKeyPath = !string.IsNullOrWhiteSpace(configuredDpKeyPath)
+    ? Path.GetFullPath(Path.IsPathRooted(configuredDpKeyPath)
+        ? configuredDpKeyPath
+        : Path.Combine(builder.Environment.ContentRootPath, configuredDpKeyPath))
+    : Path.Combine(builder.Environment.ContentRootPath, "App_Data", "dp-keys");
+
+var dpBuilder = builder.Services.AddDataProtection()
+    .SetApplicationName("PgManagement.Api");
+if (!EF.IsDesignTime)
+{
+    Directory.CreateDirectory(effectiveDpKeyPath);
+    dpBuilder.PersistKeysToFileSystem(new DirectoryInfo(effectiveDpKeyPath));
+}
+builder.Services.AddSingleton<IPropertySecretProtector, PropertySecretProtector>();
 builder.Services.AddScoped<IGuestOnboardingService, GuestOnboardingService>();
 builder.Services.AddScoped<IOnlinePaymentRecorder, OnlinePaymentRecorder>();
 builder.Services.AddScoped<IWhatsAppService, MetaWhatsAppService>();
@@ -59,13 +94,21 @@ builder.Services.AddHostedService<MonthlyBillingHostedService>();
 builder.Services.AddHostedService<DailyNotificationHostedService>();
 builder.Services.AddHostedService<OnboardingHoldExpiryHostedService>();
 
-var connectionString = ResolvePostgresConnectionString(builder.Configuration);
+var connectionString = ResolvePostgresConnectionString(builder.Configuration, builder.Environment);
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
 
 var jwtSection = builder.Configuration.GetSection("Jwt");
-var jwtKey = jwtSection["Key"] ?? throw new InvalidOperationException("Jwt:Key is missing from configuration.");
+var jwtKey = jwtSection["Key"];
+if (string.IsNullOrWhiteSpace(jwtKey))
+{
+    if (!EF.IsDesignTime)
+    {
+        throw new InvalidOperationException("Jwt:Key is missing from configuration.");
+    }
+    jwtKey = "DesignTime_Placeholder_JwtSigningKey_DoNotUseInRuntime_2026!";
+}
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -116,6 +159,63 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgresHealthCheck>("postgres");
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "application/problem+json";
+        await context.HttpContext.Response.WriteAsJsonAsync(new ProblemDetails
+        {
+            Type = "https://tools.ietf.org/html/rfc6585#section-4",
+            Title = "Too Many Requests",
+            Status = StatusCodes.Status429TooManyRequests,
+            Detail = "Rate limit exceeded. Please wait a minute before retrying.",
+            Instance = context.HttpContext.Request.Path
+        }, cancellationToken);
+    };
+
+    options.AddPolicy("AuthStrict", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var partitionKey = $"{ip}:{httpContext.Request.Path}";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
+    });
+
+    options.AddPolicy("PublicPay", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var partitionKey = $"{ip}:{httpContext.Request.Path}";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
+    });
+});
 
 var allowedOrigins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
     .Concat((builder.Configuration["FRONTEND_URL"] ?? string.Empty)
@@ -124,6 +224,13 @@ var allowedOrigins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Ge
     .Where(origin => !string.IsNullOrWhiteSpace(origin))
     .Distinct(StringComparer.OrdinalIgnoreCase)
     .ToArray();
+
+if (builder.Environment.IsProduction() && allowedOrigins.Length == 0 && !EF.IsDesignTime)
+{
+    throw new InvalidOperationException(
+        "CORS origins must be configured in Production via FRONTEND_URL or Cors:AllowedOrigins.");
+}
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("DefaultCors", policy =>
@@ -146,32 +253,55 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 else
 {
+    app.UseExceptionHandler(exceptionApp =>
+    {
+        exceptionApp.Run(async context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.ContentType = "application/problem+json";
+            await context.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc9110#section-15.6.1",
+                Title = "An unexpected error occurred.",
+                Status = StatusCodes.Status500InternalServerError,
+                Instance = context.Request.Path
+            });
+        });
+    });
     app.UseHttpsRedirection();
 }
 
+app.UseRouting();
 app.UseCors("DefaultCors");
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseMiddleware<TenantResolutionMiddleware>();
 app.UseAuthorization();
 
+app.MapHealthChecks("/health");
 app.MapControllers();
 
 if (!EF.IsDesignTime)
 {
+    _ = app.Services.GetRequiredService<IPrivateFileStorageService>();
+    _ = app.Services.GetRequiredService<IPublicPaymentTokenService>();
+
     using var scope = app.Services.CreateScope();
     await DbSeeder.SeedAsync(scope.ServiceProvider);
 }
 
 app.Run();
 
-static string ResolvePostgresConnectionString(IConfiguration configuration)
+static string ResolvePostgresConnectionString(IConfiguration configuration, IHostEnvironment environment)
 {
     var raw = configuration["DATABASE_URL"];
     if (string.IsNullOrWhiteSpace(raw))
@@ -195,8 +325,28 @@ static string ResolvePostgresConnectionString(IConfiguration configuration)
         var database = uri.AbsolutePath.TrimStart('/');
         var port = uri.Port > 0 ? uri.Port : 5432;
 
-        return $"Host={uri.Host};Port={port};Database={database};Username={username};Password={password};SSL Mode=Require;Trust Server Certificate=true";
+        var trustServerCertificate =
+            ParseOptionalBool(configuration["Database:TrustServerCertificate"]) ??
+            ParseOptionalBool(configuration["PG_TRUST_SERVER_CERTIFICATE"]) ??
+            !environment.IsProduction();
+
+        var csb = new Npgsql.NpgsqlConnectionStringBuilder
+        {
+            Host = uri.Host,
+            Port = port,
+            Database = database,
+            Username = username,
+            Password = password,
+            SslMode = Npgsql.SslMode.Require
+        };
+
+        return trustServerCertificate
+            ? $"{csb.ConnectionString};Trust Server Certificate=true"
+            : csb.ConnectionString;
     }
 
     return raw;
 }
+
+static bool? ParseOptionalBool(string? value) =>
+    bool.TryParse(value?.Trim(), out var parsed) ? parsed : null;

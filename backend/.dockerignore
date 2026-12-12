@@ -3,3 +3,8 @@ obj/
 .vs/
 *.user
 *.suo
+appsettings.*.local.json
+logs/
+App_Data/
+.env*
+*.db

@@ -226,7 +226,7 @@
                     <h5 class="fw-bold mb-1"><i class="bi bi-person-vcard me-2 text-primary"></i>My Profile &amp; KYC Details</h5>
                     <div class="small text-muted">Keep your contact info, emergency contact, and ID proof up to date.</div>
                 </div>
-                <% if (activeStay && (activeStay.idProofNumber || activeStay.idProofUrl)) { %>
+                <% if (activeStay && (activeStay.idProofNumber || activeStay.idProofFileKey || activeStay.idProofUrl)) { %>
                     <span class="status-pill pill-Available"><i class="bi bi-shield-check"></i>KYC Submitted</span>
                 <% } else { %>
                     <span class="status-pill pill-Reserved"><i class="bi bi-exclamation-circle"></i>KYC Incomplete</span>
@@ -305,8 +305,10 @@
                     <div class="fw-semibold mt-1">
                         <%= activeStay?.idProofType || 'ID' %>: <%= activeStay?.idProofNumber || 'Not Provided' %>
                     </div>
-                    <% if (activeStay?.idProofUrl) { %>
-                        <a href="<%= activeStay.idProofUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm mt-2">
+                    <% if (activeStay?.idProofFileKey || activeStay?.idProofUrl) {
+                        const idHref = activeStay.idProofFileKey ? `/guest/stays/${activeStay.id}/id-proof` : activeStay.idProofUrl;
+                    %>
+                        <a href="<%= idHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm mt-2">
                             <i class="bi bi-file-earmark-image me-1"></i>View Uploaded ID
                         </a>
                     <% } %>
@@ -360,9 +362,11 @@
                                     <span><%= new Date(p.paidAt).toLocaleDateString() %></span>
                                     · <code><%= p.gatewayPaymentId || p.gatewayOrderId || 'Manual' %></code>
                                 </div>
-                                <% if (p.proofScreenshotUrl) { %>
+                                <% if (p.proofScreenshotUrl) {
+                                    const proofHref = /^https?:\/\//i.test(p.proofScreenshotUrl) ? p.proofScreenshotUrl : `/guest/payments/${p.id}/proof`;
+                                %>
                                     <div class="mt-2">
-                                        <a href="<%= p.proofScreenshotUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-info btn-sm">
+                                        <a href="<%= proofHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-info btn-sm">
                                             <i class="bi bi-image me-1"></i>View Proof
                                         </a>
                                     </div>
@@ -796,6 +800,7 @@
 </div>
 <% } %>
 
+<% if (process.env.NODE_ENV !== 'production') { %>
 <!-- Simulated Razorpay Checkout Modal -->
 <div class="modal fade" id="simulatedRazorpayModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
@@ -859,6 +864,7 @@
         </form>
     </div>
 </div>
+<% } %>
 
 <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>

@@ -1089,12 +1089,12 @@ namespace PgManagement.Api.Migrations
                         .HasColumnType("character varying(100)");
 
                     b.Property<string>("CashfreeSecretKey")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
 
                     b.Property<string>("CashfreeWebhookSecret")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
 
                     b.Property<string>("City")
                         .IsRequired()
@@ -1137,8 +1137,12 @@ namespace PgManagement.Api.Migrations
                         .HasColumnType("character varying(100)");
 
                     b.Property<string>("RazorpayKeySecret")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("RazorpayWebhookSecret")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
 
                     b.HasKey("Id");
 

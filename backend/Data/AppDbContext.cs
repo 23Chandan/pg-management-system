@@ -159,10 +159,11 @@ public class AppDbContext : DbContext
             entity.Property(p => p.City).HasMaxLength(100).IsRequired();
             entity.Property(p => p.Gstin).HasMaxLength(20);
             entity.Property(p => p.RazorpayKeyId).HasMaxLength(100);
-            entity.Property(p => p.RazorpayKeySecret).HasMaxLength(200);
+            entity.Property(p => p.RazorpayKeySecret).HasMaxLength(1024);
+            entity.Property(p => p.RazorpayWebhookSecret).HasMaxLength(1024);
             entity.Property(p => p.CashfreeAppId).HasMaxLength(100);
-            entity.Property(p => p.CashfreeSecretKey).HasMaxLength(200);
-            entity.Property(p => p.CashfreeWebhookSecret).HasMaxLength(200);
+            entity.Property(p => p.CashfreeSecretKey).HasMaxLength(1024);
+            entity.Property(p => p.CashfreeWebhookSecret).HasMaxLength(1024);
             entity.Property(p => p.HouseRules).HasMaxLength(4000);
 
             entity.HasIndex(p => p.PropertyCode).IsUnique();

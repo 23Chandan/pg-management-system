@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using PgManagement.Api.Data;
 using PgManagement.Api.Domain.Enums;
@@ -35,6 +36,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting("AuthStrict")]
     public async Task<ActionResult<LoginResponse>> Login([FromBody] LoginRequest request)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
@@ -190,6 +192,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("guest-otp/request")]
     [AllowAnonymous]
+    [EnableRateLimiting("AuthStrict")]
     public async Task<ActionResult<GuestOtpDispatchResultDto>> RequestGuestOtp([FromBody] GuestOtpRequestDto request)
     {
         if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
@@ -229,6 +232,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("guest-otp/verify")]
     [AllowAnonymous]
+    [EnableRateLimiting("AuthStrict")]
     public async Task<ActionResult<LoginResponse>> VerifyGuestOtp([FromBody] GuestOtpVerifyDto request)
     {
         if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))

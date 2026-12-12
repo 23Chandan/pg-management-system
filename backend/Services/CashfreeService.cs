@@ -53,6 +53,11 @@ public interface ICashfreeService
         string orderId,
         CancellationToken cancellationToken = default);
 
+    Task<CashfreeOrderVerificationResult> VerifyOrderAsync(
+        string orderId,
+        PgProperty? property,
+        CancellationToken cancellationToken = default);
+
     Task<CashfreePaymentLinkCreated> CreatePaymentLinkAsync(
         PgProperty property,
         string linkId,
@@ -68,6 +73,11 @@ public interface ICashfreeService
         string linkId,
         CancellationToken cancellationToken = default);
 
+    Task<CashfreePaymentLinkVerificationResult> VerifyPaymentLinkAsync(
+        string linkId,
+        PgProperty? property,
+        CancellationToken cancellationToken = default);
+
     bool VerifyWebhookSignature(
         string rawPayload,
         string timestampHeader,
@@ -79,11 +89,16 @@ public class CashfreeService : ICashfreeService
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly CashfreeOptions _options;
+    private readonly IPropertySecretProtector _secretProtector;
 
-    public CashfreeService(IHttpClientFactory httpClientFactory, IOptions<CashfreeOptions> options)
+    public CashfreeService(
+        IHttpClientFactory httpClientFactory,
+        IOptions<CashfreeOptions> options,
+        IPropertySecretProtector secretProtector)
     {
         _httpClientFactory = httpClientFactory;
         _options = options.Value;
+        _secretProtector = secretProtector;
     }
 
     public bool IsConfigured =>
@@ -98,11 +113,13 @@ public class CashfreeService : ICashfreeService
 
     private (string AppId, string SecretKey) ResolveCredentials(PgProperty? property)
     {
-        if (property is not null &&
-            !string.IsNullOrWhiteSpace(property.CashfreeAppId) &&
-            !string.IsNullOrWhiteSpace(property.CashfreeSecretKey))
+        if (property is not null && !string.IsNullOrWhiteSpace(property.CashfreeAppId))
         {
-            return (property.CashfreeAppId.Trim(), property.CashfreeSecretKey.Trim());
+            var decryptedSecret = _secretProtector.Unprotect(property.CashfreeSecretKey);
+            if (!string.IsNullOrWhiteSpace(decryptedSecret))
+            {
+                return (property.CashfreeAppId.Trim(), decryptedSecret);
+            }
         }
         return (_options.AppId.Trim(), _options.SecretKey.Trim());
     }
@@ -129,11 +146,11 @@ public class CashfreeService : ICashfreeService
     {
         var orderId = $"cf_inv_{invoice.Id}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid():N}"[..36];
 
-        if (!IsConfigured)
+        if (!IsConfiguredForProperty(property))
         {
             if (!_options.AllowSimulatedOrders)
             {
-                throw new InvalidOperationException("Cashfree credentials (Cashfree:AppId and Cashfree:SecretKey) are not configured.");
+                throw new InvalidOperationException("Cashfree credentials (Cashfree:AppId and Cashfree:SecretKey) are not configured for this property or platform.");
             }
 
             var simulatedOrderId = $"cf_sim_{invoice.Id}_{Guid.NewGuid():N}"[..28];
@@ -182,7 +199,7 @@ public class CashfreeService : ICashfreeService
         }
 
         var client = _httpClientFactory.CreateClient("Cashfree");
-        using var request = CreateCashfreeRequest(HttpMethod.Post, $"{BaseApiUrl}/orders");
+        using var request = CreateCashfreeRequest(HttpMethod.Post, $"{BaseApiUrl}/orders", property);
         request.Content = new StringContent(
             JsonSerializer.Serialize(payload),
             Encoding.UTF8,
@@ -213,8 +230,14 @@ public class CashfreeService : ICashfreeService
             IsSimulated: false);
     }
 
+    public Task<CashfreeOrderVerificationResult> VerifyOrderAsync(
+        string orderId,
+        CancellationToken cancellationToken = default) =>
+        VerifyOrderAsync(orderId, null, cancellationToken);
+
     public async Task<CashfreeOrderVerificationResult> VerifyOrderAsync(
         string orderId,
+        PgProperty? property,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(orderId))
@@ -222,7 +245,7 @@ public class CashfreeService : ICashfreeService
             throw new ArgumentException("Order ID is required.", nameof(orderId));
         }
 
-        if (!IsConfiguredForProperty(null))
+        if (!IsConfiguredForProperty(property))
         {
             throw new InvalidOperationException("Cashfree credentials (AppId and SecretKey) are not configured for this PG property or platform.");
         }
@@ -230,7 +253,7 @@ public class CashfreeService : ICashfreeService
         var client = _httpClientFactory.CreateClient("Cashfree");
         var escapedOrderId = Uri.EscapeDataString(orderId.Trim());
 
-        using var orderReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/orders/{escapedOrderId}");
+        using var orderReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/orders/{escapedOrderId}", property);
         using var orderResp = await client.SendAsync(orderReq, cancellationToken);
         var orderBody = await orderResp.Content.ReadAsStringAsync(cancellationToken);
 
@@ -257,7 +280,7 @@ public class CashfreeService : ICashfreeService
 
         if (isPaid)
         {
-            using var paymentsReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/orders/{escapedOrderId}/payments");
+            using var paymentsReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/orders/{escapedOrderId}/payments", property);
             using var paymentsResp = await client.SendAsync(paymentsReq, cancellationToken);
             if (paymentsResp.IsSuccessStatusCode)
             {
@@ -393,8 +416,14 @@ public class CashfreeService : ICashfreeService
             SdkEnvironment);
     }
 
+    public Task<CashfreePaymentLinkVerificationResult> VerifyPaymentLinkAsync(
+        string linkId,
+        CancellationToken cancellationToken = default) =>
+        VerifyPaymentLinkAsync(linkId, null, cancellationToken);
+
     public async Task<CashfreePaymentLinkVerificationResult> VerifyPaymentLinkAsync(
         string linkId,
+        PgProperty? property,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(linkId))
@@ -402,7 +431,7 @@ public class CashfreeService : ICashfreeService
             throw new ArgumentException("Cashfree link ID is required.", nameof(linkId));
         }
 
-        if (!IsConfiguredForProperty(null))
+        if (!IsConfiguredForProperty(property))
         {
             throw new InvalidOperationException("Cashfree credentials (AppId and SecretKey) are not configured for this PG property or platform.");
         }
@@ -410,7 +439,7 @@ public class CashfreeService : ICashfreeService
         var client = _httpClientFactory.CreateClient("Cashfree");
         var escapedLinkId = Uri.EscapeDataString(linkId.Trim());
 
-        using var linkReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/links/{escapedLinkId}");
+        using var linkReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/links/{escapedLinkId}", property);
         using var linkResp = await client.SendAsync(linkReq, cancellationToken);
         var linkBody = await linkResp.Content.ReadAsStringAsync(cancellationToken);
 
@@ -439,7 +468,7 @@ public class CashfreeService : ICashfreeService
 
         if (isPaid)
         {
-            transactionId = await TryResolveLinkTransactionIdAsync(client, escapedLinkId, cancellationToken)
+            transactionId = await TryResolveLinkTransactionIdAsync(client, escapedLinkId, property, cancellationToken)
                 ?? cfLinkId
                 ?? resolvedLinkId;
         }
@@ -456,11 +485,12 @@ public class CashfreeService : ICashfreeService
     private async Task<string?> TryResolveLinkTransactionIdAsync(
         HttpClient client,
         string escapedLinkId,
+        PgProperty? property,
         CancellationToken cancellationToken)
     {
         try
         {
-            using var ordersReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/links/{escapedLinkId}/orders");
+            using var ordersReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/links/{escapedLinkId}/orders", property);
             using var ordersResp = await client.SendAsync(ordersReq, cancellationToken);
             if (!ordersResp.IsSuccessStatusCode)
             {
@@ -500,7 +530,7 @@ public class CashfreeService : ICashfreeService
                     continue;
                 }
 
-                using var paymentsReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/orders/{Uri.EscapeDataString(orderId)}/payments");
+                using var paymentsReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/orders/{Uri.EscapeDataString(orderId)}/payments", property);
                 using var paymentsResp = await client.SendAsync(paymentsReq, cancellationToken);
                 if (paymentsResp.IsSuccessStatusCode)
                 {
@@ -549,14 +579,16 @@ public class CashfreeService : ICashfreeService
         var candidateSecrets = new List<string>();
         if (property is not null)
         {
-            if (!string.IsNullOrWhiteSpace(property.CashfreeWebhookSecret))
+            var propWebhookSecret = _secretProtector.Unprotect(property.CashfreeWebhookSecret);
+            if (!string.IsNullOrWhiteSpace(propWebhookSecret))
             {
-                candidateSecrets.Add(property.CashfreeWebhookSecret.Trim());
+                candidateSecrets.Add(propWebhookSecret);
             }
-            if (!string.IsNullOrWhiteSpace(property.CashfreeSecretKey) &&
-                !candidateSecrets.Contains(property.CashfreeSecretKey.Trim(), StringComparer.Ordinal))
+            var propSecretKey = _secretProtector.Unprotect(property.CashfreeSecretKey);
+            if (!string.IsNullOrWhiteSpace(propSecretKey) &&
+                !candidateSecrets.Contains(propSecretKey, StringComparer.Ordinal))
             {
-                candidateSecrets.Add(property.CashfreeSecretKey.Trim());
+                candidateSecrets.Add(propSecretKey);
             }
         }
         if (!string.IsNullOrWhiteSpace(_options.SecretKey) &&

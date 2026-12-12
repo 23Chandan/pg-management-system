@@ -8,7 +8,9 @@ public interface IPrivateFileStorageService
 {
     Task<string> SaveIdProofAsync(int ownerId, Stream contentStream, string? fileName, string? contentType, long byteLength, CancellationToken ct = default);
     Task<string> SaveIdProofFromDataUrlAsync(int ownerId, string dataUrl, CancellationToken ct = default);
+    Task<string> SavePaymentProofFromDataUrlAsync(int ownerId, string dataUrl, CancellationToken ct = default);
     string CreateSignedIdProofUrl(string fileKey, int ownerId);
+    string CreateSignedPaymentProofUrl(string fileKey, int ownerId);
     bool TryResolveSignedFile(string fileKey, int ownerId, long expiresUnix, string signature, out string fullPath, out string contentType);
 }
 
@@ -33,9 +35,7 @@ public class PrivateFileStorageService : IPrivateFileStorageService
             : Path.Combine(env.ContentRootPath, root));
         Directory.CreateDirectory(_storageRoot);
 
-        _signingSecret = !string.IsNullOrWhiteSpace(_options.FileSigningSecret)
-            ? _options.FileSigningSecret
-            : (configuration["Jwt:Key"] ?? "Pgms_Fallback_File_Signing_Key_2026!");
+        _signingSecret = OnboardingSecurityHelper.ResolveSigningSecret(env, options, configuration);
     }
 
     public async Task<string> SaveIdProofAsync(
@@ -57,12 +57,18 @@ public class PrivateFileStorageService : IPrivateFileStorageService
         return await SaveValidatedBytesAsync(ownerId, bytes, fileName, contentType, ct);
     }
 
-    public async Task<string> SaveIdProofFromDataUrlAsync(int ownerId, string dataUrl, CancellationToken ct = default)
+    public Task<string> SaveIdProofFromDataUrlAsync(int ownerId, string dataUrl, CancellationToken ct = default) =>
+        SaveDataUrlAsync(ownerId, dataUrl, filePrefix: string.Empty, ct);
+
+    public Task<string> SavePaymentProofFromDataUrlAsync(int ownerId, string dataUrl, CancellationToken ct = default) =>
+        SaveDataUrlAsync(ownerId, dataUrl, filePrefix: "upi-", ct);
+
+    private async Task<string> SaveDataUrlAsync(int ownerId, string dataUrl, string filePrefix, CancellationToken ct)
     {
         var commaIdx = dataUrl.IndexOf(',');
         if (!dataUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || commaIdx < 0)
         {
-            throw new InvalidOperationException("Invalid uploaded ID proof encoding.");
+            throw new InvalidOperationException("Invalid uploaded file encoding.");
         }
 
         var header = dataUrl[5..commaIdx];
@@ -76,19 +82,25 @@ public class PrivateFileStorageService : IPrivateFileStorageService
         }
         catch (FormatException)
         {
-            throw new InvalidOperationException("Invalid base64 ID proof payload.");
+            throw new InvalidOperationException("Invalid base64 file payload.");
         }
 
-        return await SaveValidatedBytesAsync(ownerId, bytes, null, mime, ct);
+        return await SaveValidatedBytesAsync(ownerId, bytes, null, mime, ct, filePrefix);
     }
 
-    public string CreateSignedIdProofUrl(string fileKey, int ownerId)
+    public string CreateSignedIdProofUrl(string fileKey, int ownerId) =>
+        CreateSignedFileUrl("/api/files/id-proof", fileKey, ownerId);
+
+    public string CreateSignedPaymentProofUrl(string fileKey, int ownerId) =>
+        CreateSignedFileUrl("/api/files/upi-proof", fileKey, ownerId);
+
+    private string CreateSignedFileUrl(string endpointPath, string fileKey, int ownerId)
     {
         var expires = DateTimeOffset.UtcNow
             .AddMinutes(Math.Max(1, _options.SignedUrlExpiryMinutes))
             .ToUnixTimeSeconds();
         var sig = ComputeSignature(fileKey, ownerId, expires);
-        return $"/api/files/id-proof?key={Uri.EscapeDataString(fileKey)}&ownerId={ownerId}&expires={expires}&sig={Uri.EscapeDataString(sig)}";
+        return $"{endpointPath}?key={Uri.EscapeDataString(fileKey)}&ownerId={ownerId}&expires={expires}&sig={Uri.EscapeDataString(sig)}";
     }
 
     public bool TryResolveSignedFile(
@@ -156,23 +168,24 @@ public class PrivateFileStorageService : IPrivateFileStorageService
         byte[] bytes,
         string? fileName,
         string? contentType,
-        CancellationToken ct)
+        CancellationToken ct,
+        string filePrefix = "")
     {
         if (bytes.Length == 0 || bytes.Length > MaxBytes)
         {
-            throw new InvalidOperationException("ID proof file must be between 1 byte and 5 MB.");
+            throw new InvalidOperationException("File must be between 1 byte and 5 MB.");
         }
 
         var ext = DetectExtensionByMagicBytes(bytes);
         if (ext is null)
         {
-            throw new InvalidOperationException("ID proof must be a valid PNG, JPG, WEBP, or PDF file.");
+            throw new InvalidOperationException("File must be a valid PNG, JPG, WEBP, or PDF file.");
         }
 
         var ownerDir = Path.Combine(_storageRoot, ownerId.ToString());
         Directory.CreateDirectory(ownerDir);
 
-        var file = $"{Guid.NewGuid():N}.{ext}";
+        var file = $"{filePrefix}{Guid.NewGuid():N}.{ext}";
         var fullPath = Path.Combine(ownerDir, file);
         await File.WriteAllBytesAsync(fullPath, bytes, ct);
 

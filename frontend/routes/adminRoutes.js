@@ -10,6 +10,7 @@ const {
 } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
 const { attachPropertySetupRoutes } = require('../services/propertySetupRoutes');
+const { resolveFrontendBaseUrl } = require('../services/appUrl');
 
 const router = express.Router();
 
@@ -89,7 +90,7 @@ router.get('/', async (req, res) => {
         const onboardingInvitesPromise = scopedApi.get('/api/onboarding-invites', {
             params: {
                 ...(propertyId ? { propertyId } : {}),
-                frontendBaseUrl: `${req.protocol}://${req.get('host')}`
+                frontendBaseUrl: resolveFrontendBaseUrl(req)
             }
         }).catch(() => ({ data: [] }));
 

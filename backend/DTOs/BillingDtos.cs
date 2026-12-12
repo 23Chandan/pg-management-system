@@ -67,7 +67,9 @@ public record PaymentTransactionDto(
 public record SubmitUpiProofRequest(
     [Range(0.01, 5000000)] decimal Amount,
     [Required, MaxLength(150)] string UtrReference,
-    [Required, MaxLength(1000)] string ProofScreenshotUrl);
+    [MaxLength(1000)] string? ProofScreenshotUrl = null,
+    [MaxLength(260)] string? ProofFileKey = null,
+    string? ProofImageBase64 = null);
 
 public record RejectUpiProofRequest(
     [MaxLength(300)] string? RejectionReason = null);

@@ -140,7 +140,11 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label small fw-semibold mb-1" for="propRzpSecret">Razorpay Secret</label>
-                                <input id="propRzpSecret" type="text" name="razorpayKeySecret" class="form-control form-control-sm" placeholder="Optional" />
+                                <input id="propRzpSecret" type="password" name="razorpayKeySecret" class="form-control form-control-sm" placeholder="Optional" autocomplete="off" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold mb-1" for="propRzpWebhook">Razorpay Webhook Secret</label>
+                                <input id="propRzpWebhook" type="password" name="razorpayWebhookSecret" class="form-control form-control-sm" placeholder="Optional per-PG Razorpay webhook secret" autocomplete="off" />
                             </div>
                         </div>
                     </div>

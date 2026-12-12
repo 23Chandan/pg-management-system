@@ -1,10 +1,9 @@
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash, setPaidReceipt } = require('../middleware/flash');
+const { resolveFrontendBaseUrl } = require('../services/appUrl');
 
 const router = express.Router();
 
@@ -87,59 +86,65 @@ router.post('/invoices/:id/razorpay-order', async (req, res) => {
     }
 });
 
-router.post('/invoices/:id/simulate-payment', async (req, res) => {
-    const secret = process.env.RAZORPAY_WEBHOOK_SECRET || 'pgms_dev_razorpay_webhook_secret_2026';
-    const orderId = req.body.orderId;
-    const amountInPaise = Number(req.body.amountInPaise);
-    const method = req.body.method || 'upi';
+if (process.env.NODE_ENV !== 'production') {
+    router.post('/invoices/:id/simulate-payment', async (req, res) => {
+        const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+        if (!secret) {
+            setFlash(res, 'danger', 'RAZORPAY_WEBHOOK_SECRET is not configured in environment.');
+            return res.redirect('/guest');
+        }
+        const orderId = req.body.orderId;
+        const amountInPaise = Number(req.body.amountInPaise);
+        const method = req.body.method || 'upi';
 
-    if (!orderId || !Number.isFinite(amountInPaise) || amountInPaise <= 0) {
-        setFlash(res, 'danger', 'Invalid simulated payment parameters.');
-        return res.redirect('/guest');
-    }
+        if (!orderId || !Number.isFinite(amountInPaise) || amountInPaise <= 0) {
+            setFlash(res, 'danger', 'Invalid simulated payment parameters.');
+            return res.redirect('/guest');
+        }
 
-    const payload = JSON.stringify({
-        event: 'payment.captured',
-        payload: {
-            payment: {
-                entity: {
-                    id: `pay_sim_${crypto.randomBytes(8).toString('hex')}`,
-                    order_id: orderId,
-                    amount: Math.round(amountInPaise),
-                    method,
-                    notes: {
-                        invoiceId: String(req.params.id)
+        const payload = JSON.stringify({
+            event: 'payment.captured',
+            payload: {
+                payment: {
+                    entity: {
+                        id: `pay_sim_${crypto.randomBytes(8).toString('hex')}`,
+                        order_id: orderId,
+                        amount: Math.round(amountInPaise),
+                        method,
+                        notes: {
+                            invoiceId: String(req.params.id)
+                        }
                     }
                 }
             }
-        }
-    });
-
-    const signature = crypto
-        .createHmac('sha256', secret)
-        .update(payload)
-        .digest('hex');
-
-    try {
-        const api = createApiClient();
-        await api.post('/api/webhooks/razorpay', payload, {
-            headers: {
-                'Content-Type': 'application/json',
-                'X-Razorpay-Signature': signature
-            },
-            transformRequest: [(data) => data]
         });
-        setFlash(res, 'success', 'Online payment captured and receipt generated!');
-    } catch (err) {
-        setFlash(res, 'danger', extractApiError(err, 'Simulated Razorpay capture failed.'));
-    }
 
-    return res.redirect('/guest');
-});
+        const signature = crypto
+            .createHmac('sha256', secret)
+            .update(payload)
+            .digest('hex');
+
+        try {
+            const api = createApiClient();
+            await api.post('/api/webhooks/razorpay', payload, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Razorpay-Signature': signature
+                },
+                transformRequest: [(data) => data]
+            });
+            setFlash(res, 'success', 'Online payment captured and receipt generated!');
+        } catch (err) {
+            setFlash(res, 'danger', extractApiError(err, 'Simulated Razorpay capture failed.'));
+        }
+
+        return res.redirect('/guest');
+    });
+}
 
 router.post('/invoices/:id/cashfree-order', async (req, res) => {
     const api = createApiClient(req.authToken);
-    const returnUrl = `${req.protocol}://${req.get('host')}/guest/payments/cashfree/return?order_id={order_id}`;
+    const returnUrl = `${resolveFrontendBaseUrl(req)}/guest/payments/cashfree/return?order_id={order_id}`;
 
     try {
         const { data } = await api.post(`/api/invoices/${req.params.id}/cashfree-order`, { returnUrl });
@@ -183,60 +188,66 @@ router.get('/payments/cashfree/return', async (req, res) => {
     return res.redirect('/guest');
 });
 
-router.post('/invoices/:id/simulate-cashfree-payment', async (req, res) => {
-    const secret = process.env.CASHFREE_WEBHOOK_SECRET || 'pgms_dev_cashfree_webhook_secret_2026';
-    const orderId = String(req.body.orderId || '').trim();
-    const amount = Number(req.body.amount);
-    const paymentGroup = String(req.body.paymentGroup || 'upi').trim();
-
-    if (!orderId || !Number.isFinite(amount) || amount <= 0) {
-        setFlash(res, 'danger', 'Invalid simulated Cashfree payment parameters.');
-        return res.redirect('/guest');
-    }
-
-    const timestamp = String(Date.now());
-    const payload = JSON.stringify({
-        type: 'PAYMENT_SUCCESS_WEBHOOK',
-        data: {
-            order: {
-                order_id: orderId,
-                order_amount: Number(amount.toFixed(2)),
-                order_currency: 'INR',
-                order_tags: {
-                    invoiceId: String(req.params.id)
-                }
-            },
-            payment: {
-                cf_payment_id: `cf_pay_sim_${crypto.randomBytes(6).toString('hex')}`,
-                payment_status: 'SUCCESS',
-                payment_amount: Number(amount.toFixed(2)),
-                payment_group: paymentGroup
-            }
+if (process.env.NODE_ENV !== 'production') {
+    router.post('/invoices/:id/simulate-cashfree-payment', async (req, res) => {
+        const secret = process.env.CASHFREE_WEBHOOK_SECRET;
+        if (!secret) {
+            setFlash(res, 'danger', 'CASHFREE_WEBHOOK_SECRET is not configured in environment.');
+            return res.redirect('/guest');
         }
-    });
+        const orderId = String(req.body.orderId || '').trim();
+        const amount = Number(req.body.amount);
+        const paymentGroup = String(req.body.paymentGroup || 'upi').trim();
 
-    const signature = crypto
-        .createHmac('sha256', secret)
-        .update(`${timestamp}${payload}`)
-        .digest('base64');
+        if (!orderId || !Number.isFinite(amount) || amount <= 0) {
+            setFlash(res, 'danger', 'Invalid simulated Cashfree payment parameters.');
+            return res.redirect('/guest');
+        }
 
-    try {
-        const api = createApiClient();
-        await api.post('/api/webhooks/cashfree', payload, {
-            headers: {
-                'Content-Type': 'application/json',
-                'x-webhook-timestamp': timestamp,
-                'x-webhook-signature': signature
-            },
-            transformRequest: [(data) => data]
+        const timestamp = String(Date.now());
+        const payload = JSON.stringify({
+            type: 'PAYMENT_SUCCESS_WEBHOOK',
+            data: {
+                order: {
+                    order_id: orderId,
+                    order_amount: Number(amount.toFixed(2)),
+                    order_currency: 'INR',
+                    order_tags: {
+                        invoiceId: String(req.params.id)
+                    }
+                },
+                payment: {
+                    cf_payment_id: `cf_pay_sim_${crypto.randomBytes(6).toString('hex')}`,
+                    payment_status: 'SUCCESS',
+                    payment_amount: Number(amount.toFixed(2)),
+                    payment_group: paymentGroup
+                }
+            }
         });
-        setFlash(res, 'success', 'Cashfree payment captured and receipt generated!');
-    } catch (err) {
-        setFlash(res, 'danger', extractApiError(err, 'Simulated Cashfree capture failed.'));
-    }
 
-    return res.redirect('/guest');
-});
+        const signature = crypto
+            .createHmac('sha256', secret)
+            .update(`${timestamp}${payload}`)
+            .digest('base64');
+
+        try {
+            const api = createApiClient();
+            await api.post('/api/webhooks/cashfree', payload, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-webhook-timestamp': timestamp,
+                    'x-webhook-signature': signature
+                },
+                transformRequest: [(data) => data]
+            });
+            setFlash(res, 'success', 'Cashfree payment captured and receipt generated!');
+        } catch (err) {
+            setFlash(res, 'danger', extractApiError(err, 'Simulated Cashfree capture failed.'));
+        }
+
+        return res.redirect('/guest');
+    });
+}
 
 router.post('/onboarding-payments/:id/verify', async (req, res) => {
     const api = createApiClient(req.authToken);
@@ -286,8 +297,9 @@ router.post('/onboarding-payments/sync-pending', async (req, res) => {
 
 router.post('/invoices/:id/upi-proof', async (req, res) => {
     const api = createApiClient(req.authToken);
-    let proofScreenshotUrl = String(req.body.proofScreenshotUrl || '').trim();
+    const proofScreenshotUrl = String(req.body.proofScreenshotUrl || '').trim();
     const base64Data = String(req.body.proofImageBase64 || '').trim();
+    let proofFileKey = null;
 
     try {
         if (base64Data) {
@@ -296,20 +308,19 @@ router.post('/invoices/:id/upi-proof', async (req, res) => {
                 setFlash(res, 'danger', 'Uploaded proof must be a valid PNG, JPG, WEBP, or GIF image.');
                 return res.redirect('/guest');
             }
-            const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
             const buffer = Buffer.from(match[2], 'base64');
-            if (buffer.length > 3 * 1024 * 1024) {
-                setFlash(res, 'danger', 'Receipt screenshot must be smaller than 3 MB.');
+            if (buffer.length > 5 * 1024 * 1024) {
+                setFlash(res, 'danger', 'Receipt screenshot must be smaller than 5 MB.');
                 return res.redirect('/guest');
             }
-            const uploadsDir = path.join(__dirname, '..', 'public', 'uploads', 'proofs');
-            fs.mkdirSync(uploadsDir, { recursive: true });
-            const filename = `upi-proof-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
-            fs.writeFileSync(path.join(uploadsDir, filename), buffer);
-            proofScreenshotUrl = `/uploads/proofs/${filename}`;
+            const uploadRes = await api.post('/api/files/upi-proof', {
+                invoiceId: Number(req.params.id),
+                dataUrl: base64Data
+            });
+            proofFileKey = uploadRes.data?.fileKey || null;
         }
 
-        if (!proofScreenshotUrl) {
+        if (!proofFileKey && !proofScreenshotUrl) {
             setFlash(res, 'danger', 'Please upload a UPI receipt screenshot or provide a screenshot URL.');
             return res.redirect('/guest');
         }
@@ -317,7 +328,8 @@ router.post('/invoices/:id/upi-proof', async (req, res) => {
         await api.post(`/api/invoices/${req.params.id}/upi-proof`, {
             amount: Number(req.body.amount),
             utrReference: req.body.utrReference,
-            proofScreenshotUrl
+            proofScreenshotUrl: proofFileKey ? null : proofScreenshotUrl,
+            proofFileKey
         });
         setFlash(res, 'success', 'UPI payment proof submitted! Awaiting Owner/Manager approval.');
     } catch (err) {
@@ -362,8 +374,9 @@ router.post('/complaints', async (req, res) => {
 
 router.post('/profile', async (req, res) => {
     const api = createApiClient(req.authToken);
-    let idProofUrl = String(req.body.idProofUrl || '').trim();
+    const idProofUrl = String(req.body.idProofUrl || '').trim();
     const base64Data = String(req.body.idProofImageBase64 || '').trim();
+    let idProofFileKey = null;
 
     try {
         if (base64Data) {
@@ -372,17 +385,15 @@ router.post('/profile', async (req, res) => {
                 setFlash(res, 'danger', 'Uploaded ID proof must be a valid PNG, JPG, WEBP, or GIF image.');
                 return res.redirect('/guest?tab=profile');
             }
-            const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
             const buffer = Buffer.from(match[2], 'base64');
-            if (buffer.length > 3 * 1024 * 1024) {
-                setFlash(res, 'danger', 'ID proof image must be smaller than 3 MB.');
+            if (buffer.length > 5 * 1024 * 1024) {
+                setFlash(res, 'danger', 'ID proof image must be smaller than 5 MB.');
                 return res.redirect('/guest?tab=profile');
             }
-            const uploadsDir = path.join(__dirname, '..', 'public', 'uploads', 'idproofs');
-            fs.mkdirSync(uploadsDir, { recursive: true });
-            const filename = `idproof-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
-            fs.writeFileSync(path.join(uploadsDir, filename), buffer);
-            idProofUrl = `/uploads/idproofs/${filename}`;
+            const uploadRes = await api.post('/api/files/my-id-proof', {
+                dataUrl: base64Data
+            });
+            idProofFileKey = uploadRes.data?.fileKey || null;
         }
 
         await api.put('/api/guests/my-profile', {
@@ -392,7 +403,8 @@ router.post('/profile', async (req, res) => {
             emergencyContactPhone: req.body.emergencyContactPhone || null,
             idProofType: req.body.idProofType || null,
             idProofNumber: req.body.idProofNumber || null,
-            idProofUrl: idProofUrl || null
+            idProofUrl: idProofFileKey ? null : (idProofUrl || null),
+            idProofFileKey
         });
         setFlash(res, 'success', 'Profile & KYC details updated successfully.');
     } catch (err) {
@@ -401,6 +413,44 @@ router.post('/profile', async (req, res) => {
     }
 
     return res.redirect('/guest?tab=profile');
+});
+
+router.get('/stays/:stayId/id-proof', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        const { data } = await api.get(`/api/files/id-proof/sign/${req.params.stayId}`);
+        if (!data?.signedUrl) {
+            return res.status(404).send('No private ID document on file.');
+        }
+        const fileRes = await api.get(data.signedUrl, { responseType: 'arraybuffer' });
+        const contentType = fileRes.headers['content-type'] || 'application/octet-stream';
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.send(Buffer.from(fileRes.data));
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        const status = err.response?.status || 500;
+        return res.status(status).send(extractApiError(err, 'Unable to load private ID proof document.'));
+    }
+});
+
+router.get('/payments/:paymentId/proof', async (req, res) => {
+    const api = createApiClient(req.authToken);
+    try {
+        const { data } = await api.get(`/api/files/upi-proof/sign/${req.params.paymentId}`);
+        if (!data?.signedUrl) {
+            return res.status(404).send('No private payment proof on file.');
+        }
+        const fileRes = await api.get(data.signedUrl, { responseType: 'arraybuffer' });
+        const contentType = fileRes.headers['content-type'] || 'application/octet-stream';
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.send(Buffer.from(fileRes.data));
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        const status = err.response?.status || 500;
+        return res.status(status).send(extractApiError(err, 'Unable to load private payment proof.'));
+    }
 });
 
 module.exports = router;

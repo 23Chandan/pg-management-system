@@ -19,6 +19,7 @@ public class WebhooksController : ControllerBase
     private readonly ICashfreeService _cashfreeService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
     private readonly IGuestOnboardingService _onboardingService;
+    private readonly IPropertySecretProtector _secretProtector;
     private readonly ILogger<WebhooksController> _logger;
 
     public WebhooksController(
@@ -27,6 +28,7 @@ public class WebhooksController : ControllerBase
         ICashfreeService cashfreeService,
         IOnlinePaymentRecorder paymentRecorder,
         IGuestOnboardingService onboardingService,
+        IPropertySecretProtector secretProtector,
         ILogger<WebhooksController> logger)
     {
         _db = db;
@@ -34,6 +36,7 @@ public class WebhooksController : ControllerBase
         _cashfreeService = cashfreeService;
         _paymentRecorder = paymentRecorder;
         _onboardingService = onboardingService;
+        _secretProtector = secretProtector;
         _logger = logger;
     }
 
@@ -82,7 +85,7 @@ public class WebhooksController : ControllerBase
             var isValidSignature = _razorpayService.VerifyWebhookSignature(
                 rawBody,
                 signatureHeader,
-                invoice?.Property.RazorpayKeySecret);
+                _secretProtector.Unprotect(invoice?.Property.RazorpayWebhookSecret));
 
             if (!isValidSignature)
             {
