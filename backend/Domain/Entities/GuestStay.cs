@@ -15,6 +15,8 @@ public class GuestStay : ITenantEntity
     public decimal DepositPaid { get; set; }
     public string? IdProofType { get; set; }
     public string? IdProofNumber { get; set; }
+    public string? IdProofLast4 { get; set; }
+    public string? IdProofFileKey { get; set; }
     public string? IdProofUrl { get; set; }
     public string? Gender { get; set; }
     public string? PermanentAddress { get; set; }

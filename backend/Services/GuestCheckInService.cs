@@ -317,7 +317,7 @@ public class GuestCheckInService : IGuestCheckInService
                 "FullName, Email, and Phone are required when registering a new guest at check-in.");
         }
 
-        var emailInUse = await _db.Users.AnyAsync(u => u.Email.ToLower() == email);
+        var emailInUse = await _db.Users.AnyAsync(u => u.Email != null && u.Email.ToLower() == email);
         if (emailInUse)
         {
             return (null, StatusCodes.Status409Conflict,

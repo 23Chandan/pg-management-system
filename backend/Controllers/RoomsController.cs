@@ -76,7 +76,11 @@ public class RoomsController : ControllerBase
             ? new Dictionary<int, GuestOnboardingInvite>()
             : (await _db.GuestOnboardingInvites
                 .AsNoTracking()
-                .Where(i => bedIds.Contains(i.BedId) && i.OnboardingStatus == GuestOnboardingStatus.PendingSelfRegistration)
+                .Where(i => bedIds.Contains(i.BedId) &&
+                    (i.OnboardingStatus == GuestOnboardingStatus.LinkSent ||
+                     i.OnboardingStatus == GuestOnboardingStatus.Opened ||
+                     i.OnboardingStatus == GuestOnboardingStatus.DetailsSubmitted ||
+                     i.OnboardingStatus == GuestOnboardingStatus.Paid))
                 .OrderByDescending(i => i.CreatedAt)
                 .ToListAsync())
                 .GroupBy(i => i.BedId)
@@ -174,7 +178,11 @@ public class RoomsController : ControllerBase
             ? new Dictionary<int, GuestOnboardingInvite>()
             : (await _db.GuestOnboardingInvites
                 .AsNoTracking()
-                .Where(i => roomBedIds.Contains(i.BedId) && i.OnboardingStatus == GuestOnboardingStatus.PendingSelfRegistration)
+                .Where(i => roomBedIds.Contains(i.BedId) &&
+                    (i.OnboardingStatus == GuestOnboardingStatus.LinkSent ||
+                     i.OnboardingStatus == GuestOnboardingStatus.Opened ||
+                     i.OnboardingStatus == GuestOnboardingStatus.DetailsSubmitted ||
+                     i.OnboardingStatus == GuestOnboardingStatus.Paid))
                 .OrderByDescending(i => i.CreatedAt)
                 .ToListAsync())
                 .GroupBy(i => i.BedId)

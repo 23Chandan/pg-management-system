@@ -7,6 +7,19 @@ public record LoginRequest(
     [Required, EmailAddress] string Email,
     [Required] string Password);
 
+public record GuestOtpRequestDto(
+    [Required, MaxLength(20)] string Phone);
+
+public record GuestOtpVerifyDto(
+    [Required, MaxLength(20)] string Phone,
+    [Required, MaxLength(10)] string Otp);
+
+public record GuestOtpDispatchResultDto(
+    bool Sent,
+    string MaskedPhone,
+    string Message,
+    string? DevOtpPreview = null);
+
 public record AuthenticatedUserDto(
     int Id,
     string FullName,

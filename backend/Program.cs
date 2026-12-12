@@ -33,6 +33,7 @@ builder.Services.Configure<CashfreeOptions>(builder.Configuration.GetSection(Cas
 builder.Services.Configure<WhatsAppOptions>(builder.Configuration.GetSection(WhatsAppOptions.SectionName));
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
 builder.Services.Configure<NotificationWorkerOptions>(builder.Configuration.GetSection(NotificationWorkerOptions.SectionName));
+builder.Services.Configure<OnboardingOptions>(builder.Configuration.GetSection(OnboardingOptions.SectionName));
 
 builder.Services.AddHttpClient("Razorpay");
 builder.Services.AddHttpClient("Cashfree");
@@ -47,6 +48,7 @@ builder.Services.AddScoped<IRentCalculationService, RentCalculationService>();
 builder.Services.AddScoped<IRazorpayService, RazorpayService>();
 builder.Services.AddScoped<ICashfreeService, CashfreeService>();
 builder.Services.AddScoped<IOnboardingPaymentService, OnboardingPaymentService>();
+builder.Services.AddSingleton<IPrivateFileStorageService, PrivateFileStorageService>();
 builder.Services.AddScoped<IGuestOnboardingService, GuestOnboardingService>();
 builder.Services.AddScoped<IOnlinePaymentRecorder, OnlinePaymentRecorder>();
 builder.Services.AddScoped<IWhatsAppService, MetaWhatsAppService>();
@@ -55,6 +57,7 @@ builder.Services.AddScoped<ICommunicationService, CommunicationService>();
 
 builder.Services.AddHostedService<MonthlyBillingHostedService>();
 builder.Services.AddHostedService<DailyNotificationHostedService>();
+builder.Services.AddHostedService<OnboardingHoldExpiryHostedService>();
 
 var connectionString = ResolvePostgresConnectionString(builder.Configuration);
 

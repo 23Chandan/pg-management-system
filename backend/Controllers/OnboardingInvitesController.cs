@@ -45,8 +45,13 @@ public class OnboardingInvitesController : ControllerBase
             .AsNoTracking()
             .Include(i => i.Property)
             .Include(i => i.Unit)
+                .ThenInclude(u => u.Floor)
+            .Include(i => i.Unit)
+                .ThenInclude(u => u.Beds)
             .Include(i => i.Bed)
             .AsQueryable();
+
+        await _onboardingService.ExpireOverdueHoldsAsync();
 
         if (propertyId.HasValue)
         {
@@ -93,7 +98,12 @@ public class OnboardingInvitesController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            var code = ex.Message.Contains("not vacant", StringComparison.OrdinalIgnoreCase) ||
+                       ex.Message.Contains("held", StringComparison.OrdinalIgnoreCase) ||
+                       ex.Message.Contains("booking", StringComparison.OrdinalIgnoreCase)
+                ? StatusCodes.Status409Conflict
+                : StatusCodes.Status400BadRequest;
+            return StatusCode(code, new { message = ex.Message });
         }
     }
 
@@ -114,7 +124,12 @@ public class OnboardingInvitesController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            var code = ex.Message.Contains("not vacant", StringComparison.OrdinalIgnoreCase) ||
+                       ex.Message.Contains("held", StringComparison.OrdinalIgnoreCase) ||
+                       ex.Message.Contains("booking", StringComparison.OrdinalIgnoreCase)
+                ? StatusCodes.Status409Conflict
+                : StatusCodes.Status400BadRequest;
+            return StatusCode(code, new { message = ex.Message });
         }
     }
 
@@ -136,7 +151,12 @@ public class OnboardingInvitesController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            var code = ex.Message.Contains("not vacant", StringComparison.OrdinalIgnoreCase) ||
+                       ex.Message.Contains("held", StringComparison.OrdinalIgnoreCase) ||
+                       ex.Message.Contains("booking", StringComparison.OrdinalIgnoreCase)
+                ? StatusCodes.Status409Conflict
+                : StatusCodes.Status400BadRequest;
+            return StatusCode(code, new { message = ex.Message });
         }
     }
 
@@ -154,7 +174,12 @@ public class OnboardingInvitesController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            var code = ex.Message.Contains("not vacant", StringComparison.OrdinalIgnoreCase) ||
+                       ex.Message.Contains("held", StringComparison.OrdinalIgnoreCase) ||
+                       ex.Message.Contains("booking", StringComparison.OrdinalIgnoreCase)
+                ? StatusCodes.Status409Conflict
+                : StatusCodes.Status400BadRequest;
+            return StatusCode(code, new { message = ex.Message });
         }
     }
 }

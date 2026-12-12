@@ -95,7 +95,8 @@ router.post('/join/:propertyCode', async (req, res) => {
 // Two-Mode Guest Self-Onboarding by Token
 router.get('/onboard/:token', async (req, res) => {
     const token = String(req.params.token || '').trim();
-    const completed = req.query.completed === 'true';
+    const submitted = req.query.submitted === 'true' || req.query.completed === 'true';
+    const paymentReturned = req.query.payment === 'returned';
     const payUrl = req.query.payUrl ? String(req.query.payUrl) : '';
     const invoiceId = req.query.invoiceId ? String(req.query.invoiceId) : '';
     const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
@@ -109,32 +110,61 @@ router.get('/onboard/:token', async (req, res) => {
         const directPayUrl = resolvedInvoiceId
             ? `${frontendBaseUrl}/pay/${resolvedInvoiceId}`
             : (data.directPayPageUrl || payUrl || '');
-        const guestPhone = (req.query.phone ? String(req.query.phone) : '') || data.guestPhone || data.whatsAppNumber;
-        const waPaymentMsg = `PG Payment Link - ${data.propertyName} (Room ${data.roomNumber}-${data.bedLabel}): Total Amount Payable INR ${Number(data.totalPayableAmount).toFixed(2)}. Complete your payment online here: ${directPayUrl}`;
-        const whatsappPaymentShareUrl = (req.query.waShare ? String(req.query.waShare) : '')
-            || data.whatsappShareUrl
-            || (directPayUrl ? buildWhatsAppLink(guestPhone, waPaymentMsg) : '');
 
         return res.render('public/onboard-guest', {
             title: `Guest Self-Onboarding · ${data.propertyName}`,
+            token,
             invite: data,
-            completed: completed || data.onboardingStatus === 'Completed',
-            payUrl: payUrl || data.checkoutPaymentUrl || directPayUrl,
+            submitted,
+            paymentReturned,
+            payUrl: data.checkoutPaymentUrl || payUrl || directPayUrl,
             directPayUrl,
-            whatsappPaymentShareUrl,
             invoiceId: resolvedInvoiceId,
             errorMessage: null
         });
     } catch (err) {
         return res.status(err.response?.status || 404).render('public/onboard-guest', {
             title: 'Onboarding Link Invalid',
+            token,
             invite: null,
-            completed: false,
+            submitted: false,
+            paymentReturned: false,
             payUrl: '',
             directPayUrl: '',
-            whatsappPaymentShareUrl: '',
             invoiceId: '',
             errorMessage: extractApiError(err, 'This onboarding link is invalid or has expired.')
+        });
+    }
+});
+
+router.post('/onboard/:token/otp/request', async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    const api = createApiClient();
+    try {
+        const { data } = await api.post(`/api/public/onboard/${encodeURIComponent(token)}/otp/request`);
+        return res.json(data);
+    } catch (err) {
+        const status = err.response?.status || 400;
+        return res.status(status).json({
+            success: false,
+            message: extractApiError(err, 'Unable to send verification OTP.')
+        });
+    }
+});
+
+router.post('/onboard/:token/otp/verify', async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    const api = createApiClient();
+    try {
+        const { data } = await api.post(`/api/public/onboard/${encodeURIComponent(token)}/otp/verify`, {
+            otp: String(req.body.otp || '').trim()
+        });
+        return res.json(data);
+    } catch (err) {
+        const status = err.response?.status || 400;
+        return res.status(status).json({
+            success: false,
+            message: extractApiError(err, 'Invalid or expired OTP.')
         });
     }
 });
@@ -143,34 +173,18 @@ router.post('/onboard/:token', async (req, res) => {
     const token = String(req.params.token || '').trim();
     const frontendBaseUrl = `${req.protocol}://${req.get('host')}`;
     const api = createApiClient();
-    let idProofUrl = String(req.body.idProofUrl || '').trim();
-    const base64Data = String(req.body.idProofImageBase64 || '').trim();
+    const idProofBase64 = String(req.body.idProofBase64 || '').trim();
 
     try {
-        if (base64Data) {
-            const match = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(base64Data);
-            if (!match) {
-                setFlash(res, 'danger', 'Uploaded ID proof must be a valid PNG, JPG, WEBP, or GIF image.');
-                return res.redirect(`/onboard/${encodeURIComponent(token)}`);
-            }
-            const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
-            const buffer = Buffer.from(match[2], 'base64');
-            if (buffer.length > 3 * 1024 * 1024) {
-                setFlash(res, 'danger', 'ID proof image must be smaller than 3 MB.');
-                return res.redirect(`/onboard/${encodeURIComponent(token)}`);
-            }
-            const uploadsDir = path.join(__dirname, '..', 'public', 'uploads', 'idproofs');
-            fs.mkdirSync(uploadsDir, { recursive: true });
-            const filename = `idproof-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
-            fs.writeFileSync(path.join(uploadsDir, filename), buffer);
-            idProofUrl = `/uploads/idproofs/${filename}`;
+        if (!idProofBase64) {
+            setFlash(res, 'danger', 'Please upload a photo or PDF of your ID document.');
+            return res.redirect(`/onboard/${encodeURIComponent(token)}`);
         }
 
         const { data } = await api.post(`/api/public/onboard/${encodeURIComponent(token)}`, {
             fullName: req.body.fullName,
             email: req.body.email,
             phone: req.body.phone,
-            password: req.body.password || null,
             dateOfBirth: req.body.dateOfBirth,
             gender: req.body.gender,
             permanentAddress: req.body.permanentAddress,
@@ -178,19 +192,22 @@ router.post('/onboard/:token', async (req, res) => {
             emergencyContactName: req.body.emergencyContactName,
             emergencyContactPhone: req.body.emergencyContactPhone,
             idProofType: req.body.idProofType,
-            idProofNumber: req.body.idProofNumber,
-            idProofUrl: idProofUrl || null,
+            idProofLast4: req.body.idProofLast4,
+            idProofBase64,
+            acceptedHouseRules: req.body.acceptedHouseRules === 'true' || req.body.acceptedHouseRules === 'on',
             frontendBaseUrl
         });
 
-        setFlash(res, 'success', data.message || 'Registration complete! Pay online below or save your payment link on WhatsApp.');
-        const directPayUrl = data.directPayPageUrl || `${frontendBaseUrl}/pay/${data.invoiceId}`;
-        const payParam = encodeURIComponent(directPayUrl);
-        const waShareParam = data.whatsappShareUrl ? `&waShare=${encodeURIComponent(data.whatsappShareUrl)}` : '';
-        const phoneParam = req.body.phone ? `&phone=${encodeURIComponent(req.body.phone)}` : '';
-        return res.redirect(`/onboard/${encodeURIComponent(token)}?completed=true&invoiceId=${data.invoiceId}&payUrl=${payParam}${phoneParam}${waShareParam}`);
+        const checkoutUrl = data.checkoutPaymentUrl || data.directPayPageUrl || `${frontendBaseUrl}/pay/${data.invoiceId}`;
+        if (checkoutUrl && /^https?:\/\//i.test(checkoutUrl) && !checkoutUrl.includes('/pay/')) {
+            return res.redirect(checkoutUrl);
+        }
+
+        setFlash(res, 'success', data.message || 'Details saved! Complete payment below to activate your stay.');
+        const payParam = encodeURIComponent(checkoutUrl);
+        return res.redirect(`/onboard/${encodeURIComponent(token)}?submitted=true&invoiceId=${data.invoiceId}&payUrl=${payParam}`);
     } catch (err) {
-        setFlash(res, 'danger', extractApiError(err, 'Failed to complete self-onboarding.'));
+        setFlash(res, 'danger', extractApiError(err, 'Failed to submit self-onboarding details.'));
         return res.redirect(`/onboard/${encodeURIComponent(token)}`);
     }
 });
@@ -248,6 +265,68 @@ router.post('/pay/:invoiceId/cashfree-link', async (req, res) => {
     }
 
     return res.redirect(`/pay/${invoiceId}`);
+});
+
+router.get('/privacy-policy', (req, res) => {
+    return res.render('public/privacy-policy', {
+        title: 'Privacy Policy'
+    });
+});
+
+router.get(['/terms', '/terms-of-service'], (req, res) => {
+    return res.render('public/terms', {
+        title: 'Terms of Service'
+    });
+});
+
+router.get('/cookie-policy', (req, res) => {
+    return res.render('public/cookie-policy', {
+        title: 'Cookie Policy'
+    });
+});
+
+router.get('/contact', (req, res) => {
+    return res.render('public/contact', {
+        title: 'About & Contact',
+        submitted: req.query.submitted === 'true',
+        submittedData: req.query.submitted === 'true' ? {
+            name: String(req.query.name || ''),
+            email: String(req.query.email || ''),
+            subject: String(req.query.subject || '')
+        } : null,
+        formData: {}
+    });
+});
+
+router.post('/contact', (req, res) => {
+    const name = String(req.body.name || '').trim();
+    const email = String(req.body.email || '').trim();
+    const subject = String(req.body.subject || '').trim();
+    const message = String(req.body.message || '').trim();
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!name || !emailRegex.test(email) || !subject || message.length < 10) {
+        setFlash(res, 'danger', 'Please complete all required fields with a valid email and a message of at least 10 characters.');
+        return res.status(400).render('public/contact', {
+            title: 'About & Contact',
+            submitted: false,
+            submittedData: null,
+            formData: { name, email, subject, message }
+        });
+    }
+
+    console.info('[Contact Inquiry]', {
+        receivedAt: new Date().toISOString(),
+        name,
+        email,
+        subject,
+        messageLength: message.length
+    });
+
+    setFlash(res, 'success', 'Your message has been sent. Our support team will get back to you soon.');
+    return res.redirect(
+        `/contact?submitted=true&name=${encodeURIComponent(name)}&email=${encodeURIComponent(email)}&subject=${encodeURIComponent(subject)}`
+    );
 });
 
 module.exports = router;

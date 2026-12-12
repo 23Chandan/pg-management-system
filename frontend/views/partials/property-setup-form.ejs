@@ -105,10 +105,30 @@
 
                 <div class="col-12">
                     <a class="small text-decoration-none fw-semibold" data-bs-toggle="collapse" href="#advancedPropFields" role="button" aria-expanded="false">
-                        <i class="bi bi-sliders me-1"></i>Tax &amp; Payment Settings (Optional)
+                        <i class="bi bi-sliders me-1"></i>Cashfree, Tax &amp; House Rules (Optional)
                     </a>
                     <div class="collapse mt-2" id="advancedPropFields">
                         <div class="row g-2 pt-2 border-top">
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold mb-1" for="propHouseRules">House Rules (shown to self-onboarding guests)</label>
+                                <textarea id="propHouseRules" name="houseRules" rows="3" class="form-control form-control-sm" maxlength="4000"
+                                    placeholder="Leave blank for default PG house rules (rent due date, quiet hours, ID policy)..."><%= isEdit ? (property.houseRules || '') : '' %></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold mb-1" for="propCfAppId">Cashfree App ID</label>
+                                <input id="propCfAppId" type="text" name="cashfreeAppId" class="form-control form-control-sm" maxlength="100"
+                                    placeholder="<%= isEdit && property.hasCashfreeCredentials ? 'Configured (enter to rotate)' : 'Per-PG App ID' %>" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold mb-1" for="propCfSecret">Cashfree Secret Key</label>
+                                <input id="propCfSecret" type="password" name="cashfreeSecretKey" class="form-control form-control-sm" maxlength="200"
+                                    placeholder="<%= isEdit && property.hasCashfreeCredentials ? 'Configured (enter to rotate)' : 'Per-PG Secret Key' %>" autocomplete="off" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold mb-1" for="propCfWebhook">Cashfree Webhook Secret</label>
+                                <input id="propCfWebhook" type="password" name="cashfreeWebhookSecret" class="form-control form-control-sm" maxlength="200"
+                                    placeholder="Optional per-PG webhook signing secret" autocomplete="off" />
+                            </div>
                             <div class="col-12">
                                 <label class="form-label small fw-semibold mb-1" for="propGstin">GSTIN</label>
                                 <input id="propGstin" type="text" name="gstin" class="form-control form-control-sm" maxlength="20"

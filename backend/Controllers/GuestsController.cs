@@ -92,7 +92,7 @@ public class GuestsController : ControllerBase
             var term = search.Trim().ToLower();
             query = query.Where(u =>
                 u.FullName.ToLower().Contains(term) ||
-                u.Email.ToLower().Contains(term) ||
+                (u.Email != null && u.Email.ToLower().Contains(term)) ||
                 u.Phone.Contains(term));
         }
 
@@ -158,7 +158,7 @@ public class GuestsController : ControllerBase
         {
             var emailTaken = await _db.Users
                 .IgnoreQueryFilters()
-                .AnyAsync(u => u.Id != user.Id && u.Email.ToLower() == normalizedEmail);
+                .AnyAsync(u => u.Id != user.Id && u.Email != null && u.Email.ToLower() == normalizedEmail);
             if (emailTaken)
             {
                 return Conflict(new { message = "Another account already uses this email address." });

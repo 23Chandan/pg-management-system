@@ -451,7 +451,7 @@
                         <label class="form-label small fw-semibold" for="staffPropertyId">Assigned PG / Building <span class="text-danger">*</span></label>
                         <select id="staffPropertyId" name="propertyId" class="form-select form-select-sm" required>
                             <% properties.forEach(p => { %>
-                                <option value="<%= p.id %>"><%= p.name %> (<%= p.city %>)</option>
+                                <option value="<%= p.id %>"><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
                             <% }) %>
                         </select>
                     </div>

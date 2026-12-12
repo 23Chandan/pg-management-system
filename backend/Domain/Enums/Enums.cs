@@ -158,7 +158,19 @@ public enum InitialPaymentOption
 
 public enum GuestOnboardingStatus
 {
-    PendingSelfRegistration,
-    Completed,
+    LinkSent,
+    Opened,
+    DetailsSubmitted,
+    Paid,
+    Active,
+    Expired,
     Cancelled
+}
+
+public enum OnboardingManualPaymentMode
+{
+    NotPaid,
+    Cash,
+    Upi,
+    BankTransfer
 }

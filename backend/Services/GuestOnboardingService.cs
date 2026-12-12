@@ -1,10 +1,22 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PgManagement.Api.Data;
 using PgManagement.Api.Domain.Entities;
 using PgManagement.Api.Domain.Enums;
 using PgManagement.Api.DTOs;
 
 namespace PgManagement.Api.Services;
+
+public record WebhookActivationResult(
+    bool Success,
+    int StatusCode,
+    string Status,
+    string? ErrorMessage,
+    int InvoiceId,
+    string PaymentId,
+    decimal Amount,
+    InvoiceStatus InvoiceStatus,
+    bool RefundFlagged = false);
 
 public interface IGuestOnboardingService
 {
@@ -33,11 +45,30 @@ public interface IGuestOnboardingService
         string frontendBaseUrl,
         CancellationToken cancellationToken = default);
 
+    Task<PublicOtpResponseDto> RequestPublicOtpAsync(
+        string token,
+        CancellationToken cancellationToken = default);
+
+    Task<PublicOtpResponseDto> VerifyPublicOtpAsync(
+        string token,
+        string otp,
+        CancellationToken cancellationToken = default);
+
     Task<CompleteSelfOnboardingResponseDto> CompleteSelfOnboardingAsync(
         string token,
         CompleteSelfOnboardingRequest request,
         string frontendBaseUrl,
         CancellationToken cancellationToken = default);
+
+    Task<WebhookActivationResult> ActivateFromCashfreeWebhookAsync(
+        RentInvoice invoice,
+        string? orderId,
+        string paymentId,
+        decimal amountInr,
+        PaymentMode paymentMode,
+        CancellationToken cancellationToken = default);
+
+    Task<int> ExpireOverdueHoldsAsync(CancellationToken cancellationToken = default);
 }
 
 public class GuestOnboardingService : IGuestOnboardingService
@@ -46,6 +77,11 @@ public class GuestOnboardingService : IGuestOnboardingService
     private readonly IRentCalculationService _rentService;
     private readonly ICashfreeService _cashfreeService;
     private readonly IWhatsAppService _whatsAppService;
+    private readonly IPrivateFileStorageService _fileStorage;
+    private readonly IOnlinePaymentRecorder _paymentRecorder;
+    private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
+    private readonly IOptionsMonitor<OnboardingOptions> _onboardingOptions;
+    private readonly IWebHostEnvironment _env;
     private readonly IConfiguration _configuration;
     private readonly ILogger<GuestOnboardingService> _logger;
 
@@ -54,6 +90,11 @@ public class GuestOnboardingService : IGuestOnboardingService
         IRentCalculationService rentService,
         ICashfreeService cashfreeService,
         IWhatsAppService whatsAppService,
+        IPrivateFileStorageService fileStorage,
+        IOnlinePaymentRecorder paymentRecorder,
+        IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
+        IOptionsMonitor<OnboardingOptions> onboardingOptions,
+        IWebHostEnvironment env,
         IConfiguration configuration,
         ILogger<GuestOnboardingService> logger)
     {
@@ -61,6 +102,11 @@ public class GuestOnboardingService : IGuestOnboardingService
         _rentService = rentService;
         _cashfreeService = cashfreeService;
         _whatsAppService = whatsAppService;
+        _fileStorage = fileStorage;
+        _paymentRecorder = paymentRecorder;
+        _whatsAppOptions = whatsAppOptions;
+        _onboardingOptions = onboardingOptions;
+        _env = env;
         _configuration = configuration;
         _logger = logger;
     }
@@ -70,64 +116,190 @@ public class GuestOnboardingService : IGuestOnboardingService
         string frontendBaseUrl,
         CancellationToken cancellationToken = default)
     {
-        var bed = await _db.Beds
-            .Include(b => b.Property)
-            .Include(b => b.Unit)
-            .FirstOrDefaultAsync(b => b.Id == request.BedId, cancellationToken)
-            ?? throw new KeyNotFoundException("Selected bed was not found in your scope.");
-
-        if (bed.Status != BedStatus.Vacant)
+        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.WhatsAppNumber, out var normalizedMobile))
         {
-            throw new InvalidOperationException($"Bed '{bed.BedLabel}' is not available (current status: {bed.Status}).");
+            throw new InvalidOperationException("Enter a valid 10-digit Indian mobile number (starting with 6-9).");
+        }
+
+        string? normalizedEmail = null;
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        }
+
+        var rawLast4 = !string.IsNullOrWhiteSpace(request.IdProofLast4) ? request.IdProofLast4 : request.IdProofNumber;
+        string? validatedLast4 = null;
+        if (!string.IsNullOrWhiteSpace(rawLast4))
+        {
+            if (!OnboardingSecurityHelper.TryValidateIdLast4(rawLast4, out var last4, out var last4Error))
+            {
+                throw new InvalidOperationException(last4Error!);
+            }
+            validatedLast4 = last4;
+        }
+
+        if (request.AgreedMonthlyRent <= 0m)
+        {
+            throw new InvalidOperationException("Monthly rent must be greater than 0.");
+        }
+
+        if (request.SecurityDepositAmount < 0m)
+        {
+            throw new InvalidOperationException("Security deposit cannot be negative.");
         }
 
         var checkInDate = request.CheckInDate == default
             ? DateOnly.FromDateTime(DateTime.UtcNow)
             : request.CheckInDate;
 
-        var agreedRent = request.AgreedMonthlyRent > 0m ? request.AgreedMonthlyRent : bed.MonthlyRent;
         var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
 
-        var (stay, invoice, checkoutUrl, directPayUrl) = await ActivateStayAndCreateInitialInvoiceAsync(
+        await LockBedRowAsync(request.BedId, cancellationToken);
+
+        var bed = await _db.Beds
+            .Include(b => b.Property)
+            .Include(b => b.Unit)
+                .ThenInclude(u => u.Floor)
+            .FirstOrDefaultAsync(b => b.Id == request.BedId, cancellationToken)
+            ?? throw new KeyNotFoundException("Selected bed was not found in your scope.");
+
+        await ReleaseExpiredHoldOnBedIfAnyAsync(bed, cancellationToken);
+
+        if (bed.Status != BedStatus.Vacant)
+        {
+            throw new InvalidOperationException($"Bed '{bed.BedLabel}' is not vacant (current status: {bed.Status}).");
+        }
+
+        await EnsureNoActiveBookingOrInviteAsync(bed, cancellationToken);
+
+        string? fileKey = TrimToNull(request.IdProofFileKey);
+        if (!string.IsNullOrWhiteSpace(request.IdProofBase64))
+        {
+            fileKey = await _fileStorage.SaveIdProofFromDataUrlAsync(bed.PgOwnerId, request.IdProofBase64, cancellationToken);
+        }
+
+        var agreedRent = Math.Round(request.AgreedMonthlyRent, 2, MidpointRounding.AwayFromZero);
+        var deposit = Math.Round(request.SecurityDepositAmount, 2, MidpointRounding.AwayFromZero);
+
+        var guestUser = await ResolveOrCreateGuestUserAsync(
             bed.Property,
-            bed,
             request.FullName,
-            request.Email,
-            request.WhatsAppNumber,
-            request.Password,
+            normalizedEmail,
+            normalizedMobile,
             request.DateOfBirth,
-            checkInDate,
-            agreedRent,
-            request.SecurityDepositAmount,
-            request.InitialPaymentOption,
-            request.Gender,
-            request.PermanentAddress,
-            request.OccupationOrCollege,
-            request.EmergencyContactName,
-            request.EmergencyContactPhone,
-            request.IdProofType,
-            request.IdProofNumber,
-            request.IdProofUrl,
-            baseUrl,
             cancellationToken);
+
+        var stay = new GuestStay
+        {
+            PgOwnerId = bed.PgOwnerId,
+            PropertyId = bed.PropertyId,
+            GuestUserId = guestUser.Id,
+            BedId = bed.Id,
+            CheckInDate = checkInDate,
+            AgreedMonthlyRent = agreedRent,
+            DepositPaid = request.InitialPaymentOption == InitialPaymentOption.RentAndDeposit ? deposit : 0m,
+            IdProofType = TrimToNull(request.IdProofType),
+            IdProofLast4 = validatedLast4,
+            IdProofNumber = validatedLast4 is null ? null : $"XXXX-{validatedLast4}",
+            IdProofFileKey = fileKey,
+            Gender = TrimToNull(request.Gender),
+            PermanentAddress = TrimToNull(request.PermanentAddress),
+            OccupationOrCollege = TrimToNull(request.OccupationOrCollege),
+            EmergencyContactName = TrimToNull(request.EmergencyContactName),
+            EmergencyContactPhone = TrimToNull(request.EmergencyContactPhone),
+            InitialPaymentOption = request.InitialPaymentOption,
+            StayStatus = GuestStayStatus.Active,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        bed.Status = BedStatus.Occupied;
+        _db.GuestStays.Add(stay);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var billingMonth = _rentService.FormatBillingMonth(checkInDate.Year, checkInDate.Month);
+        var otherCharges = request.InitialPaymentOption == InitialPaymentOption.RentAndDeposit ? deposit : 0m;
+        var totalAmount = _rentService.CalculateInvoiceTotal(agreedRent, 0m, otherCharges, 0m, 0m);
+        var today = _rentService.GetBillingToday();
+        var dueDate = checkInDate.AddDays(3);
+
+        var isPaid = request.ManualPaymentMode != OnboardingManualPaymentMode.NotPaid;
+        var amountPaid = isPaid ? totalAmount : 0m;
+
+        var invoice = new RentInvoice
+        {
+            PgOwnerId = bed.PgOwnerId,
+            PropertyId = bed.PropertyId,
+            StayId = stay.Id,
+            BillingMonth = billingMonth,
+            BaseRent = agreedRent,
+            ElectricityCharges = 0m,
+            OtherCharges = otherCharges,
+            LateFee = 0m,
+            Discount = 0m,
+            TotalAmount = totalAmount,
+            AmountPaid = amountPaid,
+            DueDate = dueDate,
+            Status = _rentService.ComputeInvoiceStatus(totalAmount, amountPaid, dueDate, today),
+            Property = bed.Property,
+            Stay = stay
+        };
+
+        _db.RentInvoices.Add(invoice);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (isPaid && totalAmount > 0m)
+        {
+            var mappedMode = request.ManualPaymentMode switch
+            {
+                OnboardingManualPaymentMode.Cash => PaymentMode.Cash,
+                OnboardingManualPaymentMode.Upi => PaymentMode.Upi,
+                OnboardingManualPaymentMode.BankTransfer => PaymentMode.BankTransfer,
+                _ => PaymentMode.Cash
+            };
+
+            _db.PaymentTransactions.Add(new PaymentTransaction
+            {
+                PgOwnerId = bed.PgOwnerId,
+                PropertyId = bed.PropertyId,
+                InvoiceId = invoice.Id,
+                GatewayPaymentId = TrimToNull(request.PaymentReference),
+                Amount = totalAmount,
+                PaymentMode = mappedMode,
+                ApprovalStatus = PaymentApprovalStatus.Approved,
+                PaidAt = DateTime.UtcNow
+            });
+            await _db.SaveChangesAsync(cancellationToken);
+        }
 
         await transaction.CommitAsync(cancellationToken);
 
-        var waResult = await TrySendRegistrationAndPaymentWhatsAppAsync(
-            stay,
-            invoice,
-            directPayUrl,
-            cancellationToken);
+        stay.Property = bed.Property;
+        stay.Bed = bed;
+        stay.GuestUser = guestUser;
+        invoice.Property = bed.Property;
+        invoice.Stay = stay;
+
+        var directPayUrl = $"{baseUrl}/pay/{invoice.Id}";
+        WhatsAppDispatchResponseDto? waResult = null;
+        if (!isPaid)
+        {
+            waResult = await TrySendRegistrationAndPaymentWhatsAppAsync(
+                stay,
+                invoice,
+                directPayUrl,
+                cancellationToken);
+        }
 
         return new ManualOnboardingResultDto(
             DomainMappers.ToGuestStayDto(stay),
             DomainMappers.ToRentInvoiceDto(invoice),
-            checkoutUrl,
+            directPayUrl,
             waResult,
             directPayUrl,
-            waResult.WhatsappShareUrl);
+            waResult?.WhatsappShareUrl);
     }
 
     public async Task<GuestOnboardingInviteDto> CreateSelfOnboardingInviteAsync(
@@ -136,42 +308,50 @@ public class GuestOnboardingService : IGuestOnboardingService
         int? createdByUserId,
         CancellationToken cancellationToken = default)
     {
+        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.WhatsAppNumber, out var normalizedMobile))
+        {
+            throw new InvalidOperationException("Enter a valid 10-digit Indian mobile number (starting with 6-9).");
+        }
+
+        if (request.AgreedMonthlyRent <= 0m)
+        {
+            throw new InvalidOperationException("Monthly rent must be greater than 0.");
+        }
+
+        if (request.SecurityDepositAmount < 0m)
+        {
+            throw new InvalidOperationException("Security deposit cannot be negative.");
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        await LockBedRowAsync(request.BedId, cancellationToken);
+
         var bed = await _db.Beds
             .Include(b => b.Property)
             .Include(b => b.Unit)
+                .ThenInclude(u => u.Floor)
+            .Include(b => b.Unit)
+                .ThenInclude(u => u.Beds)
             .FirstOrDefaultAsync(b => b.Id == request.BedId, cancellationToken)
             ?? throw new KeyNotFoundException("Selected bed was not found in your scope.");
 
+        await ReleaseExpiredHoldOnBedIfAnyAsync(bed, cancellationToken);
+
         if (bed.Status != BedStatus.Vacant)
         {
-            throw new InvalidOperationException($"Bed '{bed.BedLabel}' is currently {bed.Status} and cannot be reserved for onboarding.");
+            throw new InvalidOperationException($"Bed '{bed.BedLabel}' is currently {bed.Status} and cannot be held for onboarding.");
         }
 
-        var hasPendingBooking = await _db.AdvanceBookings.AnyAsync(ab =>
-            ab.BedId == bed.Id &&
-            (ab.BookingStatus == BookingStatus.Pending || ab.BookingStatus == BookingStatus.Confirmed),
-            cancellationToken);
+        await EnsureNoActiveBookingOrInviteAsync(bed, cancellationToken);
 
-        if (hasPendingBooking)
-        {
-            throw new InvalidOperationException($"Bed '{bed.BedLabel}' already has an active advance booking.");
-        }
+        var rawToken = OnboardingSecurityHelper.GenerateSecureToken();
+        var tokenHash = OnboardingSecurityHelper.HashToken(rawToken);
+        var holdHours = Math.Max(1, _onboardingOptions.CurrentValue.InviteHoldHours);
+        var now = DateTime.UtcNow;
 
-        var hasPendingInvite = await _db.GuestOnboardingInvites.AnyAsync(i =>
-            i.BedId == bed.Id &&
-            i.OnboardingStatus == GuestOnboardingStatus.PendingSelfRegistration,
-            cancellationToken);
-
-        if (hasPendingInvite)
-        {
-            throw new InvalidOperationException($"Bed '{bed.BedLabel}' already has a pending self-onboarding invite.");
-        }
-
-        var token = Guid.NewGuid().ToString("N")[..16];
-        var agreedRent = request.AgreedMonthlyRent > 0m ? request.AgreedMonthlyRent : bed.MonthlyRent;
+        var agreedRent = Math.Round(request.AgreedMonthlyRent, 2, MidpointRounding.AwayFromZero);
         var deposit = Math.Round(request.SecurityDepositAmount, 2, MidpointRounding.AwayFromZero);
-
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
 
         var invite = new GuestOnboardingInvite
         {
@@ -180,15 +360,17 @@ public class GuestOnboardingService : IGuestOnboardingService
             UnitId = bed.UnitId,
             BedId = bed.Id,
             GuestName = request.GuestName.Trim(),
-            WhatsAppNumber = request.WhatsAppNumber.Trim(),
-            AgreedMonthlyRent = Math.Round(agreedRent, 2, MidpointRounding.AwayFromZero),
+            WhatsAppNumber = normalizedMobile,
+            AgreedMonthlyRent = agreedRent,
             SecurityDepositAmount = deposit,
             InitialPaymentOption = request.InitialPaymentOption,
-            OnboardingToken = token,
-            OnboardingStatus = GuestOnboardingStatus.PendingSelfRegistration,
-            CheckInDate = request.CheckInDate == default ? DateOnly.FromDateTime(DateTime.UtcNow) : request.CheckInDate,
+            OnboardingToken = null,
+            TokenHash = tokenHash,
+            OnboardingStatus = GuestOnboardingStatus.LinkSent,
+            CheckInDate = request.CheckInDate == default ? DateOnly.FromDateTime(now) : request.CheckInDate,
+            ExpiresAtUtc = now.AddHours(holdHours),
             CreatedByUserId = createdByUserId,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = now
         };
 
         bed.Status = BedStatus.Reserved;
@@ -202,34 +384,52 @@ public class GuestOnboardingService : IGuestOnboardingService
         invite.Bed = bed;
 
         var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
-        var waResult = await SendInviteWelcomeWhatsAppAsync(invite, baseUrl, cancellationToken);
+        var waResult = await SendInviteWelcomeWhatsAppAsync(invite, rawToken, baseUrl, cancellationToken);
 
-        return ToInviteDto(invite, baseUrl, waResult);
+        return ToInviteDto(invite, baseUrl, waResult, rawToken);
     }
 
     public async Task<GuestOnboardingInviteDto> CancelInviteAsync(
         int inviteId,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
         var invite = await _db.GuestOnboardingInvites
             .Include(i => i.Property)
             .Include(i => i.Unit)
+                .ThenInclude(u => u.Floor)
+            .Include(i => i.Unit)
+                .ThenInclude(u => u.Beds)
             .Include(i => i.Bed)
             .FirstOrDefaultAsync(i => i.Id == inviteId, cancellationToken)
             ?? throw new KeyNotFoundException("Onboarding invite not found in your scope.");
 
-        if (invite.OnboardingStatus != GuestOnboardingStatus.PendingSelfRegistration)
+        if (invite.OnboardingStatus is GuestOnboardingStatus.Active or GuestOnboardingStatus.Cancelled)
         {
-            throw new InvalidOperationException($"Invite is already {invite.OnboardingStatus}.");
+            throw new InvalidOperationException($"Invite cannot be cancelled from status {invite.OnboardingStatus}.");
         }
 
+        await LockBedRowAsync(invite.BedId, cancellationToken);
+
+        var now = DateTime.UtcNow;
         invite.OnboardingStatus = GuestOnboardingStatus.Cancelled;
+        invite.CancelledAtUtc = now;
+
+        if (invite.PaymentReceivedAmount > 0m || invite.PaidAtUtc.HasValue)
+        {
+            invite.RefundRequired = true;
+            invite.RefundReason ??= $"Invite cancelled after payment of INR {invite.PaymentReceivedAmount:F2} was received. Refund required.";
+        }
+
         if (invite.Bed.Status == BedStatus.Reserved)
         {
             invite.Bed.Status = BedStatus.Vacant;
         }
 
         await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
         return ToInviteDto(invite, ResolveFrontendBaseUrl(null));
     }
 
@@ -241,18 +441,27 @@ public class GuestOnboardingService : IGuestOnboardingService
         var invite = await _db.GuestOnboardingInvites
             .Include(i => i.Property)
             .Include(i => i.Unit)
+                .ThenInclude(u => u.Floor)
+            .Include(i => i.Unit)
+                .ThenInclude(u => u.Beds)
             .Include(i => i.Bed)
             .FirstOrDefaultAsync(i => i.Id == inviteId, cancellationToken)
             ?? throw new KeyNotFoundException("Onboarding invite not found in your scope.");
 
-        if (invite.OnboardingStatus != GuestOnboardingStatus.PendingSelfRegistration)
+        if (invite.OnboardingStatus is not (GuestOnboardingStatus.LinkSent or GuestOnboardingStatus.Opened or GuestOnboardingStatus.DetailsSubmitted))
         {
-            throw new InvalidOperationException("WhatsApp invite can only be resent while status is PendingSelfRegistration.");
+            throw new InvalidOperationException($"Invite cannot be resent while status is {invite.OnboardingStatus}.");
         }
 
+        var rawToken = OnboardingSecurityHelper.GenerateSecureToken();
+        invite.TokenHash = OnboardingSecurityHelper.HashToken(rawToken);
+        invite.OnboardingToken = null;
+        invite.ExpiresAtUtc = DateTime.UtcNow.AddHours(Math.Max(1, _onboardingOptions.CurrentValue.InviteHoldHours));
+        await _db.SaveChangesAsync(cancellationToken);
+
         var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
-        var waResult = await SendInviteWelcomeWhatsAppAsync(invite, baseUrl, cancellationToken);
-        return ToInviteDto(invite, baseUrl, waResult);
+        var waResult = await SendInviteWelcomeWhatsAppAsync(invite, rawToken, baseUrl, cancellationToken);
+        return ToInviteDto(invite, baseUrl, waResult, rawToken);
     }
 
     public async Task<PublicOnboardingInviteDetailDto?> GetPublicInviteByTokenAsync(
@@ -260,58 +469,120 @@ public class GuestOnboardingService : IGuestOnboardingService
         string frontendBaseUrl,
         CancellationToken cancellationToken = default)
     {
-        var normalized = token.Trim();
-        var invite = await _db.GuestOnboardingInvites
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Include(i => i.Property)
-            .Include(i => i.Unit)
-                .ThenInclude(u => u.Beds)
-            .Include(i => i.Bed)
-            .Include(i => i.GuestStay)
-                .ThenInclude(s => s!.GuestUser)
-            .FirstOrDefaultAsync(i => i.OnboardingToken == normalized, cancellationToken);
-
+        var invite = await FindPublicInviteByTokenAsync(token, asNoTracking: false, cancellationToken);
         if (invite is null)
         {
             return null;
         }
 
-        var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
-        var resolvedBaseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
-        var guestPhone = invite.GuestStay?.GuestUser?.Phone ?? invite.WhatsAppNumber;
-        var directPayPageUrl = invite.InitialInvoiceId.HasValue
-            ? $"{resolvedBaseUrl}/pay/{invite.InitialInvoiceId.Value}"
-            : null;
-        var whatsappShareUrl = directPayPageUrl is not null
-            ? WhatsAppLinkHelper.BuildWhatsAppLink(
-                guestPhone,
-                BuildPaymentShareMessage(invite.Property.Name, invite.Unit.Name, invite.Bed.BedLabel, payable, directPayPageUrl))
-            : null;
+        await ExpireInviteIfPastDueAsync(invite, cancellationToken);
 
-        return new PublicOnboardingInviteDetailDto(
-            invite.OnboardingToken,
-            invite.Property.Name,
-            invite.Property.Address,
-            invite.Property.City,
-            invite.Unit.Name,
-            PropertyLayoutHelper.GetSharingLabel(invite.Unit.HasBeds, invite.Unit.Beds.Count),
-            invite.Unit.IsAc,
-            invite.Unit.HasAttachedBathroom,
-            invite.Bed.BedLabel,
-            invite.GuestName,
-            invite.WhatsAppNumber,
-            invite.CheckInDate,
-            invite.AgreedMonthlyRent,
-            invite.SecurityDepositAmount,
-            invite.InitialPaymentOption,
-            payable,
-            invite.OnboardingStatus.ToString(),
-            invite.InitialInvoiceId,
-            invite.CheckoutPaymentUrl,
-            directPayPageUrl,
-            guestPhone,
-            whatsappShareUrl);
+        if (invite.OnboardingStatus == GuestOnboardingStatus.LinkSent)
+        {
+            invite.OnboardingStatus = GuestOnboardingStatus.Opened;
+            invite.OpenedAtUtc ??= DateTime.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return BuildPublicInviteDetailDto(invite, ResolveFrontendBaseUrl(frontendBaseUrl));
+    }
+
+    public async Task<PublicOtpResponseDto> RequestPublicOtpAsync(
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        var invite = await FindPublicInviteByTokenAsync(token, asNoTracking: false, cancellationToken)
+            ?? throw new KeyNotFoundException("Onboarding invite link is invalid.");
+
+        await ExpireInviteIfPastDueAsync(invite, cancellationToken);
+
+        if (invite.OnboardingStatus is GuestOnboardingStatus.Expired or GuestOnboardingStatus.Cancelled)
+        {
+            throw new InvalidOperationException($"This onboarding invite is {invite.OnboardingStatus.ToString().ToLowerInvariant()}.");
+        }
+
+        if (invite.OnboardingStatus is GuestOnboardingStatus.Active or GuestOnboardingStatus.Paid)
+        {
+            throw new InvalidOperationException("This onboarding invite has already been completed.");
+        }
+
+        var otp = OnboardingSecurityHelper.GenerateOtpCode();
+        var ttlMins = Math.Max(1, _onboardingOptions.CurrentValue.OtpExpiryMinutes);
+        invite.OtpCodeHash = OnboardingSecurityHelper.HashOtp(otp, invite.TokenHash);
+        invite.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(ttlMins);
+        invite.OtpAttempts = 0;
+
+        if (invite.OnboardingStatus == GuestOnboardingStatus.LinkSent)
+        {
+            invite.OnboardingStatus = GuestOnboardingStatus.Opened;
+            invite.OpenedAtUtc ??= DateTime.UtcNow;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var msg = $"Your PGMS verification OTP for {invite.Property.Name} is {otp}. Valid for {ttlMins} minutes.";
+        await _whatsAppService.SendTextMessageAsync(invite.WhatsAppNumber, msg, allowTemplateFallback: true, cancellationToken: cancellationToken);
+
+        var masked = invite.WhatsAppNumber.Length >= 4
+            ? $"******{invite.WhatsAppNumber[^4..]}"
+            : "****";
+
+        return new PublicOtpResponseDto(
+            Success: true,
+            Message: $"Verification OTP sent to WhatsApp {masked}.",
+            Verified: false,
+            MaskedPhone: masked,
+            DevOtpPreview: _env.IsDevelopment() ? otp : null);
+    }
+
+    public async Task<PublicOtpResponseDto> VerifyPublicOtpAsync(
+        string token,
+        string otp,
+        CancellationToken cancellationToken = default)
+    {
+        var invite = await FindPublicInviteByTokenAsync(token, asNoTracking: false, cancellationToken)
+            ?? throw new KeyNotFoundException("Onboarding invite link is invalid.");
+
+        await ExpireInviteIfPastDueAsync(invite, cancellationToken);
+
+        if (invite.OnboardingStatus is GuestOnboardingStatus.Expired or GuestOnboardingStatus.Cancelled)
+        {
+            throw new InvalidOperationException($"This onboarding invite is {invite.OnboardingStatus.ToString().ToLowerInvariant()}.");
+        }
+
+        if (invite.OnboardingStatus is GuestOnboardingStatus.Active or GuestOnboardingStatus.Paid)
+        {
+            throw new InvalidOperationException("This onboarding invite has already been completed.");
+        }
+
+        if (string.IsNullOrWhiteSpace(invite.OtpCodeHash) || !invite.OtpExpiresAtUtc.HasValue)
+        {
+            return new PublicOtpResponseDto(false, "Please request an OTP first.", Verified: false);
+        }
+
+        if (invite.OtpExpiresAtUtc.Value < DateTime.UtcNow)
+        {
+            return new PublicOtpResponseDto(false, "OTP has expired. Please request a new OTP.", Verified: false);
+        }
+
+        var maxAttempts = Math.Max(1, _onboardingOptions.CurrentValue.MaxOtpAttempts);
+        if (invite.OtpAttempts >= maxAttempts)
+        {
+            return new PublicOtpResponseDto(false, "Too many invalid OTP attempts. Please request a new OTP.", Verified: false);
+        }
+
+        if (!OnboardingSecurityHelper.VerifyOtpHash(otp, invite.TokenHash, invite.OtpCodeHash))
+        {
+            invite.OtpAttempts += 1;
+            await _db.SaveChangesAsync(cancellationToken);
+            return new PublicOtpResponseDto(false, "Invalid OTP code.", Verified: false);
+        }
+
+        invite.OtpVerifiedAtUtc = DateTime.UtcNow;
+        invite.OtpCodeHash = null;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return new PublicOtpResponseDto(true, "Mobile number verified.", Verified: true);
     }
 
     public async Task<CompleteSelfOnboardingResponseDto> CompleteSelfOnboardingAsync(
@@ -320,16 +591,36 @@ public class GuestOnboardingService : IGuestOnboardingService
         string frontendBaseUrl,
         CancellationToken cancellationToken = default)
     {
-        var normalized = token.Trim();
-        var invite = await _db.GuestOnboardingInvites
-            .IgnoreQueryFilters()
-            .Include(i => i.Property)
-            .Include(i => i.Unit)
-            .Include(i => i.Bed)
-            .FirstOrDefaultAsync(i => i.OnboardingToken == normalized, cancellationToken)
+        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedMobile))
+        {
+            throw new InvalidOperationException("Enter a valid 10-digit Indian mobile number (starting with 6-9).");
+        }
+
+        if (!request.AcceptedHouseRules)
+        {
+            throw new InvalidOperationException("You must accept the PG house rules before continuing.");
+        }
+
+        var rawLast4 = !string.IsNullOrWhiteSpace(request.IdProofLast4) ? request.IdProofLast4 : request.IdProofNumber;
+        if (!OnboardingSecurityHelper.TryValidateIdLast4(rawLast4, out var validatedLast4, out var last4Error))
+        {
+            throw new InvalidOperationException(last4Error!);
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        var invite = await FindPublicInviteByTokenAsync(token, asNoTracking: false, cancellationToken)
             ?? throw new KeyNotFoundException("Onboarding invite link is invalid or expired.");
 
-        if (invite.OnboardingStatus == GuestOnboardingStatus.Completed)
+        await LockBedRowAsync(invite.BedId, cancellationToken);
+
+        if (await ExpireInviteIfPastDueAsync(invite, cancellationToken))
+        {
+            await transaction.CommitAsync(cancellationToken);
+            throw new InvalidOperationException("This onboarding invite has expired. Please ask the PG manager for a new link.");
+        }
+
+        if (invite.OnboardingStatus is GuestOnboardingStatus.Active or GuestOnboardingStatus.Paid)
         {
             throw new InvalidOperationException("This onboarding invite has already been completed.");
         }
@@ -339,52 +630,165 @@ public class GuestOnboardingService : IGuestOnboardingService
             throw new InvalidOperationException("This onboarding invite was cancelled by PG management.");
         }
 
+        if (!invite.OtpVerifiedAtUtc.HasValue)
+        {
+            throw new InvalidOperationException("Please verify your WhatsApp number via OTP before submitting.");
+        }
+
         if (invite.Bed.Status is not (BedStatus.Reserved or BedStatus.Vacant))
         {
             throw new InvalidOperationException($"Assigned bed '{invite.Bed.BedLabel}' is no longer available (status: {invite.Bed.Status}).");
         }
 
-        var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
+        string? fileKey = TrimToNull(request.IdProofFileKey);
+        if (!string.IsNullOrWhiteSpace(request.IdProofBase64))
+        {
+            fileKey = await _fileStorage.SaveIdProofFromDataUrlAsync(invite.PgOwnerId, request.IdProofBase64, cancellationToken);
+        }
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(fileKey))
+        {
+            throw new InvalidOperationException("Please upload a clear photo or PDF of your ID proof.");
+        }
 
-        var (stay, invoice, checkoutUrl, directPayUrl) = await ActivateStayAndCreateInitialInvoiceAsync(
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var guestUser = await ResolveOrCreateGuestUserAsync(
             invite.Property,
-            invite.Bed,
             request.FullName,
-            request.Email,
-            request.Phone,
-            request.Password,
+            normalizedEmail,
+            normalizedMobile,
             request.DateOfBirth,
-            invite.CheckInDate,
-            invite.AgreedMonthlyRent,
-            invite.SecurityDepositAmount,
-            invite.InitialPaymentOption,
-            request.Gender,
-            request.PermanentAddress,
-            request.OccupationOrCollege,
-            request.EmergencyContactName,
-            request.EmergencyContactPhone,
-            request.IdProofType,
-            request.IdProofNumber,
-            request.IdProofUrl,
-            baseUrl,
             cancellationToken);
 
-        invite.OnboardingStatus = GuestOnboardingStatus.Completed;
+        var agreedRent = Math.Round(invite.AgreedMonthlyRent, 2, MidpointRounding.AwayFromZero);
+        var deposit = Math.Round(invite.SecurityDepositAmount, 2, MidpointRounding.AwayFromZero);
+
+        GuestStay stay;
+        if (invite.GuestStayId.HasValue)
+        {
+            stay = await _db.GuestStays
+                .IgnoreQueryFilters()
+                .FirstAsync(s => s.Id == invite.GuestStayId.Value, cancellationToken);
+        }
+        else
+        {
+            stay = new GuestStay
+            {
+                PgOwnerId = invite.PgOwnerId,
+                PropertyId = invite.PropertyId,
+                GuestUserId = guestUser.Id,
+                BedId = invite.BedId,
+                CheckInDate = invite.CheckInDate,
+                AgreedMonthlyRent = agreedRent,
+                DepositPaid = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit ? deposit : 0m,
+                InitialPaymentOption = invite.InitialPaymentOption,
+                StayStatus = GuestStayStatus.PendingVerification,
+                IsActive = false,
+                CreatedAt = DateTime.UtcNow
+            };
+            _db.GuestStays.Add(stay);
+        }
+
+        stay.GuestUserId = guestUser.Id;
+        stay.IdProofType = TrimToNull(request.IdProofType);
+        stay.IdProofLast4 = validatedLast4;
+        stay.IdProofNumber = $"XXXX-{validatedLast4}";
+        stay.IdProofFileKey = fileKey;
+        stay.Gender = TrimToNull(request.Gender);
+        stay.PermanentAddress = TrimToNull(request.PermanentAddress);
+        stay.OccupationOrCollege = TrimToNull(request.OccupationOrCollege);
+        stay.EmergencyContactName = TrimToNull(request.EmergencyContactName);
+        stay.EmergencyContactPhone = TrimToNull(request.EmergencyContactPhone);
+
+        invite.Bed.Status = BedStatus.Reserved; // Held until Cashfree webhook confirms payment
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var billingMonth = _rentService.FormatBillingMonth(invite.CheckInDate.Year, invite.CheckInDate.Month);
+        var otherCharges = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit ? deposit : 0m;
+        var totalAmount = _rentService.CalculateInvoiceTotal(agreedRent, 0m, otherCharges, 0m, 0m);
+        var today = _rentService.GetBillingToday();
+        var dueDate = invite.CheckInDate.AddDays(3);
+
+        RentInvoice invoice;
+        if (invite.InitialInvoiceId.HasValue)
+        {
+            invoice = await _db.RentInvoices
+                .IgnoreQueryFilters()
+                .FirstAsync(i => i.Id == invite.InitialInvoiceId.Value, cancellationToken);
+        }
+        else
+        {
+            invoice = new RentInvoice
+            {
+                PgOwnerId = invite.PgOwnerId,
+                PropertyId = invite.PropertyId,
+                StayId = stay.Id,
+                BillingMonth = billingMonth,
+                BaseRent = agreedRent,
+                ElectricityCharges = 0m,
+                OtherCharges = otherCharges,
+                LateFee = 0m,
+                Discount = 0m,
+                TotalAmount = totalAmount,
+                AmountPaid = 0m,
+                DueDate = dueDate,
+                Status = _rentService.ComputeInvoiceStatus(totalAmount, 0m, dueDate, today),
+                Property = invite.Property,
+                Stay = stay
+            };
+            _db.RentInvoices.Add(invoice);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
+        var directPayUrl = $"{baseUrl}/pay/{invoice.Id}";
+        string checkoutUrl = invite.CheckoutPaymentUrl ?? directPayUrl;
+
+        if (string.IsNullOrWhiteSpace(invite.GatewayOrderId) &&
+            totalAmount > 0m &&
+            _cashfreeService.IsConfiguredForProperty(invite.Property))
+        {
+            try
+            {
+                var linkId = $"pgms_inv_{invoice.Id}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid():N}"[..36];
+                var purpose = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit
+                    ? $"Initial Rent + Deposit ({invite.Property.Name}, Bed {invite.Bed.BedLabel})"
+                    : $"Initial Rent ({invite.Property.Name}, Bed {invite.Bed.BedLabel})";
+
+                var returnUrl = $"{baseUrl}/onboard/{Uri.EscapeDataString(token)}?payment=returned";
+                var createdLink = await _cashfreeService.CreatePaymentLinkAsync(
+                    invite.Property,
+                    linkId,
+                    totalAmount,
+                    purpose,
+                    guestUser.FullName,
+                    guestUser.Phone,
+                    guestUser.Email,
+                    returnUrl,
+                    cancellationToken);
+
+                invoice.GatewayOrderId = createdLink.LinkId;
+                invite.GatewayOrderId = createdLink.LinkId;
+                checkoutUrl = createdLink.LinkUrl;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Cashfree payment link creation failed for Invite #{InviteId}; falling back to direct pay page.", invite.Id);
+            }
+        }
+
+        invite.GuestEmail = normalizedEmail;
+        invite.AcceptedHouseRules = true;
+        invite.AcceptedHouseRulesAtUtc ??= DateTime.UtcNow;
         invite.GuestStayId = stay.Id;
         invite.InitialInvoiceId = invoice.Id;
         invite.CheckoutPaymentUrl = checkoutUrl;
-        invite.CompletedAt = DateTime.UtcNow;
+        invite.OnboardingStatus = GuestOnboardingStatus.DetailsSubmitted;
+        invite.DetailsSubmittedAtUtc ??= DateTime.UtcNow;
 
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-
-        var waResult = await TrySendRegistrationAndPaymentWhatsAppAsync(
-            stay,
-            invoice,
-            directPayUrl,
-            cancellationToken);
 
         var optionLabel = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit
             ? "First Month Rent + Security Deposit"
@@ -396,45 +800,324 @@ public class GuestOnboardingService : IGuestOnboardingService
             invoice.BillingMonth,
             invoice.TotalAmount,
             optionLabel,
-            checkoutUrl ?? directPayUrl,
+            checkoutUrl,
             directPayUrl,
-            waResult,
-            "Registration complete! Your bed is now active. Pay online now or save your payment link on WhatsApp.",
-            waResult.WhatsappShareUrl);
+            null,
+            "Details saved! Complete payment via Cashfree to activate your stay.",
+            null,
+            invite.OnboardingStatus.ToString());
     }
 
-    private async Task<(GuestStay Stay, RentInvoice Invoice, string? CheckoutUrl, string DirectPayUrl)> ActivateStayAndCreateInitialInvoiceAsync(
-        PgProperty property,
-        Bed bed,
-        string fullName,
-        string email,
-        string phone,
-        string? password,
-        DateOnly? dateOfBirth,
-        DateOnly checkInDate,
-        decimal agreedMonthlyRent,
-        decimal securityDepositAmount,
-        InitialPaymentOption paymentOption,
-        string? gender,
-        string? permanentAddress,
-        string? occupationOrCollege,
-        string? emergencyContactName,
-        string? emergencyContactPhone,
-        string? idProofType,
-        string? idProofNumber,
-        string? idProofUrl,
-        string frontendBaseUrl,
+    public async Task<WebhookActivationResult> ActivateFromCashfreeWebhookAsync(
+        RentInvoice invoice,
+        string? orderId,
+        string paymentId,
+        decimal amountInr,
+        PaymentMode paymentMode,
+        CancellationToken cancellationToken = default)
+    {
+        var roundedAmount = Math.Round(amountInr, 2, MidpointRounding.AwayFromZero);
+
+        var invite = await _db.GuestOnboardingInvites
+            .IgnoreQueryFilters()
+            .Include(i => i.Bed)
+            .Include(i => i.GuestStay)
+            .FirstOrDefaultAsync(i => i.InitialInvoiceId == invoice.Id ||
+                (!string.IsNullOrWhiteSpace(orderId) && i.GatewayOrderId == orderId), cancellationToken);
+
+        // If this invoice is NOT tied to a self-onboarding invite, use standard payment recording
+        if (invite is null)
+        {
+            var standardResult = await _paymentRecorder.RecordCapturedPaymentAsync(
+                invoice, orderId, paymentId, roundedAmount, paymentMode, "Cashfree", cancellationToken);
+
+            return new WebhookActivationResult(
+                true,
+                StatusCodes.Status200OK,
+                standardResult.AlreadyProcessed ? "already_processed" : "captured",
+                null,
+                standardResult.InvoiceId,
+                standardResult.PaymentId,
+                standardResult.Amount,
+                standardResult.InvoiceStatus);
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        var alreadyCaptured = await _db.PaymentTransactions
+            .IgnoreQueryFilters()
+            .AnyAsync(pt => pt.GatewayPaymentId == paymentId, cancellationToken);
+
+        if (alreadyCaptured)
+        {
+            return new WebhookActivationResult(
+                true,
+                StatusCodes.Status200OK,
+                "already_processed",
+                null,
+                invoice.Id,
+                paymentId,
+                roundedAmount,
+                invoice.Status);
+        }
+
+        var expectedBalance = Math.Max(0m, Math.Round(invoice.TotalAmount - invoice.AmountPaid, 2, MidpointRounding.AwayFromZero));
+        if (Math.Abs(roundedAmount - expectedBalance) > 0.01m)
+        {
+            _logger.LogWarning(
+                "Rejected Cashfree webhook for Invoice #{InvoiceId}: paid amount {Paid} does not match expected {Expected}.",
+                invoice.Id, roundedAmount, expectedBalance);
+            return new WebhookActivationResult(
+                false,
+                StatusCodes.Status400BadRequest,
+                "amount_mismatch",
+                $"Payment amount INR {roundedAmount:F2} does not match expected invoice amount INR {expectedBalance:F2}.",
+                invoice.Id,
+                paymentId,
+                roundedAmount,
+                invoice.Status);
+        }
+
+        await LockBedRowAsync(invite.BedId, cancellationToken);
+
+        _db.PaymentTransactions.Add(new PaymentTransaction
+        {
+            PgOwnerId = invoice.PgOwnerId,
+            PropertyId = invoice.PropertyId,
+            InvoiceId = invoice.Id,
+            GatewayOrderId = string.IsNullOrWhiteSpace(orderId) ? invoice.GatewayOrderId : orderId.Trim(),
+            GatewayPaymentId = paymentId.Trim(),
+            Amount = roundedAmount,
+            PaymentMode = paymentMode,
+            ApprovalStatus = PaymentApprovalStatus.Approved,
+            PaidAt = DateTime.UtcNow
+        });
+
+        invoice.AmountPaid = Math.Round(invoice.AmountPaid + roundedAmount, 2, MidpointRounding.AwayFromZero);
+        invoice.Status = _rentService.ComputeInvoiceStatus(
+            invoice.TotalAmount,
+            invoice.AmountPaid,
+            invoice.DueDate,
+            _rentService.GetBillingToday());
+
+        invite.PaymentReceivedAmount = Math.Round(invite.PaymentReceivedAmount + roundedAmount, 2, MidpointRounding.AwayFromZero);
+        invite.PaidAtUtc ??= DateTime.UtcNow;
+
+        bool refundFlagged = false;
+        if (invite.OnboardingStatus is GuestOnboardingStatus.Cancelled or GuestOnboardingStatus.Expired)
+        {
+            invite.RefundRequired = true;
+            invite.RefundReason = $"Payment {paymentId} (INR {roundedAmount:F2}) arrived after invite was {invite.OnboardingStatus}. Manual refund required.";
+            refundFlagged = true;
+        }
+        else
+        {
+            if (invite.GuestStay is not null)
+            {
+                invite.GuestStay.StayStatus = GuestStayStatus.Active;
+                invite.GuestStay.IsActive = true;
+            }
+            invite.Bed.Status = BedStatus.Occupied;
+            invite.OnboardingStatus = GuestOnboardingStatus.Active;
+            invite.CompletedAt ??= DateTime.UtcNow;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new WebhookActivationResult(
+            true,
+            StatusCodes.Status200OK,
+            refundFlagged ? "refund_flagged" : "captured",
+            null,
+            invoice.Id,
+            paymentId,
+            roundedAmount,
+            invoice.Status,
+            refundFlagged);
+    }
+
+    public async Task<int> ExpireOverdueHoldsAsync(CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var overdue = await _db.GuestOnboardingInvites
+            .IgnoreQueryFilters()
+            .Include(i => i.Bed)
+            .Where(i =>
+                i.ExpiresAtUtc <= now &&
+                (i.OnboardingStatus == GuestOnboardingStatus.LinkSent ||
+                 i.OnboardingStatus == GuestOnboardingStatus.Opened ||
+                 i.OnboardingStatus == GuestOnboardingStatus.DetailsSubmitted))
+            .ToListAsync(cancellationToken);
+
+        if (overdue.Count == 0)
+        {
+            return 0;
+        }
+
+        foreach (var invite in overdue)
+        {
+            ExpireInviteCore(invite, now);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return overdue.Count;
+    }
+
+    private async Task<bool> ExpireInviteIfPastDueAsync(GuestOnboardingInvite invite, CancellationToken cancellationToken)
+    {
+        if (invite.OnboardingStatus is not (GuestOnboardingStatus.LinkSent or GuestOnboardingStatus.Opened or GuestOnboardingStatus.DetailsSubmitted))
+        {
+            return invite.OnboardingStatus == GuestOnboardingStatus.Expired;
+        }
+
+        if (invite.ExpiresAtUtc > DateTime.UtcNow)
+        {
+            return false;
+        }
+
+        ExpireInviteCore(invite, DateTime.UtcNow);
+        await _db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private static void ExpireInviteCore(GuestOnboardingInvite invite, DateTime now)
+    {
+        invite.OnboardingStatus = GuestOnboardingStatus.Expired;
+        invite.ExpiredAtUtc ??= now;
+
+        if (invite.PaymentReceivedAmount > 0m || invite.PaidAtUtc.HasValue)
+        {
+            invite.RefundRequired = true;
+            invite.RefundReason ??= $"Hold expired after payment of INR {invite.PaymentReceivedAmount:F2} was received. Refund required.";
+        }
+
+        if (invite.Bed.Status == BedStatus.Reserved)
+        {
+            invite.Bed.Status = BedStatus.Vacant;
+        }
+    }
+
+    private async Task ReleaseExpiredHoldOnBedIfAnyAsync(Bed bed, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var expiredActive = await _db.GuestOnboardingInvites
+            .IgnoreQueryFilters()
+            .Include(i => i.Bed)
+            .Where(i => i.BedId == bed.Id &&
+                i.ExpiresAtUtc <= now &&
+                (i.OnboardingStatus == GuestOnboardingStatus.LinkSent ||
+                 i.OnboardingStatus == GuestOnboardingStatus.Opened ||
+                 i.OnboardingStatus == GuestOnboardingStatus.DetailsSubmitted))
+            .ToListAsync(cancellationToken);
+
+        if (expiredActive.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var inv in expiredActive)
+        {
+            ExpireInviteCore(inv, now);
+        }
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EnsureNoActiveBookingOrInviteAsync(Bed bed, CancellationToken cancellationToken)
+    {
+        var hasPendingBooking = await _db.AdvanceBookings.AnyAsync(ab =>
+            ab.BedId == bed.Id &&
+            (ab.BookingStatus == BookingStatus.Pending || ab.BookingStatus == BookingStatus.Confirmed),
+            cancellationToken);
+
+        if (hasPendingBooking)
+        {
+            throw new InvalidOperationException($"Bed '{bed.BedLabel}' already has an active advance booking.");
+        }
+
+        var hasActiveInvite = await _db.GuestOnboardingInvites.AnyAsync(i =>
+            i.BedId == bed.Id &&
+            (i.OnboardingStatus == GuestOnboardingStatus.LinkSent ||
+             i.OnboardingStatus == GuestOnboardingStatus.Opened ||
+             i.OnboardingStatus == GuestOnboardingStatus.DetailsSubmitted ||
+             i.OnboardingStatus == GuestOnboardingStatus.Paid),
+            cancellationToken);
+
+        if (hasActiveInvite)
+        {
+            throw new InvalidOperationException($"Bed '{bed.BedLabel}' is already held by an active onboarding invite.");
+        }
+    }
+
+    private async Task LockBedRowAsync(int bedId, CancellationToken cancellationToken)
+    {
+        if (_db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"Beds\" WHERE \"Id\" = {bedId} FOR UPDATE",
+                cancellationToken);
+        }
+    }
+
+    private async Task<GuestOnboardingInvite?> FindPublicInviteByTokenAsync(
+        string token,
+        bool asNoTracking,
         CancellationToken cancellationToken)
     {
-        var normalizedEmail = email.Trim().ToLowerInvariant();
-        var trimmedPhone = phone.Trim();
-        var trimmedName = fullName.Trim();
+        var trimmed = (token ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return null;
+        }
 
-        var existingUser = await _db.Users
+        var tokenHash = OnboardingSecurityHelper.HashToken(trimmed);
+        IQueryable<GuestOnboardingInvite> query = _db.GuestOnboardingInvites
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, cancellationToken);
+            .Include(i => i.Property)
+            .Include(i => i.Unit)
+                .ThenInclude(u => u.Floor)
+            .Include(i => i.Unit)
+                .ThenInclude(u => u.Beds)
+            .Include(i => i.Bed)
+            .Include(i => i.GuestStay)
+                .ThenInclude(s => s!.GuestUser);
 
-        User guestUser;
+        if (asNoTracking)
+        {
+            query = query.AsNoTracking();
+        }
+
+        return await query.FirstOrDefaultAsync(
+            i => i.TokenHash == tokenHash || i.OnboardingToken == trimmed,
+            cancellationToken);
+    }
+
+    private async Task<User> ResolveOrCreateGuestUserAsync(
+        PgProperty property,
+        string fullName,
+        string? normalizedEmail,
+        string normalizedPhone,
+        DateOnly? dateOfBirth,
+        CancellationToken cancellationToken)
+    {
+        User? existingUser = null;
+        if (!string.IsNullOrWhiteSpace(normalizedEmail))
+        {
+            existingUser = await _db.Users
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, cancellationToken);
+        }
+
+        if (existingUser is null)
+        {
+            existingUser = await _db.Users
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(u =>
+                    u.Role == UserRole.Guest &&
+                    u.ParentOwnerId == property.OwnerId &&
+                    u.Phone == normalizedPhone, cancellationToken);
+        }
+
         if (existingUser is not null)
         {
             if (existingUser.Role != UserRole.Guest || existingUser.ParentOwnerId != property.OwnerId)
@@ -451,153 +1134,77 @@ public class GuestOnboardingService : IGuestOnboardingService
                 throw new InvalidOperationException("This guest already has an active stay.");
             }
 
-            guestUser = existingUser;
-            guestUser.FullName = trimmedName;
-            guestUser.Phone = trimmedPhone;
-            guestUser.DateOfBirth ??= dateOfBirth;
-            guestUser.PropertyId = property.Id;
-            guestUser.IsActive = true;
-        }
-        else
-        {
-            var rawPassword = string.IsNullOrWhiteSpace(password)
-                ? $"Pg@{new string(trimmedPhone.Where(char.IsDigit).TakeLast(6).ToArray()).PadLeft(6, '0')}"
-                : password.Trim();
-
-            guestUser = new User
+            existingUser.FullName = fullName.Trim();
+            existingUser.Phone = normalizedPhone;
+            if (!string.IsNullOrWhiteSpace(normalizedEmail))
             {
-                FullName = trimmedName,
-                Email = normalizedEmail,
-                Phone = trimmedPhone,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(rawPassword),
-                Role = UserRole.Guest,
-                ParentOwnerId = property.OwnerId,
-                PropertyId = property.Id,
-                DateOfBirth = dateOfBirth,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow
-            };
-            _db.Users.Add(guestUser);
-            await _db.SaveChangesAsync(cancellationToken);
+                existingUser.Email = normalizedEmail;
+            }
+            existingUser.DateOfBirth ??= dateOfBirth;
+            existingUser.PropertyId = property.Id;
+            existingUser.IsActive = true;
+            return existingUser;
         }
 
-        var roundedRent = Math.Round(agreedMonthlyRent, 2, MidpointRounding.AwayFromZero);
-        var roundedDeposit = Math.Round(securityDepositAmount, 2, MidpointRounding.AwayFromZero);
-
-        var stay = new GuestStay
+        var guestUser = new User
         {
-            PgOwnerId = property.OwnerId,
+            FullName = fullName.Trim(),
+            Email = normalizedEmail,
+            Phone = normalizedPhone,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N")),
+            Role = UserRole.Guest,
+            ParentOwnerId = property.OwnerId,
             PropertyId = property.Id,
-            GuestUserId = guestUser.Id,
-            BedId = bed.Id,
-            CheckInDate = checkInDate,
-            AgreedMonthlyRent = roundedRent,
-            DepositPaid = paymentOption == InitialPaymentOption.RentAndDeposit ? roundedDeposit : 0m,
-            IdProofType = TrimToNull(idProofType),
-            IdProofNumber = TrimToNull(idProofNumber),
-            IdProofUrl = TrimToNull(idProofUrl),
-            Gender = TrimToNull(gender),
-            PermanentAddress = TrimToNull(permanentAddress),
-            OccupationOrCollege = TrimToNull(occupationOrCollege),
-            EmergencyContactName = TrimToNull(emergencyContactName),
-            EmergencyContactPhone = TrimToNull(emergencyContactPhone),
-            InitialPaymentOption = paymentOption,
-            StayStatus = GuestStayStatus.Active,
+            DateOfBirth = dateOfBirth,
             IsActive = true,
             CreatedAt = DateTime.UtcNow
         };
-
-        bed.Status = BedStatus.Occupied;
-        _db.GuestStays.Add(stay);
+        _db.Users.Add(guestUser);
         await _db.SaveChangesAsync(cancellationToken);
-
-        var billingMonth = _rentService.FormatBillingMonth(checkInDate.Year, checkInDate.Month);
-        var otherCharges = paymentOption == InitialPaymentOption.RentAndDeposit ? roundedDeposit : 0m;
-        var totalAmount = _rentService.CalculateInvoiceTotal(roundedRent, 0m, otherCharges, 0m, 0m);
-        var today = _rentService.GetBillingToday();
-        var dueDate = checkInDate.AddDays(3);
-
-        var invoice = new RentInvoice
-        {
-            PgOwnerId = property.OwnerId,
-            PropertyId = property.Id,
-            StayId = stay.Id,
-            BillingMonth = billingMonth,
-            BaseRent = roundedRent,
-            ElectricityCharges = 0m,
-            OtherCharges = otherCharges,
-            LateFee = 0m,
-            Discount = 0m,
-            TotalAmount = totalAmount,
-            AmountPaid = 0m,
-            DueDate = dueDate,
-            Status = _rentService.ComputeInvoiceStatus(totalAmount, 0m, dueDate, today),
-            Property = property,
-            Stay = stay
-        };
-
-        _db.RentInvoices.Add(invoice);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        var directPayUrl = $"{frontendBaseUrl}/pay/{invoice.Id}";
-        string? checkoutUrl = directPayUrl;
-
-        if (totalAmount > 0m && _cashfreeService.IsConfigured)
-        {
-            try
-            {
-                var linkId = $"pgms_inv_{invoice.Id}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid():N}"[..36];
-                var purpose = paymentOption == InitialPaymentOption.RentAndDeposit
-                    ? $"Initial Rent + Security Deposit ({property.Name}, Bed {bed.BedLabel})"
-                    : $"Initial Monthly Rent ({property.Name}, Bed {bed.BedLabel})";
-
-                var returnUrl = $"{directPayUrl}?link_id={{link_id}}";
-                var createdLink = await _cashfreeService.CreatePaymentLinkAsync(
-                    property,
-                    linkId,
-                    totalAmount,
-                    purpose,
-                    guestUser.FullName,
-                    guestUser.Phone,
-                    guestUser.Email,
-                    returnUrl,
-                    cancellationToken);
-
-                invoice.GatewayOrderId = createdLink.LinkId;
-                checkoutUrl = createdLink.LinkUrl;
-                await _db.SaveChangesAsync(cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Cashfree payment link creation failed for Invoice #{InvoiceId}; falling back to direct checkout URL.", invoice.Id);
-            }
-        }
-
-        stay.Property = property;
-        stay.Bed = bed;
-        stay.GuestUser = guestUser;
-        invoice.Property = property;
-        invoice.Stay = stay;
-
-        return (stay, invoice, checkoutUrl, directPayUrl);
+        return guestUser;
     }
 
     private async Task<WhatsAppDispatchResponseDto> SendInviteWelcomeWhatsAppAsync(
         GuestOnboardingInvite invite,
+        string rawToken,
         string frontendBaseUrl,
         CancellationToken cancellationToken)
     {
-        var onboardUrl = $"{frontendBaseUrl.TrimEnd('/')}/onboard/{invite.OnboardingToken}";
+        var onboardUrl = $"{frontendBaseUrl.TrimEnd('/')}/onboard/{rawToken}";
         var message = BuildOnboardingInviteMessage(invite, onboardUrl);
         var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(invite.WhatsAppNumber, message);
+        var waOpts = _whatsAppOptions.CurrentValue;
 
         try
         {
-            var result = await _whatsAppService.SendTextMessageAsync(
-                invite.WhatsAppNumber,
-                message,
-                allowTemplateFallback: true,
-                cancellationToken: cancellationToken);
+            NotificationDeliveryResult result;
+            if (!waOpts.IsWaLinkProvider &&
+                waOpts.Enabled &&
+                !string.IsNullOrWhiteSpace(waOpts.PhoneNumberId) &&
+                !string.IsNullOrWhiteSpace(waOpts.AccessToken))
+            {
+                var templateName = string.IsNullOrWhiteSpace(waOpts.OnboardingTemplateName)
+                    ? waOpts.DefaultTemplateName
+                    : waOpts.OnboardingTemplateName;
+                var templateLang = string.IsNullOrWhiteSpace(waOpts.OnboardingTemplateLanguage)
+                    ? waOpts.DefaultTemplateLanguage
+                    : waOpts.OnboardingTemplateLanguage;
+
+                result = await _whatsAppService.SendTemplateMessageAsync(
+                    invite.WhatsAppNumber,
+                    templateName,
+                    templateLang,
+                    new[] { invite.GuestName, invite.Property.Name, $"{invite.Unit.Name}-{invite.Bed.BedLabel}", onboardUrl },
+                    cancellationToken);
+            }
+            else
+            {
+                result = await _whatsAppService.SendTextMessageAsync(
+                    invite.WhatsAppNumber,
+                    message,
+                    allowTemplateFallback: true,
+                    cancellationToken: cancellationToken);
+            }
 
             return new WhatsAppDispatchResponseDto(
                 result.Success,
@@ -646,7 +1253,7 @@ public class GuestOnboardingService : IGuestOnboardingService
                 GuestId = guest.Id,
                 Type = CommunicationType.Welcome,
                 Channel = CommunicationChannel.WhatsApp,
-                MessageBody = message.Length > 2000 ? message[..2000] : message,
+                MessageBody = message,
                 Status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
                 SentAt = DateTime.UtcNow
             });
@@ -673,7 +1280,7 @@ public class GuestOnboardingService : IGuestOnboardingService
     }
 
     public static string BuildOnboardingInviteMessage(GuestOnboardingInvite invite, string onboardingUrl) =>
-        $"Welcome to {invite.Property.Name}, {invite.GuestName}! Your bed ({invite.Unit.Name}-{invite.Bed.BedLabel}) is reserved. Please complete your registration here: {onboardingUrl}";
+        $"Welcome to {invite.Property.Name}, {invite.GuestName}! Your bed ({invite.Unit.Name}-{invite.Bed.BedLabel}) is held for 48 hours. Please complete your registration here: {onboardingUrl}";
 
     public static string BuildPaymentShareMessage(
         string propertyName,
@@ -683,15 +1290,74 @@ public class GuestOnboardingService : IGuestOnboardingService
         string directPayUrl) =>
         $"PG Payment Link - {propertyName} (Room {roomNumber}-{bedLabel}): Total Amount Payable INR {amount:F2}. Complete your payment online here: {directPayUrl}";
 
+    public static PublicOnboardingInviteDetailDto BuildPublicInviteDetailDto(
+        GuestOnboardingInvite invite,
+        string resolvedBaseUrl)
+    {
+        var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
+        var guestPhone = invite.GuestStay?.GuestUser?.Phone ?? invite.WhatsAppNumber;
+        var directPayPageUrl = invite.InitialInvoiceId.HasValue
+            ? $"{resolvedBaseUrl}/pay/{invite.InitialInvoiceId.Value}"
+            : null;
+        var whatsappShareUrl = directPayPageUrl is not null
+            ? WhatsAppLinkHelper.BuildWhatsAppLink(
+                guestPhone,
+                BuildPaymentShareMessage(invite.Property.Name, invite.Unit.Name, invite.Bed.BedLabel, payable, directPayPageUrl))
+            : null;
+
+        var houseRules = string.IsNullOrWhiteSpace(invite.Property.HouseRules)
+            ? OnboardingSecurityHelper.DefaultHouseRulesText
+            : invite.Property.HouseRules;
+
+        return new PublicOnboardingInviteDetailDto(
+            invite.Property.Name,
+            invite.Property.Address,
+            invite.Property.City,
+            invite.Unit.Name,
+            PropertyLayoutHelper.GetSharingLabel(invite.Unit.HasBeds, invite.Unit.Beds.Count),
+            invite.Unit.IsAc,
+            invite.Unit.HasAttachedBathroom,
+            invite.Bed.BedLabel,
+            invite.GuestName,
+            invite.WhatsAppNumber,
+            invite.CheckInDate,
+            invite.AgreedMonthlyRent,
+            invite.SecurityDepositAmount,
+            invite.InitialPaymentOption,
+            payable,
+            invite.OnboardingStatus.ToString(),
+            invite.InitialInvoiceId,
+            invite.CheckoutPaymentUrl,
+            directPayPageUrl,
+            guestPhone,
+            whatsappShareUrl,
+            houseRules,
+            invite.ExpiresAtUtc,
+            invite.OtpVerifiedAtUtc.HasValue,
+            invite.Unit.Floor?.Label,
+            invite.Unit.HasBalcony,
+            invite.RefundRequired,
+            invite.RefundReason);
+    }
+
     public static GuestOnboardingInviteDto ToInviteDto(
         GuestOnboardingInvite invite,
         string frontendBaseUrl,
-        WhatsAppDispatchResponseDto? dispatch = null)
+        WhatsAppDispatchResponseDto? dispatch = null,
+        string? rawToken = null)
     {
         var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
-        var onboardingUrl = $"{frontendBaseUrl.TrimEnd('/')}/onboard/{invite.OnboardingToken}";
-        var inviteMessage = BuildOnboardingInviteMessage(invite, onboardingUrl);
-        var whatsappShareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(invite.WhatsAppNumber, inviteMessage);
+        var effectiveRawToken = !string.IsNullOrWhiteSpace(rawToken) ? rawToken : invite.OnboardingToken;
+        var onboardingUrl = !string.IsNullOrWhiteSpace(effectiveRawToken)
+            ? $"{frontendBaseUrl.TrimEnd('/')}/onboard/{effectiveRawToken}"
+            : string.Empty;
+        var whatsappShareUrl = !string.IsNullOrWhiteSpace(onboardingUrl)
+            ? WhatsAppLinkHelper.BuildWhatsAppLink(invite.WhatsAppNumber, BuildOnboardingInviteMessage(invite, onboardingUrl))
+            : null;
+
+        var sharingLabel = invite.Unit.Beds.Count > 0
+            ? PropertyLayoutHelper.GetSharingLabel(invite.Unit.HasBeds, invite.Unit.Beds.Count)
+            : null;
 
         return new GuestOnboardingInviteDto(
             invite.Id,
@@ -710,7 +1376,6 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.SecurityDepositAmount,
             invite.InitialPaymentOption,
             payable,
-            invite.OnboardingToken,
             onboardingUrl,
             invite.OnboardingStatus,
             invite.GuestStayId,
@@ -719,7 +1384,18 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.CreatedAt,
             invite.CompletedAt,
             dispatch,
-            whatsappShareUrl);
+            whatsappShareUrl,
+            invite.ExpiresAtUtc,
+            invite.OpenedAtUtc,
+            invite.DetailsSubmittedAtUtc,
+            invite.PaidAtUtc,
+            invite.ExpiredAtUtc,
+            invite.CancelledAtUtc,
+            invite.PaymentReceivedAmount,
+            invite.RefundRequired,
+            invite.RefundReason,
+            invite.Unit.Floor?.Label,
+            sharingLabel);
     }
 
     private static decimal ComputeInitialPayable(
@@ -746,6 +1422,6 @@ public class GuestOnboardingService : IGuestOnboardingService
             : "http://localhost:3000";
     }
 
-    private static string? TrimToNull(string? val) =>
-        string.IsNullOrWhiteSpace(val) ? null : val.Trim();
+    private static string? TrimToNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

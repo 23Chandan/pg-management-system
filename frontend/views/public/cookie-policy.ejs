@@ -1,0 +1,151 @@
+<%- include('../partials/head') %>
+<%- include('../partials/navbar') %>
+
+<div class="container py-4 py-md-5">
+    <%- include('../partials/alerts') %>
+
+    <div class="login-hero p-4 p-md-5 mb-4 shadow-sm">
+        <div class="row align-items-center g-3">
+            <div class="col-lg-8">
+                <span class="badge bg-white text-primary mb-2 px-3 py-2">Legal &amp; Compliance</span>
+                <h1 class="h2 fw-bold mb-2">Cookie Policy</h1>
+                <p class="opacity-75 mb-0">
+                    Clear explanation of how [Company/App Name] uses cookies and browser storage to keep sessions secure and remember your preferences.
+                </p>
+            </div>
+            <div class="col-lg-4 text-lg-end">
+                <div class="d-inline-flex align-items-center gap-2 bg-white bg-opacity-10 border border-white border-opacity-25 rounded-3 px-3 py-2 small">
+                    <i class="bi bi-calendar-check"></i>
+                    <span>Last Updated: <strong>December 12, 2026</strong></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 align-items-start">
+        <div class="col-lg-3 d-none d-lg-block">
+            <div class="panel-card p-3 position-sticky" style="top: 84px;">
+                <div class="kpi-label mb-2 px-2">On This Page</div>
+                <nav class="nav flex-column gap-1 small">
+                    <a class="nav-link py-1 px-2 rounded" href="#what-are-cookies">1. What Are Cookies</a>
+                    <a class="nav-link py-1 px-2 rounded" href="#types-of-cookies">2. Types of Cookies We Use</a>
+                    <a class="nav-link py-1 px-2 rounded" href="#manage-cookies">3. How to Manage Cookies</a>
+                    <a class="nav-link py-1 px-2 rounded" href="#updates">4. Updates to This Policy</a>
+                </nav>
+            </div>
+        </div>
+
+        <div class="col-lg-9">
+            <div class="panel-card p-4 p-md-5">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-3 mb-4 border-bottom small text-muted">
+                    <span><i class="bi bi-cookie me-1 text-primary"></i>Effective Date: December 12, 2026</span>
+                    <span>Last Updated: December 12, 2026</span>
+                </div>
+
+                <section id="what-are-cookies" class="mb-4 pb-3 border-bottom">
+                    <h2 class="h5 fw-bold mb-3">1. What Are Cookies</h2>
+                    <p class="text-muted mb-0">
+                        Cookies are small text files stored on your browser or device when you visit a website. Alongside cookies, modern web applications also use browser storage mechanisms (such as <code>localStorage</code>) to remember interface settings without sending unnecessary data over the network. <strong>[Company/App Name]</strong> uses strictly scoped cookies and local storage primarily for secure authentication, transient workflow alerts, and theme preferences.
+                    </p>
+                </section>
+
+                <section id="types-of-cookies" class="mb-4 pb-3 border-bottom">
+                    <h2 class="h5 fw-bold mb-3">2. Types of Cookies We Use</h2>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4">
+                            <div class="p-3 rounded-3 h-100" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
+                                <span class="badge bg-success-subtle text-success mb-2">Always Active</span>
+                                <h3 class="h6 fw-bold mb-1">Essential Cookies</h3>
+                                <p class="small text-muted mb-0">
+                                    Required for user sign-in, HTTP-only JWT session management, role access control, flash status alerts, and payment/onboarding confirmations. The portal cannot function securely without them.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="p-3 rounded-3 h-100" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
+                                <span class="badge bg-primary-subtle text-primary mb-2">Functional</span>
+                                <h3 class="h6 fw-bold mb-1">Preferences</h3>
+                                <p class="small text-muted mb-0">
+                                    Remember your chosen appearance mode (Light, Dark, or Auto/System) and dashboard sidebar collapse state across visits via browser local storage.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="p-3 rounded-3 h-100" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
+                                <span class="badge bg-secondary-subtle text-secondary mb-2">Optional</span>
+                                <h3 class="h6 fw-bold mb-1">Analytics</h3>
+                                <p class="small text-muted mb-0">
+                                    Used only if enabled by [Company/App Name] to understand aggregated page performance, feature adoption, and error diagnostics so we can improve reliability.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle small mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Name / Key</th>
+                                    <th>Category</th>
+                                    <th>Purpose</th>
+                                    <th>Retention</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><code>pgms_token</code></td>
+                                    <td>Essential (HTTP-only Cookie)</td>
+                                    <td>Authenticates your active session securely with the API.</td>
+                                    <td>10 minutes (refreshed while active)</td>
+                                </tr>
+                                <tr>
+                                    <td><code>pgms_admin_owner_id</code></td>
+                                    <td>Essential (HTTP-only Cookie)</td>
+                                    <td>Stores SuperAdmin owner-scope selection during console sessions.</td>
+                                    <td>Session / 10 minutes</td>
+                                </tr>
+                                <tr>
+                                    <td><code>pgms_flash</code> &amp; receipt/share cookies</td>
+                                    <td>Essential (HTTP-only Cookie)</td>
+                                    <td>Displays one-time status alerts, payment confirmations, and WhatsApp share prompts after redirects.</td>
+                                    <td>1&ndash;5 minutes (cleared on read)</td>
+                                </tr>
+                                <tr>
+                                    <td><code>pg_theme</code> &amp; <code>pgmsSidebarCollapsed</code></td>
+                                    <td>Preferences (<code>localStorage</code>)</td>
+                                    <td>Persists Light/Dark/System theme selection and desktop sidebar layout preference.</td>
+                                    <td>Until cleared by user</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section id="manage-cookies" class="mb-4 pb-3 border-bottom">
+                    <h2 class="h5 fw-bold mb-3">3. How to Manage or Disable Cookies</h2>
+                    <p class="text-muted">
+                        You can view, block, or delete cookies at any time through your web browser settings (typically found under <em>Privacy &amp; Security</em> in Chrome, Edge, Firefox, or Safari).
+                    </p>
+                    <div class="alert alert-info small mb-0">
+                        <i class="bi bi-info-circle me-2"></i>
+                        <strong>Please note:</strong> Blocking essential HTTP-only session cookies (such as <code>pgms_token</code>) will prevent you from signing in or staying authenticated in the PGMS portal.
+                    </div>
+                </section>
+
+                <section id="updates">
+                    <h2 class="h5 fw-bold mb-3">4. Updates to This Policy</h2>
+                    <p class="text-muted mb-3">
+                        We may revise this Cookie Policy whenever we introduce new cookies, storage keys, or third-party integrations. Check the &ldquo;Last Updated&rdquo; date at the top of this page to see when it was most recently updated. If you have questions, please contact <strong>[Support Email]</strong> or visit our <a href="/contact">Contact page</a>.
+                    </p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="/privacy-policy" class="btn btn-outline-primary btn-sm">Read Privacy Policy</a>
+                        <a href="/terms" class="btn btn-outline-secondary btn-sm">Read Terms of Service</a>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/footer') %>

@@ -128,6 +128,10 @@ public class PropertiesController : ControllerBase
             Gstin = request.Gstin?.Trim(),
             RazorpayKeyId = request.RazorpayKeyId?.Trim(),
             RazorpayKeySecret = request.RazorpayKeySecret?.Trim(),
+            CashfreeAppId = request.CashfreeAppId?.Trim(),
+            CashfreeSecretKey = request.CashfreeSecretKey?.Trim(),
+            CashfreeWebhookSecret = request.CashfreeWebhookSecret?.Trim(),
+            HouseRules = string.IsNullOrWhiteSpace(request.HouseRules) ? null : request.HouseRules.Trim(),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -200,6 +204,22 @@ public class PropertiesController : ControllerBase
         if (request.RazorpayKeySecret is not null)
         {
             property.RazorpayKeySecret = request.RazorpayKeySecret.Trim();
+        }
+        if (request.CashfreeAppId is not null)
+        {
+            property.CashfreeAppId = request.CashfreeAppId.Trim();
+        }
+        if (request.CashfreeSecretKey is not null)
+        {
+            property.CashfreeSecretKey = request.CashfreeSecretKey.Trim();
+        }
+        if (request.CashfreeWebhookSecret is not null)
+        {
+            property.CashfreeWebhookSecret = request.CashfreeWebhookSecret.Trim();
+        }
+        if (request.HouseRules is not null)
+        {
+            property.HouseRules = string.IsNullOrWhiteSpace(request.HouseRules) ? null : request.HouseRules.Trim();
         }
 
         await _db.SaveChangesAsync(ct);

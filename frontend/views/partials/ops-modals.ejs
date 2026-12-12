@@ -20,7 +20,9 @@
                 agreedMonthlyRent: g.activeStay.agreedMonthlyRent,
                 depositPaid: g.activeStay.depositPaid,
                 idProofType: g.activeStay.idProofType || null,
+                idProofLast4: g.activeStay.idProofLast4 || null,
                 idProofNumber: g.activeStay.idProofNumber || null,
+                idProofFileKey: g.activeStay.idProofFileKey || null,
                 idProofUrl: g.activeStay.idProofUrl || null,
                 emergencyContactName: g.activeStay.emergencyContactName || null,
                 emergencyContactPhone: g.activeStay.emergencyContactPhone || null,
@@ -158,8 +160,8 @@
                     <input type="text" name="phone" class="form-control" placeholder="Required for new guest" />
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label small fw-semibold">Portal Password (optional)</label>
-                    <input type="password" name="password" class="form-control" placeholder="Min 6 chars (auto-generated if blank)" />
+                    <label class="form-label small fw-semibold">ID Proof Number (Last 4 / Masked)</label>
+                    <input type="text" name="idProofNumber" class="form-control" placeholder="Last 4 digits / Passport / PAN" />
                 </div>
                 <div class="col-md-4">
                     <label class="form-label small fw-semibold">Check-In Date</label>
@@ -173,11 +175,7 @@
                     <label class="form-label small fw-semibold">Deposit Paid (INR)</label>
                     <input type="number" step="0.01" min="0" name="depositPaid" class="form-control" />
                 </div>
-                <div class="col-md-6">
-                    <label class="form-label small fw-semibold">ID Proof Number</label>
-                    <input type="text" name="idProofNumber" class="form-control" placeholder="Aadhaar / Passport / PAN" />
-                </div>
-                <div class="col-md-6">
+                <div class="col-md-12">
                     <label class="form-label small fw-semibold">Registration Payment Amount (INR)</label>
                     <input type="number" step="0.01" min="0" name="registrationPaymentAmount" class="form-control" placeholder="Defaults to Deposit" />
                 </div>
@@ -225,8 +223,8 @@
                     <input type="text" name="phone" class="form-control" />
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label small fw-semibold">Portal Password (optional)</label>
-                    <input type="password" name="password" class="form-control" placeholder="Min 6 chars" />
+                    <label class="form-label small fw-semibold">ID Proof (Last 4 / Passport / PAN)</label>
+                    <input type="text" name="idProofNumber" class="form-control" placeholder="Last 4 digits only for Aadhaar" />
                 </div>
                 <div class="col-md-4">
                     <label class="form-label small fw-semibold">Check-In Date</label>
@@ -240,11 +238,7 @@
                     <label class="form-label small fw-semibold">Deposit Paid (INR)</label>
                     <input type="number" step="0.01" min="0" name="depositPaid" class="form-control" />
                 </div>
-                <div class="col-md-8">
-                    <label class="form-label small fw-semibold">ID Proof Number</label>
-                    <input type="text" name="idProofNumber" class="form-control" />
-                </div>
-                <div class="col-md-4 d-flex align-items-end">
+                <div class="col-md-12 d-flex align-items-end">
                     <div class="form-check mb-2">
                         <input class="form-check-input" type="checkbox" name="markBookingPaymentPaid" id="markBookingPaidCheck" checked />
                         <label class="form-check-label small" for="markBookingPaidCheck">Mark token paid</label>

@@ -527,12 +527,21 @@ namespace PgManagement.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AcceptedHouseRules")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("AcceptedHouseRulesAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal>("AgreedMonthlyRent")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
                     b.Property<int>("BedId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateOnly>("CheckInDate")
                         .HasColumnType("date");
@@ -549,6 +558,23 @@ namespace PgManagement.Api.Migrations
 
                     b.Property<int?>("CreatedByUserId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("DetailsSubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ExpiredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GatewayOrderId")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("GuestEmail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("GuestName")
                         .IsRequired()
@@ -572,9 +598,31 @@ namespace PgManagement.Api.Migrations
                         .HasColumnType("character varying(32)");
 
                     b.Property<string>("OnboardingToken")
-                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTime?>("OpenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OtpAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OtpCodeHash")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("OtpExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("OtpVerifiedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PaidAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("PaymentReceivedAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<int>("PgOwnerId")
                         .HasColumnType("integer");
@@ -582,9 +630,21 @@ namespace PgManagement.Api.Migrations
                     b.Property<int>("PropertyId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("RefundReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("RefundRequired")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal>("SecurityDepositAmount")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<int>("UnitId")
                         .HasColumnType("integer");
@@ -596,16 +656,22 @@ namespace PgManagement.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BedId");
+                    b.HasIndex("BedId")
+                        .IsUnique()
+                        .HasFilter("\"OnboardingStatus\" IN ('LinkSent', 'Opened', 'DetailsSubmitted', 'Paid')");
+
+                    b.HasIndex("GatewayOrderId");
 
                     b.HasIndex("GuestStayId");
 
                     b.HasIndex("InitialInvoiceId");
 
-                    b.HasIndex("OnboardingToken")
-                        .IsUnique();
+                    b.HasIndex("OnboardingToken");
 
                     b.HasIndex("PropertyId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
 
                     b.HasIndex("UnitId");
 
@@ -671,6 +737,14 @@ namespace PgManagement.Api.Migrations
 
                     b.Property<int>("GuestUserId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("IdProofFileKey")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)");
+
+                    b.Property<string>("IdProofLast4")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
 
                     b.Property<string>("IdProofNumber")
                         .HasMaxLength(100)
@@ -1010,6 +1084,18 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<string>("CashfreeAppId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("CashfreeSecretKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CashfreeWebhookSecret")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("City")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1021,6 +1107,10 @@ namespace PgManagement.Api.Migrations
                     b.Property<string>("Gstin")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("HouseRules")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1456,7 +1546,6 @@ namespace PgManagement.Api.Migrations
                         .HasColumnType("date");
 
                     b.Property<string>("Email")
-                        .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
@@ -1469,6 +1558,16 @@ namespace PgManagement.Api.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<DateTime?>("LastActivityAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OtpAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OtpCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("OtpExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("ParentOwnerId")
@@ -1500,9 +1599,12 @@ namespace PgManagement.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"Email\" IS NOT NULL");
 
                     b.HasIndex("ParentOwnerId");
+
+                    b.HasIndex("Phone");
 
                     b.HasIndex("PropertyId");
 

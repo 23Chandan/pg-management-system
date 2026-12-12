@@ -125,13 +125,15 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(u => u.Id);
             entity.Property(u => u.FullName).HasMaxLength(150).IsRequired();
-            entity.Property(u => u.Email).HasMaxLength(200).IsRequired();
+            entity.Property(u => u.Email).HasMaxLength(200);
             entity.Property(u => u.Phone).HasMaxLength(20).IsRequired();
             entity.Property(u => u.PasswordHash).HasMaxLength(256).IsRequired();
             entity.Property(u => u.Role).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(u => u.TokenVersion).HasDefaultValue(1).IsRequired();
+            entity.Property(u => u.OtpCodeHash).HasMaxLength(64);
 
-            entity.HasIndex(u => u.Email).IsUnique();
+            entity.HasIndex(u => u.Email).IsUnique().HasFilter("\"Email\" IS NOT NULL");
+            entity.HasIndex(u => u.Phone);
 
             entity.HasOne(u => u.ParentOwner)
                 .WithMany(o => o.ManagedUsers)
@@ -158,6 +160,10 @@ public class AppDbContext : DbContext
             entity.Property(p => p.Gstin).HasMaxLength(20);
             entity.Property(p => p.RazorpayKeyId).HasMaxLength(100);
             entity.Property(p => p.RazorpayKeySecret).HasMaxLength(200);
+            entity.Property(p => p.CashfreeAppId).HasMaxLength(100);
+            entity.Property(p => p.CashfreeSecretKey).HasMaxLength(200);
+            entity.Property(p => p.CashfreeWebhookSecret).HasMaxLength(200);
+            entity.Property(p => p.HouseRules).HasMaxLength(4000);
 
             entity.HasIndex(p => p.PropertyCode).IsUnique();
             entity.HasIndex(p => p.OwnerId);
@@ -382,6 +388,8 @@ public class AppDbContext : DbContext
             entity.Property(g => g.DepositPaid).HasPrecision(12, 2);
             entity.Property(g => g.IdProofType).HasMaxLength(50);
             entity.Property(g => g.IdProofNumber).HasMaxLength(100);
+            entity.Property(g => g.IdProofLast4).HasMaxLength(4);
+            entity.Property(g => g.IdProofFileKey).HasMaxLength(260);
             entity.Property(g => g.IdProofUrl).HasMaxLength(500);
             entity.Property(g => g.Gender).HasMaxLength(30);
             entity.Property(g => g.PermanentAddress).HasMaxLength(500);
@@ -798,16 +806,26 @@ public class AppDbContext : DbContext
             entity.HasKey(i => i.Id);
             entity.Property(i => i.GuestName).HasMaxLength(150).IsRequired();
             entity.Property(i => i.WhatsAppNumber).HasMaxLength(20).IsRequired();
+            entity.Property(i => i.GuestEmail).HasMaxLength(200);
             entity.Property(i => i.AgreedMonthlyRent).HasPrecision(12, 2);
             entity.Property(i => i.SecurityDepositAmount).HasPrecision(12, 2);
             entity.Property(i => i.InitialPaymentOption).HasConversion<string>().HasMaxLength(32).IsRequired();
-            entity.Property(i => i.OnboardingToken).HasMaxLength(64).IsRequired();
+            entity.Property(i => i.OnboardingToken).HasMaxLength(128);
+            entity.Property(i => i.TokenHash).HasMaxLength(64).IsRequired();
             entity.Property(i => i.OnboardingStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(i => i.OtpCodeHash).HasMaxLength(64);
+            entity.Property(i => i.GatewayOrderId).HasMaxLength(150);
             entity.Property(i => i.CheckoutPaymentUrl).HasMaxLength(500);
+            entity.Property(i => i.PaymentReceivedAmount).HasPrecision(12, 2);
+            entity.Property(i => i.RefundReason).HasMaxLength(500);
 
-            entity.HasIndex(i => i.OnboardingToken).IsUnique();
+            entity.HasIndex(i => i.TokenHash).IsUnique();
+            entity.HasIndex(i => i.OnboardingToken);
+            entity.HasIndex(i => i.GatewayOrderId);
             entity.HasIndex(i => new { i.PgOwnerId, i.PropertyId, i.OnboardingStatus });
-            entity.HasIndex(i => i.BedId);
+            entity.HasIndex(i => i.BedId)
+                .IsUnique()
+                .HasFilter("\"OnboardingStatus\" IN ('LinkSent', 'Opened', 'DetailsSubmitted', 'Paid')");
 
             entity.HasOne(i => i.PgOwner)
                 .WithMany()

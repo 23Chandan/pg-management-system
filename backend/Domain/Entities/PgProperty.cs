@@ -12,6 +12,10 @@ public class PgProperty
     public string? Gstin { get; set; }
     public string? RazorpayKeyId { get; set; }
     public string? RazorpayKeySecret { get; set; }
+    public string? CashfreeAppId { get; set; }
+    public string? CashfreeSecretKey { get; set; }
+    public string? CashfreeWebhookSecret { get; set; }
+    public string? HouseRules { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     // Navigation properties

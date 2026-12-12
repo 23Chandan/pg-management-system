@@ -24,6 +24,10 @@ function buildPropertyPayload(body, extra = {}) {
         gstin: body.gstin || null,
         razorpayKeyId: body.razorpayKeyId || null,
         razorpayKeySecret: body.razorpayKeySecret || null,
+        cashfreeAppId: body.cashfreeAppId || null,
+        cashfreeSecretKey: body.cashfreeSecretKey || null,
+        cashfreeWebhookSecret: body.cashfreeWebhookSecret || null,
+        houseRules: body.houseRules || null,
         propertyCode: body.propertyCode || null,
         amenityIds: normalizeIdArray(body.amenityIds),
         customAmenities: normalizeStringArray(body.customAmenities)

@@ -20,7 +20,11 @@ public record CreatePropertyRequest(
     int? OwnerId = null,
     [MaxLength(32)] string? PropertyCode = null,
     List<int>? AmenityIds = null,
-    List<string>? CustomAmenities = null);
+    List<string>? CustomAmenities = null,
+    [MaxLength(100)] string? CashfreeAppId = null,
+    [MaxLength(200)] string? CashfreeSecretKey = null,
+    [MaxLength(200)] string? CashfreeWebhookSecret = null,
+    [MaxLength(4000)] string? HouseRules = null);
 
 public record UpdatePropertyRequest(
     [Required, MaxLength(150)] string Name,
@@ -32,7 +36,11 @@ public record UpdatePropertyRequest(
     [MaxLength(200)] string? RazorpayKeySecret = null,
     [MaxLength(32)] string? PropertyCode = null,
     List<int>? AmenityIds = null,
-    List<string>? CustomAmenities = null);
+    List<string>? CustomAmenities = null,
+    [MaxLength(100)] string? CashfreeAppId = null,
+    [MaxLength(200)] string? CashfreeSecretKey = null,
+    [MaxLength(200)] string? CashfreeWebhookSecret = null,
+    [MaxLength(4000)] string? HouseRules = null);
 
 public record PropertySummaryDto(
     int Id,
@@ -55,4 +63,6 @@ public record PropertySummaryDto(
     int FloorCount = 0,
     int RoomCount = 0,
     int HallCount = 0,
-    List<AmenityDto>? Amenities = null);
+    List<AmenityDto>? Amenities = null,
+    bool HasCashfreeConfigured = false,
+    string? HouseRules = null);

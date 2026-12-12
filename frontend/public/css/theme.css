@@ -747,3 +747,180 @@ textarea.form-control {
     border-radius: 8px;
     font-weight: 700;
 }
+
+/* Two-Mode Onboarding & Visual Bed Picker */
+.pgms-mode-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.85rem;
+    padding: 0.95rem 1.05rem;
+    border-radius: 12px;
+    border: 1.5px solid var(--border-color);
+    background: var(--bg-subtle);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+    height: 100%;
+}
+
+.pgms-mode-card:hover {
+    border-color: var(--accent-primary);
+}
+
+.pgms-mode-card.is-selected {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent-primary);
+}
+
+.pgms-mode-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 1.1rem;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    color: var(--accent-primary);
+}
+
+.pgms-bed-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 0.85rem;
+}
+
+.pgms-unit-picker-card {
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 0.85rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.pgms-bed-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.36rem 0.65rem;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border: 1.5px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pgms-bed-btn-Vacant {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: var(--status-success-soft);
+    color: var(--status-success);
+    cursor: pointer;
+}
+
+.pgms-bed-btn-Vacant:hover {
+    border-color: var(--status-success);
+    transform: translateY(-1px);
+}
+
+.pgms-bed-btn-Vacant.is-selected {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: #fff;
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.3);
+}
+
+.pgms-bed-btn-Reserved {
+    border-color: rgba(245, 158, 11, 0.45);
+    background: var(--status-warning-soft);
+    color: var(--status-warning);
+    opacity: 0.85;
+    cursor: not-allowed;
+}
+
+.pgms-bed-btn-Occupied {
+    border-color: rgba(99, 102, 241, 0.35);
+    background: var(--accent-soft);
+    color: var(--accent-primary);
+    opacity: 0.78;
+    cursor: not-allowed;
+}
+
+.pgms-bed-btn-Maintenance {
+    border-color: var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    opacity: 0.68;
+    cursor: not-allowed;
+}
+
+.pgms-sticky-summary {
+    position: sticky;
+    top: 84px;
+}
+
+@media (max-width: 991.98px) {
+    .pgms-sticky-summary {
+        position: static;
+    }
+}
+
+.pgms-otp-box {
+    letter-spacing: 0.35em;
+    font-size: 1.25rem;
+    font-weight: 700;
+    text-align: center;
+}
+
+/* Sticky Site Footer & Legal Pages */
+body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+
+.pgms-shell {
+    flex: 1 0 auto;
+    min-height: 0;
+}
+
+.pgms-site-footer {
+    margin-top: auto;
+    background-color: var(--bg-surface);
+    border-top: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    transition: margin-left 0.2s ease;
+}
+
+.pgms-footer-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+    font-weight: 500;
+    transition: color 0.15s ease;
+}
+
+.pgms-footer-links a:hover,
+.pgms-footer-links a:focus {
+    color: var(--accent-primary);
+    text-decoration: underline;
+}
+
+.pgms-shell ~ .pgms-site-footer {
+    margin-left: var(--pgms-sidebar-w, 264px);
+}
+
+.pgms-shell.sidebar-collapsed ~ .pgms-site-footer {
+    margin-left: var(--pgms-sidebar-collapsed-w, 76px);
+}
+
+@media (max-width: 767.98px) {
+    .pgms-shell ~ .pgms-site-footer {
+        margin-left: 0;
+        padding-bottom: calc(74px + env(safe-area-inset-bottom));
+    }
+}

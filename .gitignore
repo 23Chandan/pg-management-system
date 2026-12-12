@@ -4,6 +4,7 @@ obj/
 backend/bin/
 backend/obj/
 backend/logs/
+backend/App_Data/
 backend/appsettings.*.local.json
 *.user
 *.suo

@@ -1,0 +1,212 @@
+<%- include('../partials/head') %>
+<%- include('../partials/navbar') %>
+
+<div class="container py-4 py-md-5">
+    <%- include('../partials/alerts') %>
+
+    <div class="login-hero p-4 p-md-5 mb-4 shadow-sm">
+        <div class="row align-items-center g-3">
+            <div class="col-lg-8">
+                <span class="badge bg-white text-primary mb-2 px-3 py-2">About &amp; Support</span>
+                <h1 class="h2 fw-bold mb-2">About [Company/App Name] &amp; Contact Us</h1>
+                <p class="opacity-75 mb-0">
+                    Modern paying guest (PG) and co-living management software built for owners, property managers, and residents.
+                </p>
+            </div>
+            <div class="col-lg-4 text-lg-end">
+                <a href="/find-pg" class="btn btn-light fw-semibold">
+                    <i class="bi bi-search me-1"></i>Browse PG Directory
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 align-items-start">
+        <div class="col-lg-5">
+            <div class="panel-card p-4 mb-4">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                    <span class="pgms-brand-mark"><i data-lucide="building-2" style="width:18px;height:18px;"></i></span>
+                    <div>
+                        <h2 class="h5 fw-bold mb-0">About [Company/App Name]</h2>
+                        <div class="small text-muted">Unified PG &amp; Co-Living Suite</div>
+                    </div>
+                </div>
+                <p class="small text-muted mb-3">
+                    [Company/App Name] streamlines daily PG operations—from real-time room and bed occupancy tracking to QR guest self-onboarding, pro-rata rent billing, online payment collection, and maintenance tracking.
+                </p>
+                <div class="d-grid gap-2 small">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-check2-circle text-success"></i>
+                        <span>Multi-property &amp; multi-role portals (Owner, Manager, Guest)</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-check2-circle text-success"></i>
+                        <span>Automated monthly &amp; pro-rata invoicing with digital receipts</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-check2-circle text-success"></i>
+                        <span>Paperless KYC &amp; instant self-onboarding workflows</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-card p-4">
+                <h2 class="h5 fw-bold mb-3">Contact Details</h2>
+                <div class="d-grid gap-3 small">
+                    <div class="d-flex align-items-start gap-3">
+                        <div class="kpi-icon-box bg-primary-subtle text-primary">
+                            <i class="bi bi-envelope fs-5"></i>
+                        </div>
+                        <div>
+                            <div class="fw-semibold">Email Support</div>
+                            <div class="text-muted">[Support Email]</div>
+                            <div class="text-muted">Privacy &amp; Legal: [Privacy/Legal Email]</div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-start gap-3">
+                        <div class="kpi-icon-box bg-success-subtle text-success">
+                            <i class="bi bi-telephone fs-5"></i>
+                        </div>
+                        <div>
+                            <div class="fw-semibold">Phone / WhatsApp</div>
+                            <div class="text-muted">[Support Phone]</div>
+                            <div class="text-muted">[Business Hours]</div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-start gap-3">
+                        <div class="kpi-icon-box bg-warning-subtle text-warning">
+                            <i class="bi bi-geo-alt fs-5"></i>
+                        </div>
+                        <div>
+                            <div class="fw-semibold">Office Address</div>
+                            <div class="text-muted">[Business Address]</div>
+                            <div class="text-muted">[Jurisdiction/Country]</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="panel-card p-4 p-md-5">
+                <h2 class="h4 fw-bold mb-1">Send Us a Message</h2>
+                <p class="small text-muted mb-4">
+                    Have questions about property onboarding, billing support, or data privacy? Fill out the form below and our team will respond promptly.
+                </p>
+
+                <% if (typeof submitted !== 'undefined' && submitted) { %>
+                    <div class="alert alert-success d-flex align-items-start gap-2 mb-4" role="alert">
+                        <i class="bi bi-check-circle-fill fs-5 mt-1"></i>
+                        <div>
+                            <div class="fw-semibold">Thank you, <%= submittedData?.name || 'there' %>!</div>
+                            <div class="small">
+                                Your message regarding <strong>&ldquo;<%= submittedData?.subject %>&rdquo;</strong> has been received. We will reply to <strong><%= submittedData?.email %></strong> shortly.
+                            </div>
+                        </div>
+                    </div>
+                <% } %>
+
+                <form method="POST" action="/contact" class="needs-validation" novalidate id="contactForm">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="contactName" class="form-label small fw-semibold">Full Name <span class="text-danger">*</span></label>
+                            <input
+                                type="text"
+                                class="form-control"
+                                id="contactName"
+                                name="name"
+                                maxlength="120"
+                                placeholder="Your full name"
+                                value="<%= formData?.name || '' %>"
+                                required
+                            />
+                            <div class="invalid-feedback">Please enter your name.</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="contactEmail" class="form-label small fw-semibold">Email Address <span class="text-danger">*</span></label>
+                            <input
+                                type="email"
+                                class="form-control"
+                                id="contactEmail"
+                                name="email"
+                                maxlength="160"
+                                placeholder="you@example.com"
+                                value="<%= formData?.email || '' %>"
+                                required
+                            />
+                            <div class="invalid-feedback">Please enter a valid email address.</div>
+                        </div>
+
+                        <div class="col-12">
+                            <label for="contactSubject" class="form-label small fw-semibold">Subject <span class="text-danger">*</span></label>
+                            <input
+                                type="text"
+                                class="form-control"
+                                id="contactSubject"
+                                name="subject"
+                                maxlength="200"
+                                placeholder="e.g., Property Onboarding Inquiry, Billing Question, Privacy Request"
+                                value="<%= formData?.subject || '' %>"
+                                required
+                            />
+                            <div class="invalid-feedback">Please enter a subject.</div>
+                        </div>
+
+                        <div class="col-12">
+                            <label for="contactMessage" class="form-label small fw-semibold">Message <span class="text-danger">*</span></label>
+                            <textarea
+                                class="form-control"
+                                id="contactMessage"
+                                name="message"
+                                rows="5"
+                                maxlength="3000"
+                                placeholder="Tell us how we can help..."
+                                required
+                            ><%= formData?.message || '' %></textarea>
+                            <div class="invalid-feedback">Please enter your message (at least 10 characters).</div>
+                        </div>
+
+                        <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2">
+                            <span class="small text-muted">
+                                By submitting, you acknowledge our <a href="/privacy-policy">Privacy Policy</a>.
+                            </span>
+                            <button type="submit" class="btn btn-primary px-4 fw-semibold">
+                                <i class="bi bi-send me-1"></i>Send Message
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(() => {
+    const form = document.getElementById('contactForm');
+    if (!form) return;
+    const messageEl = document.getElementById('contactMessage');
+    if (messageEl) {
+        messageEl.addEventListener('input', () => {
+            const val = messageEl.value.trim();
+            messageEl.setCustomValidity(val.length > 0 && val.length < 10 ? 'Please enter at least 10 characters.' : '');
+        });
+    }
+    form.addEventListener('submit', (event) => {
+        if (messageEl) {
+            const val = messageEl.value.trim();
+            messageEl.setCustomValidity(val.length < 10 ? 'Please enter at least 10 characters.' : '');
+        }
+        if (!form.checkValidity()) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        form.classList.add('was-validated');
+    });
+})();
+</script>
+
+<%- include('../partials/footer') %>

@@ -39,6 +39,7 @@ public record CashfreePaymentLinkVerificationResult(
 public interface ICashfreeService
 {
     bool IsConfigured { get; }
+    bool IsConfiguredForProperty(PgProperty? property);
     string SdkEnvironment { get; }
 
     Task<CashfreeOrderCreated> CreateOrderAsync(
@@ -70,7 +71,8 @@ public interface ICashfreeService
     bool VerifyWebhookSignature(
         string rawPayload,
         string timestampHeader,
-        string signatureHeader);
+        string signatureHeader,
+        PgProperty? property = null);
 }
 
 public class CashfreeService : ICashfreeService
@@ -87,6 +89,23 @@ public class CashfreeService : ICashfreeService
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(_options.AppId) &&
         !string.IsNullOrWhiteSpace(_options.SecretKey);
+
+    public bool IsConfiguredForProperty(PgProperty? property)
+    {
+        var (appId, secretKey) = ResolveCredentials(property);
+        return !string.IsNullOrWhiteSpace(appId) && !string.IsNullOrWhiteSpace(secretKey);
+    }
+
+    private (string AppId, string SecretKey) ResolveCredentials(PgProperty? property)
+    {
+        if (property is not null &&
+            !string.IsNullOrWhiteSpace(property.CashfreeAppId) &&
+            !string.IsNullOrWhiteSpace(property.CashfreeSecretKey))
+        {
+            return (property.CashfreeAppId.Trim(), property.CashfreeSecretKey.Trim());
+        }
+        return (_options.AppId.Trim(), _options.SecretKey.Trim());
+    }
 
     public string SdkEnvironment =>
         string.Equals(_options.Environment?.Trim(), "PRODUCTION", StringComparison.OrdinalIgnoreCase)
@@ -203,9 +222,9 @@ public class CashfreeService : ICashfreeService
             throw new ArgumentException("Order ID is required.", nameof(orderId));
         }
 
-        if (!IsConfigured)
+        if (!IsConfiguredForProperty(null))
         {
-            throw new InvalidOperationException("Cashfree credentials (Cashfree:AppId and Cashfree:SecretKey) are not configured.");
+            throw new InvalidOperationException("Cashfree credentials (AppId and SecretKey) are not configured for this PG property or platform.");
         }
 
         var client = _httpClientFactory.CreateClient("Cashfree");
@@ -289,9 +308,9 @@ public class CashfreeService : ICashfreeService
         string? returnUrlOverride = null,
         CancellationToken cancellationToken = default)
     {
-        if (!IsConfigured)
+        if (!IsConfiguredForProperty(property))
         {
-            throw new InvalidOperationException("Cashfree credentials (Cashfree:AppId and Cashfree:SecretKey) are not configured.");
+            throw new InvalidOperationException("Cashfree credentials (AppId and SecretKey) are not configured for this PG property or platform.");
         }
 
         if (amountInr <= 0m)
@@ -340,7 +359,7 @@ public class CashfreeService : ICashfreeService
         }
 
         var client = _httpClientFactory.CreateClient("Cashfree");
-        using var request = CreateCashfreeRequest(HttpMethod.Post, $"{BaseApiUrl}/links");
+        using var request = CreateCashfreeRequest(HttpMethod.Post, $"{BaseApiUrl}/links", property);
         request.Content = new StringContent(
             JsonSerializer.Serialize(payload),
             Encoding.UTF8,
@@ -383,9 +402,9 @@ public class CashfreeService : ICashfreeService
             throw new ArgumentException("Cashfree link ID is required.", nameof(linkId));
         }
 
-        if (!IsConfigured)
+        if (!IsConfiguredForProperty(null))
         {
-            throw new InvalidOperationException("Cashfree credentials (Cashfree:AppId and Cashfree:SecretKey) are not configured.");
+            throw new InvalidOperationException("Cashfree credentials (AppId and SecretKey) are not configured for this PG property or platform.");
         }
 
         var client = _httpClientFactory.CreateClient("Cashfree");
@@ -515,7 +534,7 @@ public class CashfreeService : ICashfreeService
         return null;
     }
 
-    public bool VerifyWebhookSignature(string rawPayload, string timestampHeader, string signatureHeader)
+    public bool VerifyWebhookSignature(string rawPayload, string timestampHeader, string signatureHeader, PgProperty? property = null)
     {
         if (string.IsNullOrWhiteSpace(rawPayload) ||
             string.IsNullOrWhiteSpace(timestampHeader) ||
@@ -528,7 +547,20 @@ public class CashfreeService : ICashfreeService
         var providedBytes = Encoding.UTF8.GetBytes(signatureHeader.Trim());
 
         var candidateSecrets = new List<string>();
-        if (!string.IsNullOrWhiteSpace(_options.SecretKey))
+        if (property is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(property.CashfreeWebhookSecret))
+            {
+                candidateSecrets.Add(property.CashfreeWebhookSecret.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(property.CashfreeSecretKey) &&
+                !candidateSecrets.Contains(property.CashfreeSecretKey.Trim(), StringComparer.Ordinal))
+            {
+                candidateSecrets.Add(property.CashfreeSecretKey.Trim());
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(_options.SecretKey) &&
+            !candidateSecrets.Contains(_options.SecretKey.Trim(), StringComparer.Ordinal))
         {
             candidateSecrets.Add(_options.SecretKey.Trim());
         }
@@ -555,11 +587,12 @@ public class CashfreeService : ICashfreeService
         return false;
     }
 
-    private HttpRequestMessage CreateCashfreeRequest(HttpMethod method, string url)
+    private HttpRequestMessage CreateCashfreeRequest(HttpMethod method, string url, PgProperty? property = null)
     {
+        var (appId, secretKey) = ResolveCredentials(property);
         var request = new HttpRequestMessage(method, url);
-        request.Headers.Add("x-client-id", _options.AppId.Trim());
-        request.Headers.Add("x-client-secret", _options.SecretKey.Trim());
+        request.Headers.Add("x-client-id", appId);
+        request.Headers.Add("x-client-secret", secretKey);
         request.Headers.Add("x-api-version", ApiVersion);
         request.Headers.Add("Accept", "application/json");
         return request;

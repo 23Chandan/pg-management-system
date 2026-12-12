@@ -8,10 +8,9 @@ public record ManualGuestOnboardingRequest(
     [Required] int BedId,
     [Required, MaxLength(150)] string FullName,
     [Required, MaxLength(20)] string WhatsAppNumber,
-    [Required, EmailAddress, MaxLength(200)] string Email,
-    [MinLength(6)] string? Password = null,
+    [EmailAddress, MaxLength(200)] string? Email = null,
     [Required] DateOnly CheckInDate = default,
-    [Range(0, 1000000)] decimal AgreedMonthlyRent = 0m,
+    [Range(0.01, 1000000)] decimal AgreedMonthlyRent = 0m,
     [Range(0, 5000000)] decimal SecurityDepositAmount = 0m,
     [Required] InitialPaymentOption InitialPaymentOption = InitialPaymentOption.RentAndDeposit,
     DateOnly? DateOfBirth = null,
@@ -21,8 +20,12 @@ public record ManualGuestOnboardingRequest(
     [MaxLength(150)] string? EmergencyContactName = null,
     [MaxLength(20)] string? EmergencyContactPhone = null,
     [MaxLength(50)] string? IdProofType = null,
+    [MaxLength(30)] string? IdProofLast4 = null,
     [MaxLength(100)] string? IdProofNumber = null,
-    [MaxLength(500)] string? IdProofUrl = null,
+    [MaxLength(260)] string? IdProofFileKey = null,
+    string? IdProofBase64 = null,
+    OnboardingManualPaymentMode ManualPaymentMode = OnboardingManualPaymentMode.NotPaid,
+    [MaxLength(150)] string? PaymentReference = null,
     string? FrontendBaseUrl = null);
 
 public record CreateGuestOnboardingInviteRequest(
@@ -30,7 +33,7 @@ public record CreateGuestOnboardingInviteRequest(
     [Required, MaxLength(150)] string GuestName,
     [Required, MaxLength(20)] string WhatsAppNumber,
     [Required] DateOnly CheckInDate,
-    [Range(0, 1000000)] decimal AgreedMonthlyRent,
+    [Range(0.01, 1000000)] decimal AgreedMonthlyRent,
     [Range(0, 5000000)] decimal SecurityDepositAmount,
     [Required] InitialPaymentOption InitialPaymentOption = InitialPaymentOption.RentAndDeposit,
     string? FrontendBaseUrl = null);
@@ -52,7 +55,6 @@ public record GuestOnboardingInviteDto(
     decimal SecurityDepositAmount,
     InitialPaymentOption InitialPaymentOption,
     decimal InitialPayableAmount,
-    string OnboardingToken,
     string OnboardingUrl,
     GuestOnboardingStatus OnboardingStatus,
     int? GuestStayId,
@@ -61,7 +63,18 @@ public record GuestOnboardingInviteDto(
     DateTime CreatedAt,
     DateTime? CompletedAt,
     WhatsAppDispatchResponseDto? WhatsAppDispatch = null,
-    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
+    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null,
+    DateTime? ExpiresAtUtc = null,
+    DateTime? OpenedAtUtc = null,
+    DateTime? DetailsSubmittedAtUtc = null,
+    DateTime? PaidAtUtc = null,
+    DateTime? ExpiredAtUtc = null,
+    DateTime? CancelledAtUtc = null,
+    decimal PaymentReceivedAmount = 0m,
+    bool RefundRequired = false,
+    string? RefundReason = null,
+    string? FloorLabel = null,
+    string? SharingLabel = null);
 
 public record ManualOnboardingResultDto(
     GuestStayDto Stay,
@@ -72,7 +85,6 @@ public record ManualOnboardingResultDto(
     [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
 
 public record PublicOnboardingInviteDetailDto(
-    string OnboardingToken,
     string PropertyName,
     string PropertyAddress,
     string PropertyCity,
@@ -93,13 +105,29 @@ public record PublicOnboardingInviteDetailDto(
     string? CheckoutPaymentUrl,
     string? DirectPayPageUrl = null,
     string? GuestPhone = null,
-    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
+    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null,
+    string? HouseRules = null,
+    DateTime? ExpiresAtUtc = null,
+    bool OtpVerified = false,
+    string? FloorLabel = null,
+    bool HasBalcony = false,
+    bool RefundRequired = false,
+    string? RefundReason = null);
+
+public record PublicOtpVerifyRequest(
+    [Required, MaxLength(10)] string Otp);
+
+public record PublicOtpResponseDto(
+    bool Success,
+    string Message,
+    bool Verified = false,
+    string? MaskedPhone = null,
+    string? DevOtpPreview = null);
 
 public record CompleteSelfOnboardingRequest(
     [Required, MaxLength(150)] string FullName,
     [Required, EmailAddress, MaxLength(200)] string Email,
     [Required, MaxLength(20)] string Phone,
-    [MinLength(6)] string? Password = null,
     [Required] DateOnly DateOfBirth = default,
     [Required, MaxLength(30)] string Gender = "",
     [Required, MaxLength(500)] string PermanentAddress = "",
@@ -107,8 +135,11 @@ public record CompleteSelfOnboardingRequest(
     [Required, MaxLength(150)] string EmergencyContactName = "",
     [Required, MaxLength(20)] string EmergencyContactPhone = "",
     [Required, MaxLength(50)] string IdProofType = "",
-    [Required, MaxLength(100)] string IdProofNumber = "",
-    [MaxLength(500)] string? IdProofUrl = null,
+    [MaxLength(30)] string? IdProofLast4 = null,
+    [MaxLength(100)] string? IdProofNumber = null,
+    [MaxLength(260)] string? IdProofFileKey = null,
+    string? IdProofBase64 = null,
+    bool AcceptedHouseRules = false,
     string? FrontendBaseUrl = null);
 
 public record CompleteSelfOnboardingResponseDto(
@@ -121,7 +152,8 @@ public record CompleteSelfOnboardingResponseDto(
     string DirectPayPageUrl,
     WhatsAppDispatchResponseDto? WhatsAppDispatch,
     string Message,
-    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
+    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null,
+    string OnboardingStatus = "DetailsSubmitted");
 
 public record PublicPayInvoiceDto(
     int InvoiceId,

@@ -211,7 +211,7 @@ public class PublicController : ControllerBase
 
         var existingUser = await _db.Users
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == email);
+            .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == email);
 
         User guestUser;
         if (existingUser is not null)
@@ -302,6 +302,43 @@ public class PublicController : ControllerBase
         }
 
         return Ok(detail);
+    }
+
+    [HttpPost("onboard/{token}/otp/request")]
+    public async Task<ActionResult<PublicOtpResponseDto>> RequestInviteOtp(string token)
+    {
+        try
+        {
+            return Ok(await _onboardingService.RequestPublicOtpAsync(token));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("onboard/{token}/otp/verify")]
+    public async Task<ActionResult<PublicOtpResponseDto>> VerifyInviteOtp(
+        string token,
+        [FromBody] PublicOtpVerifyRequest request)
+    {
+        try
+        {
+            var result = await _onboardingService.VerifyPublicOtpAsync(token, request.Otp);
+            return result.Verified ? Ok(result) : BadRequest(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     [HttpPost("onboard/{token}")]
@@ -401,7 +438,7 @@ public class PublicController : ControllerBase
             return BadRequest(new { message = "Invoice is already paid." });
         }
 
-        if (!_cashfreeService.IsConfigured)
+        if (!_cashfreeService.IsConfiguredForProperty(invoice.Property))
         {
             return BadRequest(new { message = "Cashfree gateway is not configured." });
         }
@@ -415,7 +452,7 @@ public class PublicController : ControllerBase
             $"PGMS Rent Invoice {invoice.BillingMonth} ({invoice.Property.Name})",
             invoice.Stay.GuestUser.FullName,
             invoice.Stay.GuestUser.Phone,
-            invoice.Stay.GuestUser.Email,
+            invoice.Stay.GuestUser.Email ?? string.Empty,
             $"{baseUrl}/pay/{invoice.Id}?link_id={{link_id}}");
 
         invoice.GatewayOrderId = created.LinkId;

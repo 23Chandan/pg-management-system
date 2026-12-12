@@ -95,7 +95,7 @@
                             <option value="">No properties in scope</option>
                         <% } else { %>
                             <% footerPropList.forEach(p => { %>
-                                <option value="<%= p.id %>"><%= p.name %> (<%= p.city %>)</option>
+                                <option value="<%= p.id %>"><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
                             <% }) %>
                         <% } %>
                     </select>

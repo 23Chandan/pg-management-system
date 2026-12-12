@@ -8,6 +8,7 @@
         <% if (!user) { %>
             <div class="ms-auto d-flex align-items-center gap-2 flex-wrap">
                 <%- include('./theme-toggle', { compactTheme: true }) %>
+                <a class="btn btn-outline-secondary btn-sm d-none d-sm-inline-flex" href="/contact"><i class="bi bi-envelope me-1"></i>Contact</a>
                 <a class="btn btn-outline-primary btn-sm" href="/find-pg"><i class="bi bi-search me-1"></i>Find a PG</a>
                 <a class="btn btn-primary btn-sm" href="/login"><i class="bi bi-box-arrow-in-right me-1"></i>Sign In</a>
             </div>

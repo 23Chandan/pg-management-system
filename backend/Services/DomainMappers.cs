@@ -116,7 +116,7 @@ public static class DomainMappers
             stay.Bed?.Status,
             stay.GuestUserId,
             stay.GuestUser.FullName,
-            stay.GuestUser.Email,
+            stay.GuestUser.Email ?? string.Empty,
             stay.GuestUser.Phone,
             stay.CheckInDate,
             stay.CheckOutDate,
@@ -138,7 +138,9 @@ public static class DomainMappers
             stay.EmergencyContactName,
             stay.EmergencyContactPhone,
             stay.PermanentAddress,
-            stay.OccupationOrCollege);
+            stay.OccupationOrCollege,
+            stay.IdProofLast4,
+            stay.IdProofFileKey);
 
     public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
         new(

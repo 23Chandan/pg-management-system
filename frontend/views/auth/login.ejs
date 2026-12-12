@@ -36,26 +36,64 @@
 
                 <%- include('../partials/alerts') %>
 
-                <form method="POST" action="/login" id="loginForm">
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold">Email Address</label>
-                        <input type="email" name="email" id="loginEmail" class="form-control" placeholder="you@example.com" required />
-                    </div>
-                    <div class="mb-4">
-                        <label class="form-label small fw-semibold">Password</label>
-                        <input type="password" name="password" id="loginPassword" class="form-control" placeholder="••••••••" required />
-                    </div>
-                    <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
-                        <i class="bi bi-box-arrow-in-right me-1"></i>Sign In
-                    </button>
-                </form>
+                <ul class="nav nav-pills nav-fill mb-3" id="loginModeTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active fw-semibold" id="staffLoginTab" data-bs-toggle="pill" data-bs-target="#staffLoginPane" type="button" role="tab">
+                            <i class="bi bi-shield-lock me-1"></i>Staff Sign In
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-semibold" id="guestOtpTab" data-bs-toggle="pill" data-bs-target="#guestOtpPane" type="button" role="tab">
+                            <i class="bi bi-phone me-1"></i>Guest OTP
+                        </button>
+                    </li>
+                </ul>
 
-                <hr class="my-4" />
-                <div class="small text-muted mb-2 fw-semibold">Demo Quick-Fill Credentials:</div>
-                <div class="d-flex flex-wrap gap-2">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="fillDemo('superadmin@pgms.local', 'Admin@123')">SuperAdmin</button>
-                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="fillDemo('owner@demo.local', 'Owner@123')">Demo Owner</button>
-                    <button type="button" class="btn btn-outline-success btn-sm" onclick="fillDemo('manager@demo.local', 'Manager@123')">Demo Manager</button>
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="staffLoginPane" role="tabpanel">
+                        <form method="POST" action="/login" id="loginForm">
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Email Address</label>
+                                <input type="email" name="email" id="loginEmail" class="form-control" placeholder="you@example.com" required />
+                            </div>
+                            <div class="mb-4">
+                                <label class="form-label small fw-semibold">Password</label>
+                                <input type="password" name="password" id="loginPassword" class="form-control" placeholder="••••••••" required />
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
+                                <i class="bi bi-box-arrow-in-right me-1"></i>Sign In
+                            </button>
+                        </form>
+
+                        <hr class="my-4" />
+                        <div class="small text-muted mb-2 fw-semibold">Demo Quick-Fill Credentials:</div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="fillDemo('superadmin@pgms.local', 'Admin@123')">SuperAdmin</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="fillDemo('owner@demo.local', 'Owner@123')">Demo Owner</button>
+                            <button type="button" class="btn btn-outline-success btn-sm" onclick="fillDemo('manager@demo.local', 'Manager@123')">Demo Manager</button>
+                        </div>
+                    </div>
+
+                    <div class="tab-pane fade" id="guestOtpPane" role="tabpanel">
+                        <form method="POST" action="/login/guest-otp/verify" id="guestOtpForm">
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold" for="guestOtpPhone">Registered WhatsApp / Mobile Number</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">+91</span>
+                                    <input type="tel" name="phone" id="guestOtpPhone" class="form-control" maxlength="16" placeholder="10-digit mobile number" required />
+                                    <button type="button" class="btn btn-outline-primary fw-semibold" id="btnSendGuestOtp">Send OTP</button>
+                                </div>
+                            </div>
+                            <div id="guestOtpStatus" class="alert alert-info py-2 px-3 small d-none mb-3"></div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold" for="guestOtpCode">6-Digit OTP</label>
+                                <input type="text" name="otp" id="guestOtpCode" class="form-control pgms-otp-box" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="••••••" required />
+                            </div>
+                            <button type="submit" class="btn btn-success w-100 py-2 fw-semibold">
+                                <i class="bi bi-check2-circle me-1"></i>Verify OTP &amp; Sign In
+                            </button>
+                        </form>
+                    </div>
                 </div>
             </div>
         </div>
@@ -67,6 +105,56 @@ function fillDemo(email, password) {
     document.getElementById('loginEmail').value = email;
     document.getElementById('loginPassword').value = password;
 }
+
+(() => {
+    if (window.location.hash === '#guest-otp') {
+        const tabBtn = document.getElementById('guestOtpTab');
+        if (tabBtn && window.bootstrap) {
+            new window.bootstrap.Tab(tabBtn).show();
+        }
+    }
+
+    const sendBtn = document.getElementById('btnSendGuestOtp');
+    const phoneEl = document.getElementById('guestOtpPhone');
+    const statusEl = document.getElementById('guestOtpStatus');
+    if (!sendBtn || !phoneEl) return;
+
+    sendBtn.addEventListener('click', async () => {
+        const phone = phoneEl.value.trim();
+        if (!phone) {
+            phoneEl.focus();
+            return;
+        }
+        sendBtn.disabled = true;
+        sendBtn.textContent = 'Sending...';
+        try {
+            const resp = await fetch('/login/guest-otp/request', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ phone })
+            });
+            const data = await resp.json();
+            if (statusEl) {
+                statusEl.className = `alert ${resp.ok && data.sent !== false ? 'alert-success' : 'alert-danger'} py-2 px-3 small mb-3`;
+                let msg = data.message || 'Check your mobile/WhatsApp for the 6-digit OTP.';
+                if (data.devOtpPreview) {
+                    msg += ` (Dev OTP: ${data.devOtpPreview})`;
+                }
+                statusEl.textContent = msg;
+                statusEl.classList.remove('d-none');
+            }
+        } catch {
+            if (statusEl) {
+                statusEl.className = 'alert alert-danger py-2 px-3 small mb-3';
+                statusEl.textContent = 'Network error while requesting OTP.';
+                statusEl.classList.remove('d-none');
+            }
+        } finally {
+            sendBtn.disabled = false;
+            sendBtn.textContent = 'Resend OTP';
+        }
+    });
+})();
 </script>
 
 <%- include('../partials/footer') %>

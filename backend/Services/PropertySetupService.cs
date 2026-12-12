@@ -1027,7 +1027,9 @@ public class PropertySetupService : IPropertySetupService
             p.Floors.Count,
             p.Units.Count(u => u.Type == UnitType.Room),
             p.Units.Count(u => u.Type == UnitType.Hall),
-            amenities);
+            amenities,
+            !string.IsNullOrWhiteSpace(p.CashfreeAppId) && !string.IsNullOrWhiteSpace(p.CashfreeSecretKey),
+            p.HouseRules);
     }
 
     public static FloorDto ToFloorDto(Floor floor)
