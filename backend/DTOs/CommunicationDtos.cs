@@ -65,3 +65,26 @@ public record TestWhatsAppResultDto(
     string ModeUsed,
     string? WhatsappShareUrl = null,
     string Provider = "WaLink");
+
+public record SendWhatsAppTemplateTestRequest(
+    [Required, MaxLength(30)] string Phone,
+    [MaxLength(100)] string? TemplateName = null,
+    [MaxLength(20)] string? LanguageCode = null,
+    [MaxLength(150)] string? GuestName = null,
+    [MaxLength(150)] string? PropertyName = null,
+    [MaxLength(100)] string? RoomOrBedNumber = null,
+    [MaxLength(500)] string? ButtonUrlParameter = null,
+    List<string>? BodyParameters = null);
+
+public record WhatsAppTestNotificationResultDto(
+    bool Success,
+    bool Simulated,
+    bool Warning,
+    string NormalizedPhone,
+    string TemplateName,
+    string LanguageCode,
+    int? HttpStatusCode,
+    string? ExternalId,
+    int? MetaErrorCode,
+    string? ErrorMessage,
+    string? MetaResponseBody = null);

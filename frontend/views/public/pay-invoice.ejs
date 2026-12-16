@@ -31,7 +31,7 @@
                         <div class="col-6"><span class="text-muted d-block">Due Date</span><strong><%= invoice.dueDate %></strong></div>
                     </div>
 
-                    <div class="border rounded-3 p-3 bg-light-subtle small mb-4">
+                    <div class="border rounded-3 p-3 small mb-4" style="background: var(--bg-subtle);">
                         <div class="d-flex justify-content-between mb-1"><span>Base Monthly Rent</span><strong>&#8377;<%= Number(invoice.baseRent).toFixed(2) %></strong></div>
                         <% if (Number(invoice.depositOrOtherCharges) > 0) { %>
                             <div class="d-flex justify-content-between mb-1"><span>Security Deposit / Initial Charges</span><strong>&#8377;<%= Number(invoice.depositOrOtherCharges).toFixed(2) %></strong></div>
@@ -58,19 +58,21 @@
                         <a href="/login" class="btn btn-primary w-100">Open Guest Portal</a>
                     <% } else { %>
                         <div class="d-grid gap-2">
+                            <button type="button"
+                                class="btn btn-primary btn-lg fw-semibold"
+                                data-cashfree-demo-pay-btn
+                                data-order-endpoint="/pay/<%= encodeURIComponent(payToken) %>/cashfree-order"
+                                data-cashfree-session-id="<%= invoice.cashfreePaymentSessionId || '' %>"
+                                data-cashfree-env="<%= invoice.cashfreeEnvironment || 'sandbox' %>">
+                                <i class="bi bi-lightning-fill me-1"></i>Pay &#8377;<%= Number(invoice.balanceDue).toFixed(2) %> via Cashfree Demo
+                            </button>
                             <% if (invoice.cashfreePaymentLink) { %>
-                                <a href="<%= invoice.cashfreePaymentLink %>" class="btn btn-primary btn-lg fw-semibold">
-                                    <i class="bi bi-lightning-fill me-1"></i>Pay &#8377;<%= Number(invoice.balanceDue).toFixed(2) %> via Cashfree
+                                <a href="<%= invoice.cashfreePaymentLink %>" class="btn btn-outline-primary">
+                                    <i class="bi bi-box-arrow-up-right me-1"></i>Open Hosted Payment Link
                                 </a>
-                            <% } else { %>
-                                <form method="POST" action="/pay/<%= encodeURIComponent(payToken) %>/cashfree-link" class="m-0">
-                                    <button type="submit" class="btn btn-primary btn-lg w-100 fw-semibold">
-                                        <i class="bi bi-lightning-fill me-1"></i>Pay &#8377;<%= Number(invoice.balanceDue).toFixed(2) %> via Cashfree
-                                    </button>
-                                </form>
                             <% } %>
                             <% if (invoice.gatewayOrderId) { %>
-                                <a href="/pay/<%= encodeURIComponent(payToken) %>?link_id=<%= encodeURIComponent(invoice.gatewayOrderId) %>" class="btn btn-outline-success">
+                                <a href="/payment-status?order_id=<%= encodeURIComponent(invoice.gatewayOrderId) %>&invoice_id=<%= encodeURIComponent(invoice.invoiceId) %>" class="btn btn-outline-success">
                                     <i class="bi bi-arrow-clockwise me-1"></i>Verify Payment Status
                                 </a>
                             <% } %>

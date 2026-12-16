@@ -22,15 +22,21 @@ public class GuestCheckInService : IGuestCheckInService
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IOnboardingPaymentService _paymentService;
+    private readonly IWhatsAppNotificationService _whatsAppNotificationService;
+    private readonly ILogger<GuestCheckInService> _logger;
 
     public GuestCheckInService(
         AppDbContext db,
         ITenantContext tenantContext,
-        IOnboardingPaymentService paymentService)
+        IOnboardingPaymentService paymentService,
+        IWhatsAppNotificationService whatsAppNotificationService,
+        ILogger<GuestCheckInService> logger)
     {
         _db = db;
         _tenantContext = tenantContext;
         _paymentService = paymentService;
+        _whatsAppNotificationService = whatsAppNotificationService;
+        _logger = logger;
     }
 
     public async Task<CheckInResult> CheckInAsync(GuestCheckInRequest request)
@@ -107,6 +113,12 @@ public class GuestCheckInService : IGuestCheckInService
         }
         else
         {
+            if (_db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                await _db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Beds\" WHERE \"Id\" = {request.BedId!.Value} FOR UPDATE");
+            }
+
             bed = await _db.Beds
                 .Include(b => b.Property)
                 .Include(b => b.Unit)
@@ -265,7 +277,114 @@ public class GuestCheckInService : IGuestCheckInService
         stay.Bed = bed;
         stay.GuestUser = guestUser;
 
-        return CheckInResult.Ok(DomainMappers.ToGuestStayDto(stay, createdOrLinkedPayment));
+        WhatsAppDispatchResponseDto? welcomeDispatch = null;
+        var whatsAppWarning = false;
+        string? whatsAppWarningMessage = null;
+
+        if (booking is null)
+        {
+            (welcomeDispatch, whatsAppWarning, whatsAppWarningMessage) =
+                await TrySendWalkInWelcomeWhatsAppAsync(stay, bed, guestUser);
+        }
+
+        var stayDto = DomainMappers.ToGuestStayDto(stay, createdOrLinkedPayment) with
+        {
+            WhatsAppDispatch = welcomeDispatch,
+            WhatsAppNotificationWarning = whatsAppWarning,
+            WhatsAppWarningMessage = whatsAppWarningMessage
+        };
+
+        return CheckInResult.Ok(stayDto);
+    }
+
+    private async Task<(WhatsAppDispatchResponseDto Dispatch, bool Warning, string? WarningMessage)> TrySendWalkInWelcomeWhatsAppAsync(
+        GuestStay stay,
+        Bed bed,
+        User guestUser)
+    {
+        var roomPart = bed.Unit?.Name?.Trim();
+        var bedPart = bed.BedLabel?.Trim();
+        var roomOrBed = !string.IsNullOrWhiteSpace(roomPart) && !string.IsNullOrWhiteSpace(bedPart)
+            ? $"Room {roomPart} - Bed {bedPart}"
+            : !string.IsNullOrWhiteSpace(roomPart)
+                ? $"Room {roomPart}"
+                : !string.IsNullOrWhiteSpace(bedPart)
+                    ? $"Bed {bedPart}"
+                    : null;
+
+        try
+        {
+            var result = await _whatsAppNotificationService.SendGuestWelcomeAsync(
+                guestUser.Phone,
+                guestUser.FullName,
+                bed.Property.Name,
+                roomOrBed,
+                $"stay-{stay.Id}");
+
+            try
+            {
+                _db.CommunicationLogs.Add(new CommunicationLog
+                {
+                    PgOwnerId = stay.PgOwnerId,
+                    PropertyId = stay.PropertyId,
+                    GuestId = guestUser.Id,
+                    Type = CommunicationType.Welcome,
+                    Channel = CommunicationChannel.WhatsApp,
+                    MessageBody = $"Welcome {guestUser.FullName} to {bed.Property.Name} ({roomOrBed ?? "Assigned Room"})",
+                    Status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    SentAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync();
+            }
+            catch (Exception logEx)
+            {
+                _logger.LogWarning(logEx, "Failed to persist Welcome WhatsApp CommunicationLog for Stay #{StayId}.", stay.Id);
+            }
+
+            if (!result.Success)
+            {
+                _logger.LogWarning(
+                    "Walk-in check-in succeeded for Stay #{StayId}, but WhatsApp welcome notification failed. Error={Error} MetaResponse={MetaResponse}",
+                    stay.Id,
+                    result.ErrorMessage,
+                    result.ResponseBody ?? "(none)");
+            }
+
+            var dispatch = new WhatsAppDispatchResponseDto(
+                result.Success,
+                result.Simulated,
+                result.NormalizedPhone,
+                result.HttpStatusCode,
+                result.ExternalId,
+                result.UsedTemplateFallback,
+                result.MetaErrorCode,
+                result.ErrorMessage,
+                string.Empty,
+                result.WhatsAppShareUrl,
+                result.Provider);
+
+            return (dispatch, !result.Success, result.Success ? null : result.ErrorMessage);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected error sending WhatsApp welcome notification for Stay #{StayId}; check-in kept intact.",
+                stay.Id);
+            var dispatch = new WhatsAppDispatchResponseDto(
+                Success: false,
+                Simulated: false,
+                NormalizedPhone: guestUser.Phone,
+                HttpStatusCode: null,
+                ExternalId: null,
+                UsedTemplateFallback: false,
+                MetaErrorCode: null,
+                ErrorMessage: ex.Message,
+                MessageBody: string.Empty,
+                WhatsappShareUrl: null,
+                Provider: "MetaCloudApi");
+            return (dispatch, true, ex.Message);
+        }
     }
 
     private async Task<(User? User, int ErrorStatus, string? ErrorMessage)> ResolveOrCreateGuestUserAsync(

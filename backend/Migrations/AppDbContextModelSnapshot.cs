@@ -1295,6 +1295,10 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)");
 
+                    b.Property<string>("CashfreePaymentSessionId")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<decimal>("Discount")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
@@ -1309,6 +1313,9 @@ namespace PgManagement.Api.Migrations
                     b.Property<string>("GatewayOrderId")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime?>("LastReminderSentAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("LateFee")
                         .HasPrecision(12, 2)

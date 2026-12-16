@@ -23,6 +23,8 @@ public class RentInvoice : ITenantEntity
     public DateOnly DueDate { get; set; }
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Unpaid;
     public string? GatewayOrderId { get; set; }
+    public string? CashfreePaymentSessionId { get; set; }
+    public DateTime? LastReminderSentAt { get; set; }
 
     // Navigation properties
     public User PgOwner { get; set; } = null!;

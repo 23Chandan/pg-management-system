@@ -443,6 +443,7 @@ public class AppDbContext : DbContext
             entity.Property(i => i.AmountPaid).HasPrecision(12, 2);
             entity.Property(i => i.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(i => i.GatewayOrderId).HasMaxLength(150);
+            entity.Property(i => i.CashfreePaymentSessionId).HasMaxLength(300);
 
             entity.HasIndex(i => new { i.StayId, i.BillingMonth }).IsUnique();
             entity.HasIndex(i => i.GatewayOrderId);

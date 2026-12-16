@@ -1,7 +1,16 @@
 <% if (flash && flash.message) { %>
     <div class="alert alert-<%= flash.type || 'info' %> alert-dismissible fade show shadow-sm" role="alert">
-        <i class="bi <%= flash.type === 'success' ? 'bi-check-circle-fill' : (flash.type === 'danger' ? 'bi-exclamation-triangle-fill' : 'bi-info-circle-fill') %> me-2"></i>
+        <i class="bi <%= flash.type === 'success' ? 'bi-check-circle-fill' : ((flash.type === 'danger' || flash.type === 'warning') ? 'bi-exclamation-triangle-fill' : 'bi-info-circle-fill') %> me-2"></i>
         <%= flash.message %>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<% } %>
+<% if (typeof whatsAppWarning !== 'undefined' && whatsAppWarning && whatsAppWarning.message) { %>
+    <div class="alert alert-warning alert-dismissible fade show shadow-sm d-flex align-items-start gap-2" role="status">
+        <i class="bi bi-whatsapp text-warning-emphasis mt-1 flex-shrink-0"></i>
+        <div class="small flex-grow-1">
+            <strong>WhatsApp Notification Notice:</strong> <%= whatsAppWarning.message %>
+        </div>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
 <% } %>

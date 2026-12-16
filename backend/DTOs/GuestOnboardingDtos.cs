@@ -76,13 +76,31 @@ public record GuestOnboardingInviteDto(
     string? FloorLabel = null,
     string? SharingLabel = null);
 
+public record ManualOnboardingCashfreeDto(
+    string OrderId,
+    string PaymentSessionId,
+    string? PaymentLink,
+    string Environment,
+    bool IsSimulated);
+
+public record ManualOnboardingWhatsAppStatusDto(
+    bool Sent,
+    bool Simulated,
+    string? Error,
+    string? TemplateName = null,
+    string? NormalizedPhone = null);
+
 public record ManualOnboardingResultDto(
     GuestStayDto Stay,
     RentInvoiceDto InitialInvoice,
     string? CheckoutPaymentUrl,
     WhatsAppDispatchResponseDto? WhatsAppDispatch,
     string? DirectPayPageUrl = null,
-    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null);
+    [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null,
+    bool WhatsAppNotificationWarning = false,
+    string? WhatsAppWarningMessage = null,
+    ManualOnboardingCashfreeDto? Cashfree = null,
+    ManualOnboardingWhatsAppStatusDto? WhatsappStatus = null);
 
 public record PublicOnboardingInviteDetailDto(
     string PropertyName,
@@ -176,4 +194,6 @@ public record PublicPayInvoiceDto(
     string Status,
     string? GatewayOrderId,
     string? CashfreePaymentLink,
-    string? PublicPayToken = null);
+    string? PublicPayToken = null,
+    string? CashfreePaymentSessionId = null,
+    string CashfreeEnvironment = "sandbox");

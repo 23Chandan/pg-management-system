@@ -546,7 +546,21 @@ public class PublicController : ControllerBase
     [EnableRateLimiting("PublicPay")]
     public async Task<ActionResult<PublicPayInvoiceDto>> GetPublicInvoice(string token)
     {
-        if (!_publicPaymentTokenService.TryParseInvoiceToken(token, out var invoiceId, out var pgOwnerId))
+        int invoiceId;
+        int? scopedOwnerId = null;
+        string? signedToken = null;
+
+        if (int.TryParse(token?.Trim(), out var numericId) && numericId > 0)
+        {
+            invoiceId = numericId;
+        }
+        else if (_publicPaymentTokenService.TryParseInvoiceToken(token, out var parsedInvoiceId, out var pgOwnerId))
+        {
+            invoiceId = parsedInvoiceId;
+            scopedOwnerId = pgOwnerId;
+            signedToken = token;
+        }
+        else
         {
             return NotFound(new { message = "Invoice payment link is invalid or expired." });
         }
@@ -560,13 +574,14 @@ public class PublicController : ControllerBase
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
                     .ThenInclude(b => b!.Unit)
-            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.PgOwnerId == pgOwnerId);
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && (!scopedOwnerId.HasValue || i.PgOwnerId == scopedOwnerId.Value));
 
         if (invoice is null)
         {
             return NotFound(new { message = "Invoice not found." });
         }
 
+        var resolvedToken = signedToken ?? _publicPaymentTokenService.CreateInvoiceToken(invoice.Id, invoice.PgOwnerId);
         var invite = await _db.GuestOnboardingInvites
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -580,7 +595,7 @@ public class PublicController : ControllerBase
             invoice.Property.Address,
             invoice.Stay.GuestUser.FullName,
             OnboardingSecurityHelper.MaskPhone(invoice.Stay.GuestUser.Phone),
-            invoice.Stay.Bed?.Unit.Name ?? "-",
+            invoice.Stay.Bed?.Unit?.Name ?? "-",
             invoice.Stay.Bed?.BedLabel ?? "Unassigned",
             invoice.BillingMonth,
             invoice.BaseRent,
@@ -595,7 +610,89 @@ public class PublicController : ControllerBase
             invoice.Status.ToString(),
             invoice.GatewayOrderId,
             invite?.CheckoutPaymentUrl,
-            token));
+            resolvedToken,
+            invoice.CashfreePaymentSessionId,
+            _cashfreeService.SdkEnvironment));
+    }
+
+    [HttpPost("pay/{token}/cashfree-order")]
+    [EnableRateLimiting("PublicPay")]
+    public async Task<ActionResult<CashfreeOrderResponseDto>> CreateOrGetPublicCashfreeOrder(
+        string token,
+        [FromQuery] string? frontendBaseUrl = null)
+    {
+        int invoiceId;
+        int? scopedOwnerId = null;
+        if (int.TryParse(token?.Trim(), out var numericId) && numericId > 0)
+        {
+            invoiceId = numericId;
+        }
+        else if (_publicPaymentTokenService.TryParseInvoiceToken(token, out var parsedInvoiceId, out var pgOwnerId))
+        {
+            invoiceId = parsedInvoiceId;
+            scopedOwnerId = pgOwnerId;
+        }
+        else
+        {
+            return NotFound(new { message = "Invoice payment link is invalid or expired." });
+        }
+
+        var invoice = await _db.RentInvoices
+            .IgnoreQueryFilters()
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && (!scopedOwnerId.HasValue || i.PgOwnerId == scopedOwnerId.Value));
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Invoice not found." });
+        }
+
+        var balanceDue = Math.Round(Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid), 2, MidpointRounding.AwayFromZero);
+        if (balanceDue <= 0m || invoice.Status == InvoiceStatus.Paid)
+        {
+            return BadRequest(new { message = "Invoice is already paid." });
+        }
+
+        if (!_cashfreeService.IsConfiguredForProperty(invoice.Property))
+        {
+            return BadRequest(new { message = "Cashfree gateway is not configured." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(invoice.GatewayOrderId) &&
+            !string.IsNullOrWhiteSpace(invoice.CashfreePaymentSessionId))
+        {
+            return Ok(new CashfreeOrderResponseDto(
+                invoice.Id,
+                invoice.GatewayOrderId,
+                invoice.CashfreePaymentSessionId,
+                balanceDue,
+                "INR",
+                _cashfreeService.SdkEnvironment,
+                IsSimulated: false));
+        }
+
+        var baseUrl = string.IsNullOrWhiteSpace(frontendBaseUrl) ? "http://localhost:3000" : frontendBaseUrl.TrimEnd('/');
+        var returnUrl = $"{baseUrl}/payment-status?order_id={{order_id}}&invoice_id={invoice.Id}";
+        var created = await _cashfreeService.CreateOrderAsync(
+            invoice.Property,
+            invoice,
+            balanceDue,
+            returnUrl);
+
+        invoice.GatewayOrderId = created.OrderId;
+        invoice.CashfreePaymentSessionId = created.PaymentSessionId;
+        await _db.SaveChangesAsync();
+
+        return Ok(new CashfreeOrderResponseDto(
+            invoice.Id,
+            created.OrderId,
+            created.PaymentSessionId,
+            balanceDue,
+            "INR",
+            created.Environment,
+            created.IsSimulated));
     }
 
     [HttpPost("pay/{token}/cashfree-link")]

@@ -114,7 +114,9 @@ public record RentInvoiceDto(
     DateOnly DueDate,
     InvoiceStatus Status,
     string? GatewayOrderId,
-    List<PaymentTransactionDto> Payments);
+    List<PaymentTransactionDto> Payments,
+    string? CashfreePaymentSessionId = null,
+    DateTime? LastReminderSentAt = null);
 
 public record MonthlyBillingBatchResultDto(
     string BillingMonth,
@@ -160,4 +162,30 @@ public record CashfreePaymentVerificationDto(
     string? PaymentId,
     decimal Amount,
     InvoiceStatus InvoiceStatus,
-    bool AlreadyProcessed);
+    bool AlreadyProcessed,
+    int? GuestUserId = null,
+    string? GuestName = null,
+    string? PropertyName = null,
+    string? RoomNumber = null,
+    string? BedLabel = null,
+    string? BillingMonth = null,
+    DateTime? PaidAt = null);
+
+public record BulkRentRemindersRequest(
+    int? PropertyId = null);
+
+public record BulkRentReminderItemDto(
+    int InvoiceId,
+    string GuestName,
+    string Phone,
+    decimal Amount,
+    bool Success,
+    string? ErrorMessage = null,
+    DateTime? LastReminderSentAt = null);
+
+public record BulkRentReminderResultDto(
+    int TotalUnpaid,
+    int SentCount,
+    int FailedCount,
+    int SkippedCount,
+    List<BulkRentReminderItemDto> Results);

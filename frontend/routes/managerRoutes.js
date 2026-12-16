@@ -2,11 +2,13 @@ const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
 const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
+const { attachGuestDetailRoute } = require('../services/guestDetailRoute');
 const { resolveFrontendBaseUrl } = require('../services/appUrl');
 
 const router = express.Router();
 
 router.use(requireAuth, requireRole('PgManager'));
+attachGuestDetailRoute(router, { basePath: '/manager', backTab: 'guests' });
 
 router.get('/', async (req, res) => {
     const propertyId = req.query.propertyId ? Number(req.query.propertyId) : null;

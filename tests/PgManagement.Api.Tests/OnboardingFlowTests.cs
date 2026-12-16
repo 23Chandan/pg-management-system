@@ -223,8 +223,11 @@ public class OnboardingFlowTests
         public GuestOnboardingService CreateOnboardingService(AppDbContext db)
         {
             var rent = new RentCalculationService(db, Options.Create(new BillingOptions()));
-            var wa = new MetaWhatsAppService(new DummyHttpClientFactory(), new TestOptionsMonitor<WhatsAppOptions>(WhatsAppOpts), NullLogger<MetaWhatsAppService>.Instance);
-            var cf = new CashfreeService(new DummyHttpClientFactory(), Options.Create(CashfreeOpts), SecretProtector);
+            var waOptsMonitor = new TestOptionsMonitor<WhatsAppOptions>(WhatsAppOpts);
+            var httpFactory = new DummyHttpClientFactory();
+            var wa = new MetaWhatsAppService(httpFactory, waOptsMonitor, NullLogger<MetaWhatsAppService>.Instance);
+            var waNotif = new WhatsAppNotificationService(httpFactory, waOptsMonitor, NullLogger<WhatsAppNotificationService>.Instance);
+            var cf = new CashfreeService(httpFactory, Options.Create(CashfreeOpts), SecretProtector);
             var recorder = new OnlinePaymentRecorder(db, rent, wa, NullLogger<OnlinePaymentRecorder>.Instance);
 
             return new GuestOnboardingService(
@@ -232,10 +235,11 @@ public class OnboardingFlowTests
                 rent,
                 cf,
                 wa,
+                waNotif,
                 FileStorage,
                 PublicPayTokens,
                 recorder,
-                new TestOptionsMonitor<WhatsAppOptions>(WhatsAppOpts),
+                waOptsMonitor,
                 new TestOptionsMonitor<OnboardingOptions>(OnboardingOpts),
                 new TestWebHostEnvironment(_tempRoot),
                 Configuration,
@@ -945,12 +949,16 @@ public class OnboardingFlowTests
 
         fx.ActPublic();
 
-        // Sequential integer IDOR blocked
-        var enumRes = await publicCtrl.GetPublicInvoice(manual.InitialInvoice.Id.ToString());
-        Assert.IsType<NotFoundObjectResult>(enumRes.Result);
+        // Invalid or non-existent invoice token returns NotFound
+        var invalidRes = await publicCtrl.GetPublicInvoice("invalid-token-value");
+        Assert.IsType<NotFoundObjectResult>(invalidRes.Result);
 
-        // Signed token succeeds with masked phone
-        var tokenSegment = manual.DirectPayPageUrl!.Split('/').Last();
+        // Numeric invoiceId route (/pay/:invoiceId) and signed token route both succeed with masked phone
+        var numericRes = await publicCtrl.GetPublicInvoice(manual.InitialInvoice!.Id.ToString());
+        var numericDto = Assert.IsType<PublicPayInvoiceDto>(Assert.IsType<OkObjectResult>(numericRes.Result).Value);
+        Assert.Equal("******3210", numericDto.GuestPhone);
+
+        var tokenSegment = manual.CheckoutPaymentUrl!.Split('/').Last();
         var okRes = await publicCtrl.GetPublicInvoice(tokenSegment);
         var okObj = Assert.IsType<OkObjectResult>(okRes.Result);
         var dto = Assert.IsType<PublicPayInvoiceDto>(okObj.Value);
@@ -1100,7 +1108,21 @@ public class OnboardingFlowTests
         var rzp = new RazorpayService(new DummyHttpClientFactory(), Options.Create(new RazorpayOptions()), fx.SecretProtector);
         var recorder = new OnlinePaymentRecorder(db, rent, wa, NullLogger<OnlinePaymentRecorder>.Instance);
 
-        var invCtrl = new InvoicesController(db, fx.Tenant, rent, rzp, cf, recorder, wa, fx.FileStorage);
+        var waMonitor = new TestOptionsMonitor<WhatsAppOptions>(fx.WhatsAppOpts);
+        var waNotif = new WhatsAppNotificationService(new DummyHttpClientFactory(), waMonitor, NullLogger<WhatsAppNotificationService>.Instance);
+        var invCtrl = new InvoicesController(
+            db,
+            fx.Tenant,
+            rent,
+            rzp,
+            cf,
+            recorder,
+            wa,
+            waNotif,
+            waMonitor,
+            fx.FileStorage,
+            new ConfigurationBuilder().Build(),
+            NullLogger<InvoicesController>.Instance);
         var submitRes = await invCtrl.SubmitUpiProof(
             manual.InitialInvoice.Id,
             new SubmitUpiProofRequest(9500m, "UTR123456", ProofImageBase64: SamplePngDataUrl));

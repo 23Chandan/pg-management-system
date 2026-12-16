@@ -18,7 +18,7 @@ function createApiClient(token = null, ownerId = null) {
     return axios.create({
         baseURL: API_BASE_URL,
         headers,
-        timeout: 15000
+        timeout: 30000
     });
 }
 

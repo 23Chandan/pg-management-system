@@ -1,0 +1,431 @@
+<%- include('../partials/layout', { basePath }) %>
+
+<%
+    const stay = guest.activeStay || null;
+    const stays = Array.isArray(guest.stayHistory) ? guest.stayHistory : [];
+    const invoices = Array.isArray(guest.invoices) ? guest.invoices : [];
+    const onboardingPayments = Array.isArray(guest.onboardingPayments) ? guest.onboardingPayments : [];
+    const communications = Array.isArray(guest.communications) ? guest.communications : [];
+    const fmtInr = (v) => `INR ${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const openBalance = invoices.filter(i => i.status !== 'Paid').reduce((s, i) => s + Number(i.balanceDue || 0), 0);
+    const stayStatus = stay ? (stay.stayStatus || 'Active') : 'Unassigned';
+    const statusPillClass = stay
+        ? (stayStatus === 'PendingVerification' ? 'pill-Reserved' : (stayStatus === 'Active' ? 'pill-Occupied' : 'pill-Maintenance'))
+        : 'pill-Maintenance';
+    const waText = stay
+        ? `Hi ${guest.fullName}, welcome to ${stay.propertyName} (Room ${stay.roomNumber}, Bed ${stay.bedLabel})!`
+        : `Hi ${guest.fullName}, welcome to PG Management System!`;
+    const waHref = buildWhatsAppLink(guest.phone, waText);
+    const maskedId = stay
+        ? (stay.idProofLast4 ? `XXXX-${stay.idProofLast4}` : (stay.idProofNumber || 'Not recorded'))
+        : 'Not recorded';
+    const idDocUrl = stay ? (stay.idProofFileKey ? `/ops/stays/${stay.id}/id-proof` : (stay.idProofUrl || null)) : null;
+    const guestsForModal = [guest];
+    const summaryCard = typeof onboardingSummary !== 'undefined' ? onboardingSummary : null;
+    const primaryUnpaidInvoice = invoices.find(i => i.status !== 'Paid' && Number(i.balanceDue || 0) > 0) || null;
+%>
+
+<% if (summaryCard && Number(summaryCard.guestId) === Number(guest.id)) { %>
+    <div class="pro-card border-primary border-2 p-3 p-md-4 mb-4 shadow-sm" id="postOnboardingSummaryCard">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+            <div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <span class="badge bg-primary-subtle text-primary"><i class="bi bi-check2-circle me-1"></i>Guest Onboarding Completed</span>
+                    <% if (summaryCard.whatsapp?.sent) { %>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle">
+                            <i class="bi bi-whatsapp me-1"></i><%= summaryCard.whatsapp.simulated ? 'WhatsApp Welcome Simulated' : 'WhatsApp Welcome Sent' %>
+                        </span>
+                    <% } else { %>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                            <i class="bi bi-exclamation-triangle me-1"></i>WhatsApp Delivery Warning
+                        </span>
+                    <% } %>
+                </div>
+                <h5 class="fw-bold mb-0"><%= summaryCard.guestName %> · Room <%= summaryCard.roomNumber %> · Bed <%= summaryCard.bedLabel %></h5>
+                <div class="small text-muted mt-1">
+                    <%= summaryCard.propertyName %> · Check-in: <strong><%= summaryCard.checkInDate %></strong> · Invoice #<%= summaryCard.invoiceId %> (<%= summaryCard.invoiceStatus %>)
+                </div>
+            </div>
+            <div class="text-md-end">
+                <div class="small text-muted">Initial Invoice Breakdown</div>
+                <div class="fw-bold fs-5 text-primary"><%= fmtInr(summaryCard.totalAmount) %></div>
+                <div class="small text-muted">Rent <%= fmtInr(summaryCard.baseRent) %> + Deposit <%= fmtInr(summaryCard.depositAmount) %></div>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 pt-3 border-top">
+            <% if (summaryCard.invoiceStatus !== 'Paid') { %>
+                <button type="button"
+                    class="btn btn-primary fw-semibold"
+                    data-cashfree-demo-pay-btn
+                    data-order-endpoint="/ops/invoices/<%= summaryCard.invoiceId %>/cashfree-order"
+                    data-cashfree-session-id="<%= summaryCard.cashfree?.paymentSessionId || '' %>"
+                    data-cashfree-env="<%= summaryCard.cashfree?.environment || 'sandbox' %>">
+                    <i class="bi bi-lightning-fill me-1"></i>Pay Now (Cashfree Demo)
+                </button>
+                <button type="button"
+                    class="btn btn-outline-primary fw-semibold"
+                    data-copy-relative-url="/pay/<%= summaryCard.invoiceId %>">
+                    <i class="bi bi-clipboard me-1"></i>Copy Guest Payment Link
+                </button>
+            <% } else { %>
+                <span class="badge bg-success py-2 px-3"><i class="bi bi-check-circle-fill me-1"></i>Initial Invoice Paid</span>
+            <% } %>
+            <a href="#guest-profile-details" class="btn btn-outline-secondary fw-semibold">
+                <i class="bi bi-person-vcard me-1"></i>View Guest Details
+            </a>
+            <% if (!summaryCard.whatsapp?.sent) { %>
+                <form method="POST" action="/ops/guests/<%= guest.id %>/resend-welcome" class="m-0">
+                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                    <button type="submit" class="btn btn-outline-success">
+                        <i class="bi bi-whatsapp me-1"></i>Retry WhatsApp Welcome
+                    </button>
+                </form>
+            <% } %>
+        </div>
+    </div>
+<% } %>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <div class="mb-1">
+            <a href="<%= backUrl %>" class="small text-decoration-none fw-semibold">
+                <i class="bi bi-arrow-left me-1"></i>Back to Guests
+            </a>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h4 class="fw-bold mb-0"><%= guest.fullName %></h4>
+            <span class="status-pill <%= statusPillClass %>"><%= stayStatus %></span>
+            <span class="badge <%= guest.isActive ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary' %> border">
+                <%= guest.isActive ? 'Account Active' : 'Inactive' %>
+            </span>
+        </div>
+        <div class="small text-muted mt-1">
+            Guest #<%= guest.id %>
+            <% if (guest.propertyName) { %> · <%= guest.propertyName %><% } %>
+            · Registered <%= new Date(guest.createdAt).toLocaleDateString('en-IN', { dateStyle: 'medium' }) %>
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2">
+        <% if (primaryUnpaidInvoice) { %>
+            <button type="button"
+                class="btn btn-primary btn-sm fw-semibold"
+                data-cashfree-demo-pay-btn
+                data-order-endpoint="/ops/invoices/<%= primaryUnpaidInvoice.id %>/cashfree-order"
+                data-cashfree-session-id="<%= primaryUnpaidInvoice.cashfreePaymentSessionId || '' %>"
+                data-cashfree-env="sandbox">
+                <i class="bi bi-lightning-fill me-1"></i>Pay Pending Invoice (Cashfree Demo)
+            </button>
+            <button type="button"
+                class="btn btn-outline-primary btn-sm fw-semibold"
+                data-copy-relative-url="/pay/<%= primaryUnpaidInvoice.id %>">
+                <i class="bi bi-clipboard me-1"></i>Copy Payment Link
+            </button>
+        <% } %>
+        <form method="POST" action="/ops/guests/<%= guest.id %>/resend-welcome" class="m-0">
+            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+            <button type="submit" class="btn btn-outline-success btn-sm fw-semibold">
+                <i class="bi bi-whatsapp me-1"></i>Resend WhatsApp
+            </button>
+        </form>
+        <% if (waHref) { %>
+            <a href="<%= waHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm fw-semibold">
+                <i class="bi bi-chat-text me-1"></i>Open wa.me
+            </a>
+        <% } %>
+        <% if (stay && stay.isActive) { %>
+            <form method="POST" action="/ops/invoices/generate-for-stay" class="m-0">
+                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                <input type="hidden" name="stayId" value="<%= stay.id %>" />
+                <button type="submit" class="btn btn-outline-primary btn-sm fw-semibold">
+                    <i class="bi bi-receipt me-1"></i>Generate Bill
+                </button>
+            </form>
+            <button type="button" class="btn btn-outline-danger btn-sm fw-semibold"
+                data-bs-toggle="modal" data-bs-target="#checkOutModal"
+                data-stay-id="<%= stay.id %>"
+                data-guest-name="<%= guest.fullName %>"
+                data-bed-label="<%= stay.bedLabel %>"
+                data-deposit-paid="<%= stay.depositPaid %>">
+                <i class="bi bi-box-arrow-right me-1"></i>Check-Out
+            </button>
+        <% } %>
+    </div>
+</div>
+
+<!-- KPI Summary Strip -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="kpi-card">
+            <div class="kpi-label mb-1">Assigned Room / Bed</div>
+            <div class="fw-bold fs-5"><%= stay ? `${stay.roomNumber} · ${stay.bedLabel}` : 'Unassigned' %></div>
+            <div class="small text-muted mt-1"><%= stay ? stay.propertyName : (guest.propertyName || 'No active stay') %></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="kpi-card">
+            <div class="kpi-label mb-1">Monthly Rent</div>
+            <div class="fw-bold fs-5 text-primary"><%= stay ? fmtInr(stay.agreedMonthlyRent) : '—' %></div>
+            <div class="small text-muted mt-1"><%= stay ? `Check-in: ${stay.checkInDate}` : 'Not checked in' %></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="kpi-card">
+            <div class="kpi-label mb-1">Security Deposit</div>
+            <div class="fw-bold fs-5"><%= stay ? fmtInr(stay.depositPaid) : '—' %></div>
+            <div class="small text-muted mt-1"><%= stay && stay.expectedCheckoutDate ? `Notice Checkout: ${stay.expectedCheckoutDate}` : 'Held on stay' %></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="kpi-card">
+            <div class="kpi-label mb-1">Open Balance Due</div>
+            <div class="fw-bold fs-5 <%= openBalance > 0 ? 'text-danger' : 'text-success' %>"><%= fmtInr(openBalance) %></div>
+            <div class="small text-muted mt-1"><%= invoices.length %> invoice(s) on record</div>
+        </div>
+    </div>
+</div>
+
+<!-- Core Profile, Room/Stay & KYC Cards -->
+<div class="row g-4 mb-4" id="guest-profile-details">
+    <div class="col-lg-4">
+        <div class="pro-card p-3 p-md-4 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-person-vcard me-2 text-primary"></i>Personal Details</h6>
+            <dl class="row mb-0 small g-2">
+                <dt class="col-5 text-muted">Full Name</dt>
+                <dd class="col-7 fw-semibold mb-1"><%= guest.fullName %></dd>
+
+                <dt class="col-5 text-muted">Phone</dt>
+                <dd class="col-7 font-monospace mb-1"><%= guest.phone || '—' %></dd>
+
+                <dt class="col-5 text-muted">Email</dt>
+                <dd class="col-7 text-break mb-1"><%= guest.email || 'Not provided' %></dd>
+
+                <dt class="col-5 text-muted">Date of Birth</dt>
+                <dd class="col-7 mb-1"><%= guest.dateOfBirth || 'Not provided' %></dd>
+
+                <dt class="col-5 text-muted">Gender</dt>
+                <dd class="col-7 mb-1"><%= stay?.gender || 'Not provided' %></dd>
+
+                <dt class="col-5 text-muted">Occupation / College</dt>
+                <dd class="col-7 mb-1"><%= stay?.occupationOrCollege || 'Not provided' %></dd>
+
+                <dt class="col-5 text-muted">Permanent Address</dt>
+                <dd class="col-7 mb-0"><%= stay?.permanentAddress || 'Not provided' %></dd>
+            </dl>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="pro-card p-3 p-md-4 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-door-open me-2 text-primary"></i>Room, Stay &amp; Rent</h6>
+            <% if (stay) { %>
+                <dl class="row mb-0 small g-2">
+                    <dt class="col-5 text-muted">Property</dt>
+                    <dd class="col-7 fw-semibold mb-1"><%= stay.propertyName %></dd>
+
+                    <dt class="col-5 text-muted">Room / Bed</dt>
+                    <dd class="col-7 fw-semibold mb-1">Room <%= stay.roomNumber %> · Bed <%= stay.bedLabel %></dd>
+
+                    <dt class="col-5 text-muted">Facilities</dt>
+                    <dd class="col-7 mb-1"><%= stay.isAc ? 'AC' : 'Non-AC' %> · <%= stay.hasAttachedBathroom ? 'Attached Bath' : 'Common Bath' %></dd>
+
+                    <dt class="col-5 text-muted">Onboarding Status</dt>
+                    <dd class="col-7 mb-1"><span class="status-pill <%= statusPillClass %>"><%= stay.stayStatus %></span></dd>
+
+                    <dt class="col-5 text-muted">Check-In Date</dt>
+                    <dd class="col-7 mb-1"><%= stay.checkInDate %></dd>
+
+                    <dt class="col-5 text-muted">Monthly Rent</dt>
+                    <dd class="col-7 fw-semibold mb-1"><%= fmtInr(stay.agreedMonthlyRent) %></dd>
+
+                    <dt class="col-5 text-muted">Security Deposit</dt>
+                    <dd class="col-7 mb-1"><%= fmtInr(stay.depositPaid) %></dd>
+
+                    <% if (stay.checkOutDate) { %>
+                        <dt class="col-5 text-muted">Checked Out</dt>
+                        <dd class="col-7 mb-0"><%= stay.checkOutDate %></dd>
+                    <% } %>
+                </dl>
+            <% } else { %>
+                <div class="text-muted small py-3">
+                    This guest does not currently have an assigned room or active stay. Use Walk-In Check-In or Onboarding to assign a bed.
+                </div>
+            <% } %>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="pro-card p-3 p-md-4 h-100 d-flex flex-column">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-shield-check me-2 text-success"></i>KYC &amp; Emergency</h6>
+                <% const hasKyc = Boolean(stay && (stay.idProofLast4 || stay.idProofNumber || stay.idProofFileKey || stay.idProofUrl)); %>
+                <span class="status-pill <%= hasKyc ? 'pill-Available' : 'pill-Reserved' %>">
+                    <%= hasKyc ? 'KYC On File' : 'KYC Pending' %>
+                </span>
+            </div>
+            <dl class="row mb-3 small g-2">
+                <dt class="col-5 text-muted">ID Proof Type</dt>
+                <dd class="col-7 mb-1"><%= stay?.idProofType || 'Not specified' %></dd>
+
+                <dt class="col-5 text-muted">ID Number</dt>
+                <dd class="col-7 font-monospace mb-1"><%= maskedId %></dd>
+
+                <dt class="col-5 text-muted">Emergency Name</dt>
+                <dd class="col-7 mb-1"><%= stay?.emergencyContactName || 'Not provided' %></dd>
+
+                <dt class="col-5 text-muted">Emergency Phone</dt>
+                <dd class="col-7 font-monospace mb-0"><%= stay?.emergencyContactPhone || 'Not provided' %></dd>
+            </dl>
+            <% if (idDocUrl) { %>
+                <div class="mt-auto pt-2 border-top">
+                    <a href="<%= idDocUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100">
+                        <i class="bi bi-file-earmark-lock2 me-1"></i>View Uploaded ID Document
+                    </a>
+                </div>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<!-- Invoices & Communications -->
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="pro-card p-3 p-md-4 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-receipt me-2 text-primary"></i>Invoices &amp; Payments (<%= invoices.length %>)</h6>
+            <% if (invoices.length === 0) { %>
+                <div class="text-muted small py-3 text-center">No invoices recorded for this guest yet.</div>
+            <% } else { %>
+                <div class="d-md-none d-flex flex-column gap-2">
+                    <% invoices.forEach(inv => { %>
+                        <div class="p-3 rounded-3 border" style="background: var(--bg-subtle);">
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                <div class="fw-semibold">Invoice #<%= inv.id %> · <%= inv.billingMonth %></div>
+                                <span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span>
+                            </div>
+                            <div class="small text-muted mb-2">
+                                Due <%= inv.dueDate %> · Total <%= fmtInr(inv.totalAmount) %> · Balance <%= fmtInr(inv.balanceDue) %>
+                                <% if (inv.lastReminderSentAt) { %>
+                                    <div class="text-success mt-1" data-invoice-reminded-label="<%= inv.id %>"><i class="bi bi-check2 me-1"></i>Reminded <%= new Date(inv.lastReminderSentAt).toLocaleString('en-IN') %></div>
+                                <% } else { %>
+                                    <div class="text-muted mt-1 d-none" data-invoice-reminded-label="<%= inv.id %>"></div>
+                                <% } %>
+                            </div>
+                            <% if (inv.status !== 'Paid' && Number(inv.balanceDue || 0) > 0) { %>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="button" class="btn btn-primary btn-sm flex-fill"
+                                        data-cashfree-demo-pay-btn
+                                        data-order-endpoint="/ops/invoices/<%= inv.id %>/cashfree-order"
+                                        data-cashfree-session-id="<%= inv.cashfreePaymentSessionId || '' %>"
+                                        data-cashfree-env="sandbox">
+                                        Pay Demo
+                                    </button>
+                                    <button type="button" class="btn btn-outline-success btn-sm flex-fill"
+                                        data-send-wa-reminder-btn
+                                        data-invoice-id="<%= inv.id %>"
+                                        data-endpoint="/ops/invoices/<%= inv.id %>/send-reminder">
+                                        <i class="bi bi-whatsapp me-1"></i>Send WhatsApp Reminder
+                                    </button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm flex-fill"
+                                        data-copy-relative-url="/pay/<%= inv.id %>">
+                                        Copy Link
+                                    </button>
+                                    <button type="button" class="btn btn-success btn-sm flex-fill"
+                                        data-bs-toggle="modal" data-bs-target="#manualPaymentModal"
+                                        data-invoice-id="<%= inv.id %>"
+                                        data-guest-name="<%= guest.fullName %>"
+                                        data-billing-month="<%= inv.billingMonth %>"
+                                        data-balance-due="<%= inv.balanceDue %>">
+                                        Record Pay
+                                    </button>
+                                </div>
+                            <% } %>
+                        </div>
+                    <% }) %>
+                </div>
+                <div class="table-responsive d-none d-md-block">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr><th>Invoice</th><th>Due Date</th><th>Total</th><th>Balance</th><th>Status</th><th class="text-end">Action</th></tr>
+                        </thead>
+                        <tbody>
+                            <% invoices.forEach(inv => { %>
+                                <tr>
+                                    <td><strong>#<%= inv.id %></strong> · <%= inv.billingMonth %></td>
+                                    <td>
+                                        <%= inv.dueDate %>
+                                        <% if (inv.lastReminderSentAt) { %>
+                                            <div class="text-success" style="font-size: 0.72rem;" data-invoice-reminded-label="<%= inv.id %>">Reminded <%= new Date(inv.lastReminderSentAt).toLocaleString('en-IN') %></div>
+                                        <% } else { %>
+                                            <div class="text-muted d-none" style="font-size: 0.72rem;" data-invoice-reminded-label="<%= inv.id %>"></div>
+                                        <% } %>
+                                    </td>
+                                    <td><%= fmtInr(inv.totalAmount) %></td>
+                                    <td class="fw-semibold <%= Number(inv.balanceDue) > 0 ? 'text-danger' : 'text-success' %>"><%= fmtInr(inv.balanceDue) %></td>
+                                    <td><span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span></td>
+                                    <td class="text-end text-nowrap">
+                                        <% if (inv.status !== 'Paid' && Number(inv.balanceDue || 0) > 0) { %>
+                                            <button type="button" class="btn btn-primary btn-sm"
+                                                data-cashfree-demo-pay-btn
+                                                data-order-endpoint="/ops/invoices/<%= inv.id %>/cashfree-order"
+                                                data-cashfree-session-id="<%= inv.cashfreePaymentSessionId || '' %>"
+                                                data-cashfree-env="sandbox">
+                                                Pay Demo
+                                            </button>
+                                            <button type="button" class="btn btn-outline-success btn-sm"
+                                                data-send-wa-reminder-btn
+                                                data-invoice-id="<%= inv.id %>"
+                                                data-endpoint="/ops/invoices/<%= inv.id %>/send-reminder"
+                                                title="Send WhatsApp Rent Reminder">
+                                                <i class="bi bi-whatsapp me-1"></i>Send WhatsApp Reminder
+                                            </button>
+                                            <button type="button" class="btn btn-outline-primary btn-sm"
+                                                data-copy-relative-url="/pay/<%= inv.id %>">
+                                                Copy Link
+                                            </button>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm"
+                                                data-bs-toggle="modal" data-bs-target="#manualPaymentModal"
+                                                data-invoice-id="<%= inv.id %>"
+                                                data-guest-name="<%= guest.fullName %>"
+                                                data-billing-month="<%= inv.billingMonth %>"
+                                                data-balance-due="<%= inv.balanceDue %>">
+                                                Record Pay
+                                            </button>
+                                        <% } else { %>
+                                            <span class="text-muted">—</span>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
+                </div>
+            <% } %>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="pro-card p-3 p-md-4 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-chat-dots me-2 text-success"></i>Notifications &amp; Logs (<%= communications.length %>)</h6>
+            <% if (communications.length === 0) { %>
+                <div class="text-muted small py-3 text-center">No WhatsApp or email notifications logged for this guest yet.</div>
+            <% } else { %>
+                <div class="d-flex flex-column gap-2" style="max-height: 320px; overflow-y: auto;">
+                    <% communications.forEach(c => { %>
+                        <div class="p-2 rounded-3 border" style="background: var(--bg-subtle);">
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                <span class="fw-semibold small"><%= c.channel %> · <%= c.type %></span>
+                                <span class="status-pill pill-<%= c.status %>"><%= c.status %></span>
+                            </div>
+                            <div class="small text-muted text-break"><%= c.messageBody %></div>
+                            <div class="text-muted mt-1" style="font-size: 0.72rem;"><%= new Date(c.sentAt).toLocaleString('en-IN') %></div>
+                        </div>
+                    <% }) %>
+                </div>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/ops-modals', { guests: guestsForModal, invoices, returnTo }) %>
+<%- include('../partials/layout-footer') %>

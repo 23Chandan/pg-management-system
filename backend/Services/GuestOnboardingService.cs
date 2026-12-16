@@ -77,6 +77,7 @@ public class GuestOnboardingService : IGuestOnboardingService
     private readonly IRentCalculationService _rentService;
     private readonly ICashfreeService _cashfreeService;
     private readonly IWhatsAppService _whatsAppService;
+    private readonly IWhatsAppNotificationService _whatsAppNotificationService;
     private readonly IPrivateFileStorageService _fileStorage;
     private readonly IPublicPaymentTokenService _publicPaymentTokenService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
@@ -91,6 +92,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         IRentCalculationService rentService,
         ICashfreeService cashfreeService,
         IWhatsAppService whatsAppService,
+        IWhatsAppNotificationService whatsAppNotificationService,
         IPrivateFileStorageService fileStorage,
         IPublicPaymentTokenService publicPaymentTokenService,
         IOnlinePaymentRecorder paymentRecorder,
@@ -104,6 +106,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         _rentService = rentService;
         _cashfreeService = cashfreeService;
         _whatsAppService = whatsAppService;
+        _whatsAppNotificationService = whatsAppNotificationService;
         _fileStorage = fileStorage;
         _publicPaymentTokenService = publicPaymentTokenService;
         _paymentRecorder = paymentRecorder;
@@ -286,24 +289,70 @@ public class GuestOnboardingService : IGuestOnboardingService
         invoice.Stay = stay;
 
         var payToken = _publicPaymentTokenService.CreateInvoiceToken(invoice.Id, invoice.PgOwnerId);
-        var directPayUrl = $"{baseUrl}/pay/{payToken}";
-        WhatsAppDispatchResponseDto? waResult = null;
-        if (!isPaid)
+        var directPayUrl = $"{baseUrl}/pay/{invoice.Id}";
+        var signedPayUrl = $"{baseUrl}/pay/{payToken}";
+
+        ManualOnboardingCashfreeDto? cashfreeDto = null;
+        if (!isPaid && invoice.TotalAmount > 0m && _cashfreeService.IsConfiguredForProperty(bed.Property))
         {
-            waResult = await TrySendRegistrationAndPaymentWhatsAppAsync(
-                stay,
-                invoice,
-                directPayUrl,
-                cancellationToken);
+            try
+            {
+                var returnUrl = $"{baseUrl}/payment-status?order_id={{order_id}}&invoice_id={invoice.Id}";
+                var cfOrder = await _cashfreeService.CreateOrderAsync(
+                    bed.Property,
+                    invoice,
+                    invoice.TotalAmount,
+                    returnUrl,
+                    cancellationToken);
+
+                invoice.GatewayOrderId = cfOrder.OrderId;
+                invoice.CashfreePaymentSessionId = cfOrder.PaymentSessionId;
+                await _db.SaveChangesAsync(cancellationToken);
+
+                cashfreeDto = new ManualOnboardingCashfreeDto(
+                    cfOrder.OrderId,
+                    cfOrder.PaymentSessionId,
+                    directPayUrl,
+                    cfOrder.Environment,
+                    cfOrder.IsSimulated);
+            }
+            catch (Exception cfEx)
+            {
+                _logger.LogWarning(
+                    cfEx,
+                    "Cashfree order creation failed during manual onboarding for Invoice #{InvoiceId}; registration kept intact.",
+                    invoice.Id);
+            }
         }
+
+        var waResult = await TrySendManualGuestWelcomeWhatsAppAsync(
+            stay,
+            invoice,
+            directPayUrl,
+            payToken,
+            cancellationToken);
+        var waWarning = !waResult.Success;
+        var waWarningMessage = waWarning
+            ? (waResult.ErrorMessage ?? "Guest was registered, but the WhatsApp welcome notification could not be delivered.")
+            : null;
+        var waStatus = new ManualOnboardingWhatsAppStatusDto(
+            Sent: waResult.Success,
+            Simulated: waResult.Simulated,
+            Error: waWarningMessage,
+            TemplateName: _whatsAppOptions.CurrentValue.WelcomeTemplateName,
+            NormalizedPhone: waResult.NormalizedPhone);
 
         return new ManualOnboardingResultDto(
             DomainMappers.ToGuestStayDto(stay),
             DomainMappers.ToRentInvoiceDto(invoice),
-            directPayUrl,
+            signedPayUrl,
             waResult,
             directPayUrl,
-            waResult?.WhatsappShareUrl);
+            waResult.WhatsappShareUrl,
+            waWarning,
+            waWarningMessage,
+            cashfreeDto,
+            waStatus);
     }
 
     public async Task<GuestOnboardingInviteDto> CreateSelfOnboardingInviteAsync(
@@ -1197,19 +1246,36 @@ public class GuestOnboardingService : IGuestOnboardingService
                 !string.IsNullOrWhiteSpace(waOpts.PhoneNumberId) &&
                 !string.IsNullOrWhiteSpace(waOpts.AccessToken))
             {
-                var templateName = string.IsNullOrWhiteSpace(waOpts.OnboardingTemplateName)
-                    ? waOpts.DefaultTemplateName
-                    : waOpts.OnboardingTemplateName;
-                var templateLang = string.IsNullOrWhiteSpace(waOpts.OnboardingTemplateLanguage)
-                    ? waOpts.DefaultTemplateLanguage
-                    : waOpts.OnboardingTemplateLanguage;
+                var roomOrBed = FormatRoomBedLabel(invite.Unit?.Name, invite.Bed?.BedLabel);
+                var portalSlug = waOpts.WelcomeTemplateIncludePortalButton ? rawToken : null;
 
-                result = await _whatsAppService.SendTemplateMessageAsync(
+                result = await _whatsAppNotificationService.SendGuestWelcomeAsync(
                     invite.WhatsAppNumber,
-                    templateName,
-                    templateLang,
-                    new[] { invite.GuestName, invite.Property.Name, $"{invite.Unit.Name}-{invite.Bed.BedLabel}", onboardUrl },
+                    invite.GuestName,
+                    invite.Property.Name,
+                    roomOrBed,
+                    portalSlug,
                     cancellationToken);
+
+                try
+                {
+                    _db.CommunicationLogs.Add(new CommunicationLog
+                    {
+                        PgOwnerId = invite.PgOwnerId,
+                        PropertyId = invite.PropertyId,
+                        GuestId = invite.GuestStay?.GuestUserId ?? invite.CreatedByUserId ?? invite.PgOwnerId,
+                        Type = CommunicationType.Welcome,
+                        Channel = CommunicationChannel.WhatsApp,
+                        MessageBody = $"[Template:{waOpts.WelcomeTemplateName}] Welcome {invite.GuestName} to {invite.Property.Name} ({roomOrBed ?? "Assigned Room"}) - {onboardUrl}",
+                        Status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                        SentAt = DateTime.UtcNow
+                    });
+                    await _db.SaveChangesAsync(cancellationToken);
+                }
+                catch (Exception logEx)
+                {
+                    _logger.LogWarning(logEx, "Failed to persist Self-Onboarding WhatsApp CommunicationLog for Invite #{InviteId}.", invite.Id);
+                }
             }
             else
             {
@@ -1238,6 +1304,123 @@ public class GuestOnboardingService : IGuestOnboardingService
             _logger.LogWarning(ex, "Failed to dispatch WhatsApp onboarding invite #{InviteId}.", invite.Id);
             return new WhatsAppDispatchResponseDto(false, false, invite.WhatsAppNumber, null, null, false, null, ex.Message, message, shareUrl);
         }
+    }
+
+    private async Task<WhatsAppDispatchResponseDto> TrySendManualGuestWelcomeWhatsAppAsync(
+        GuestStay stay,
+        RentInvoice invoice,
+        string paymentUrl,
+        string payToken,
+        CancellationToken cancellationToken)
+    {
+        var guest = stay.GuestUser;
+        var roomNumber = stay.Bed?.Unit?.Name;
+        var bedLabel = stay.Bed?.BedLabel;
+        var roomOrBed = FormatRoomBedLabel(roomNumber, bedLabel);
+        var shareMessage = BuildPaymentShareMessage(
+            stay.Property.Name,
+            roomNumber ?? "-",
+            bedLabel ?? "-",
+            invoice.TotalAmount,
+            paymentUrl);
+        var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(guest.Phone, shareMessage);
+        var portalTokenOrSlug = _whatsAppOptions.CurrentValue.WelcomeTemplateIncludePortalButton
+            ? payToken
+            : null;
+
+        try
+        {
+            var result = await _whatsAppNotificationService.SendGuestWelcomeAsync(
+                guest.Phone,
+                guest.FullName,
+                stay.Property.Name,
+                roomOrBed,
+                portalTokenOrSlug,
+                cancellationToken);
+
+            try
+            {
+                _db.CommunicationLogs.Add(new CommunicationLog
+                {
+                    PgOwnerId = stay.PgOwnerId,
+                    PropertyId = stay.PropertyId,
+                    GuestId = guest.Id,
+                    Type = CommunicationType.Welcome,
+                    Channel = CommunicationChannel.WhatsApp,
+                    MessageBody = $"[Template:{_whatsAppOptions.CurrentValue.WelcomeTemplateName}] Welcome {guest.FullName} to {stay.Property.Name} ({roomOrBed ?? "Assigned Room"})",
+                    Status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    SentAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception logEx)
+            {
+                _logger.LogWarning(
+                    logEx,
+                    "Failed to persist Welcome WhatsApp CommunicationLog for Stay #{StayId}.",
+                    stay.Id);
+            }
+
+            if (!result.Success)
+            {
+                _logger.LogWarning(
+                    "Manual guest registration succeeded for Stay #{StayId}, but WhatsApp welcome notification failed. Error={Error} MetaResponse={MetaResponse}",
+                    stay.Id,
+                    result.ErrorMessage,
+                    result.ResponseBody ?? "(none)");
+            }
+
+            return new WhatsAppDispatchResponseDto(
+                result.Success,
+                result.Simulated,
+                result.NormalizedPhone,
+                result.HttpStatusCode,
+                result.ExternalId,
+                result.UsedTemplateFallback,
+                result.MetaErrorCode,
+                result.ErrorMessage,
+                shareMessage,
+                result.WhatsAppShareUrl ?? shareUrl,
+                result.Provider);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected error sending WhatsApp welcome notification for Stay #{StayId}; registration kept intact.",
+                stay.Id);
+            return new WhatsAppDispatchResponseDto(
+                Success: false,
+                Simulated: false,
+                NormalizedPhone: guest.Phone,
+                HttpStatusCode: null,
+                ExternalId: null,
+                UsedTemplateFallback: false,
+                MetaErrorCode: null,
+                ErrorMessage: ex.Message,
+                MessageBody: shareMessage,
+                WhatsappShareUrl: shareUrl,
+                Provider: "MetaCloudApi");
+        }
+    }
+
+    private static string? FormatRoomBedLabel(string? roomNumber, string? bedLabel)
+    {
+        var r = roomNumber?.Trim();
+        var b = bedLabel?.Trim();
+        if (!string.IsNullOrWhiteSpace(r) && !string.IsNullOrWhiteSpace(b))
+        {
+            return $"Room {r} - Bed {b}";
+        }
+        if (!string.IsNullOrWhiteSpace(r))
+        {
+            return $"Room {r}";
+        }
+        if (!string.IsNullOrWhiteSpace(b))
+        {
+            return $"Bed {b}";
+        }
+        return null;
     }
 
     private async Task<WhatsAppDispatchResponseDto> TrySendRegistrationAndPaymentWhatsAppAsync(

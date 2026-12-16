@@ -108,16 +108,16 @@ public static class DomainMappers
             stay.Id,
             stay.PgOwnerId,
             stay.PropertyId,
-            stay.Property.Name,
+            stay.Property?.Name ?? string.Empty,
             stay.Bed?.UnitId,
-            stay.Bed?.Unit.Name ?? "-",
+            stay.Bed?.Unit?.Name ?? "-",
             stay.BedId,
             stay.Bed?.BedLabel ?? "Unassigned",
             stay.Bed?.Status,
             stay.GuestUserId,
-            stay.GuestUser.FullName,
-            stay.GuestUser.Email ?? string.Empty,
-            stay.GuestUser.Phone,
+            stay.GuestUser?.FullName ?? string.Empty,
+            stay.GuestUser?.Email ?? string.Empty,
+            stay.GuestUser?.Phone ?? string.Empty,
             stay.CheckInDate,
             stay.CheckOutDate,
             stay.AgreedMonthlyRent,
@@ -140,7 +140,8 @@ public static class DomainMappers
             stay.PermanentAddress,
             stay.OccupationOrCollege,
             stay.IdProofLast4,
-            stay.IdProofFileKey);
+            stay.IdProofFileKey,
+            Gender: stay.Gender);
 
     public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
         new(
@@ -189,7 +190,9 @@ public static class DomainMappers
             invoice.DueDate,
             invoice.Status,
             invoice.GatewayOrderId,
-            payments);
+            payments,
+            invoice.CashfreePaymentSessionId,
+            invoice.LastReminderSentAt);
     }
 
     public static CommunicationLogDto ToCommunicationLogDto(

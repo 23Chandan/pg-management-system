@@ -53,13 +53,19 @@ services:
       Razorpay__AllowSimulatedOrders: "false"
       Cashfree__AppId: ${CASHFREE_APP_ID:-}
       Cashfree__SecretKey: ${CASHFREE_SECRET_KEY:-}
-      Cashfree__Environment: ${CASHFREE_ENVIRONMENT:-PRODUCTION}
+      Cashfree__Environment: ${CASHFREE_ENV:-${CASHFREE_ENVIRONMENT:-PRODUCTION}}
       Cashfree__WebhookSecret: ${CASHFREE_WEBHOOK_SECRET:-}
       Cashfree__AllowSimulatedOrders: "false"
       WhatsApp__Provider: ${WHATSAPP_PROVIDER:-MetaCloud}
       WhatsApp__Enabled: ${WHATSAPP_ENABLED:-false}
-      WhatsApp__PhoneNumberId: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WhatsApp__ApiVersion: ${WHATSAPP_API_VERSION:-v21.0}
+      WhatsApp__PhoneNumberId: ${WHATSAPP_PHONE_NUMBER_ID:-1456631387541304}
       WhatsApp__AccessToken: ${WHATSAPP_ACCESS_TOKEN:-}
+      WhatsApp__WelcomeTemplateName: ${WHATSAPP_WELCOME_TEMPLATE_NAME:-pg_guest_welcome_onboarding}
+      WhatsApp__WelcomeTemplateIncludePortalButton: ${WHATSAPP_WELCOME_INCLUDE_BUTTON:-true}
+      WhatsApp__RentReminderTemplateName: ${WHATSAPP_PAYMENT_REMINDER_TEMPLATE_NAME:-${WHATSAPP_RENT_REMINDER_TEMPLATE_NAME:-pg_rent_payment_reminder}}
+      WhatsApp__TemplateLanguage: ${WHATSAPP_TEMPLATE_LANGUAGE:-en}
+      WhatsApp__PaymentReminderTemplateIncludePortalButton: ${WHATSAPP_PAYMENT_REMINDER_INCLUDE_BUTTON:-true}
       WhatsApp__SimulateWhenDisabled: "false"
       Smtp__Enabled: ${SMTP_ENABLED:-false}
       Smtp__Host: ${SMTP_HOST:-smtp.gmail.com}

@@ -1,6 +1,8 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PgManagement.Api.Data;
 using PgManagement.Api.Domain.Entities;
 using PgManagement.Api.Domain.Enums;
@@ -21,7 +23,11 @@ public class InvoicesController : ControllerBase
     private readonly ICashfreeService _cashfreeService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
     private readonly IWhatsAppService _whatsAppService;
+    private readonly IWhatsAppNotificationService _whatsAppNotificationService;
+    private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
     private readonly IPrivateFileStorageService _fileStorage;
+    private readonly IConfiguration _configuration;
+    private readonly ILogger<InvoicesController> _logger;
 
     public InvoicesController(
         AppDbContext db,
@@ -31,7 +37,11 @@ public class InvoicesController : ControllerBase
         ICashfreeService cashfreeService,
         IOnlinePaymentRecorder paymentRecorder,
         IWhatsAppService whatsAppService,
-        IPrivateFileStorageService fileStorage)
+        IWhatsAppNotificationService whatsAppNotificationService,
+        IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
+        IPrivateFileStorageService fileStorage,
+        IConfiguration configuration,
+        ILogger<InvoicesController> logger)
     {
         _db = db;
         _tenantContext = tenantContext;
@@ -40,7 +50,11 @@ public class InvoicesController : ControllerBase
         _cashfreeService = cashfreeService;
         _paymentRecorder = paymentRecorder;
         _whatsAppService = whatsAppService;
+        _whatsAppNotificationService = whatsAppNotificationService;
+        _whatsAppOptions = whatsAppOptions;
         _fileStorage = fileStorage;
+        _configuration = configuration;
+        _logger = logger;
     }
 
     [HttpGet]
@@ -438,7 +452,9 @@ public class InvoicesController : ControllerBase
 
     [HttpPost("{id:int}/send-reminder")]
     [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
-    public async Task<ActionResult<WhatsAppDispatchResponseDto>> SendRentReminder(int id)
+    public async Task<ActionResult<WhatsAppDispatchResponseDto>> SendRentReminder(
+        int id,
+        CancellationToken cancellationToken = default)
     {
         var invoice = await _db.RentInvoices
             .Include(i => i.Property)
@@ -446,7 +462,7 @@ public class InvoicesController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
-            .FirstOrDefaultAsync(i => i.Id == id);
+            .FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
 
         if (invoice is null)
         {
@@ -459,13 +475,150 @@ public class InvoicesController : ControllerBase
             return BadRequest(new { message = "Rent invoice is already paid." });
         }
 
-        var guest = invoice.Stay.GuestUser;
-        var message =
-            $"Hello {guest.FullName},\n" +
-            $"Friendly reminder: your rent of ₹{balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {invoice.Stay.Bed?.BedLabel ?? "Unassigned"}) is due on {invoice.DueDate:yyyy-MM-dd} (Status: {invoice.Status}).\n" +
-            $"Please log in to the PGMS Guest Portal to pay online.";
+        var dto = await DispatchRentReminderForInvoiceAsync(invoice, cancellationToken);
+        return Ok(dto);
+    }
 
-        var result = await _whatsAppService.SendTextMessageAsync(guest.Phone, message);
+    [HttpPost("send-reminders-bulk")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<BulkRentReminderResultDto>> SendBulkRentReminders(
+        [FromBody] BulkRentRemindersRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _db.RentInvoices
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+            .Where(i => i.Status != InvoiceStatus.Paid && i.AmountPaid < i.TotalAmount);
+
+        if (request?.PropertyId is > 0)
+        {
+            query = query.Where(i => i.PropertyId == request.PropertyId.Value);
+        }
+
+        var unpaidInvoices = await query
+            .OrderBy(i => i.DueDate)
+            .ThenBy(i => i.Id)
+            .ToListAsync(cancellationToken);
+
+        var items = new List<BulkRentReminderItemDto>(unpaidInvoices.Count);
+        var sentCount = 0;
+        var failedCount = 0;
+        var skippedCount = 0;
+
+        foreach (var invoice in unpaidInvoices)
+        {
+            var guest = invoice.Stay?.GuestUser;
+            var balanceDue = Math.Round(Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid), 2, MidpointRounding.AwayFromZero);
+            if (guest is null || string.IsNullOrWhiteSpace(guest.Phone) || balanceDue <= 0m)
+            {
+                skippedCount++;
+                continue;
+            }
+
+            var res = await DispatchRentReminderForInvoiceAsync(invoice, cancellationToken);
+            if (res.Success)
+            {
+                sentCount++;
+            }
+            else
+            {
+                failedCount++;
+            }
+
+            items.Add(new BulkRentReminderItemDto(
+                invoice.Id,
+                guest.FullName,
+                res.NormalizedPhone ?? guest.Phone,
+                balanceDue,
+                res.Success,
+                res.ErrorMessage,
+                res.LastReminderSentAt));
+        }
+
+        return Ok(new BulkRentReminderResultDto(
+            unpaidInvoices.Count,
+            sentCount,
+            failedCount,
+            skippedCount,
+            items));
+    }
+
+    private async Task<WhatsAppDispatchResponseDto> DispatchRentReminderForInvoiceAsync(
+        RentInvoice invoice,
+        CancellationToken cancellationToken)
+    {
+        var balanceDue = Math.Round(Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid), 2, MidpointRounding.AwayFromZero);
+        var frontendBaseUrl = ResolveFrontendBaseUrl();
+        var payLink = $"{frontendBaseUrl}/pay/{invoice.Id}";
+
+        if ((string.IsNullOrWhiteSpace(invoice.GatewayOrderId) || string.IsNullOrWhiteSpace(invoice.CashfreePaymentSessionId)) &&
+            _cashfreeService.IsConfiguredForProperty(invoice.Property))
+        {
+            try
+            {
+                var returnUrl = $"{frontendBaseUrl}/payment-status?order_id={{order_id}}&invoice_id={invoice.Id}";
+                var order = await _cashfreeService.CreateOrderAsync(
+                    invoice.Property,
+                    invoice,
+                    balanceDue,
+                    returnUrl,
+                    cancellationToken);
+
+                invoice.GatewayOrderId = order.OrderId;
+                invoice.CashfreePaymentSessionId = order.PaymentSessionId;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception cfEx)
+            {
+                _logger.LogWarning(
+                    cfEx,
+                    "Unable to ensure Cashfree order before WhatsApp reminder for Invoice #{InvoiceId}.",
+                    invoice.Id);
+            }
+        }
+
+        var guest = invoice.Stay.GuestUser;
+        var waOpts = _whatsAppOptions.CurrentValue;
+        var periodLabel = WhatsAppNotificationService.FormatBillingPeriod(invoice.BillingMonth, invoice.DueDate);
+        var amountLabel = WhatsAppNotificationService.FormatCleanAmount(balanceDue);
+        var dueLabel = invoice.DueDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+
+        var message =
+            $"Hello {guest.FullName}, friendly reminder from {invoice.Property.Name}: rent of INR {amountLabel} for {periodLabel} is due on {dueLabel}. Pay online: {payLink}";
+
+        NotificationDeliveryResult result;
+        if (!waOpts.IsWaLinkProvider)
+        {
+            var buttonSlug = waOpts.PaymentReminderTemplateIncludePortalButton
+                ? invoice.Id.ToString(CultureInfo.InvariantCulture)
+                : null;
+
+            result = await _whatsAppNotificationService.SendRentPaymentReminderAsync(
+                guest.Phone,
+                guest.FullName,
+                invoice.Property.Name,
+                balanceDue,
+                invoice.BillingMonth,
+                invoice.DueDate,
+                buttonSlug,
+                cancellationToken);
+        }
+        else
+        {
+            result = await _whatsAppService.SendTextMessageAsync(
+                guest.Phone,
+                message,
+                allowTemplateFallback: false,
+                cancellationToken: cancellationToken);
+        }
+
+        if (result.Success)
+        {
+            invoice.LastReminderSentAt = DateTime.UtcNow;
+        }
 
         _db.CommunicationLogs.Add(new CommunicationLog
         {
@@ -478,9 +631,9 @@ public class InvoicesController : ControllerBase
             Status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
             SentAt = DateTime.UtcNow
         });
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(cancellationToken);
 
-        return Ok(new WhatsAppDispatchResponseDto(
+        return new WhatsAppDispatchResponseDto(
             result.Success,
             result.Simulated,
             result.NormalizedPhone,
@@ -491,7 +644,19 @@ public class InvoicesController : ControllerBase
             result.ErrorMessage,
             message,
             result.WhatsAppShareUrl ?? WhatsAppLinkHelper.BuildWhatsAppLink(guest.Phone, message),
-            result.Provider));
+            result.Provider,
+            invoice.LastReminderSentAt);
+    }
+
+    private string ResolveFrontendBaseUrl()
+    {
+        var configured = (_configuration["FRONTEND_URL"] ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .FirstOrDefault();
+
+        return !string.IsNullOrWhiteSpace(configured)
+            ? configured.Trim().TrimEnd('/')
+            : "http://localhost:3000";
     }
 
     [HttpPost("{id:int}/razorpay-order")]
@@ -572,6 +737,7 @@ public class InvoicesController : ControllerBase
             request?.ReturnUrl);
 
         invoice.GatewayOrderId = order.OrderId;
+        invoice.CashfreePaymentSessionId = order.PaymentSessionId;
         await _db.SaveChangesAsync();
 
         return Ok(new CashfreeOrderResponseDto(

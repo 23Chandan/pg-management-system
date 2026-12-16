@@ -7,6 +7,7 @@ const { setFlash } = require('../middleware/flash');
 const { cookieOptions, clearCookieOptions } = require('../middleware/cookieConfig');
 const { buildWhatsAppLink } = require('../services/whatsappHelper');
 const { resolveFrontendBaseUrl } = require('../services/appUrl');
+const { getDashboardPathForRole } = require('../middleware/authMiddleware');
 const { createAuthOtpLimiter } = require('../middleware/rateLimiters');
 
 const JOIN_OTP_COOKIE = 'pgms_join_otp';
@@ -191,8 +192,8 @@ router.post('/join/:propertyCode/resend-otp', joinOtpLimiter, async (req, res) =
     return res.redirect(`/join/${encodeURIComponent(propertyCode)}?submitted=true`);
 });
 
-// Two-Mode Guest Self-Onboarding by Token
-router.get('/onboard/:token', async (req, res) => {
+// Two-Mode Guest Self-Onboarding by Token (/onboard/:token and /register/:token)
+router.get(['/onboard/:token', '/register/:token'], async (req, res) => {
     const token = String(req.params.token || '').trim();
     const submitted = req.query.submitted === 'true' || req.query.completed === 'true';
     const paymentReturned = req.query.payment === 'returned';
@@ -234,7 +235,7 @@ router.get('/onboard/:token', async (req, res) => {
     }
 });
 
-router.post('/onboard/:token/otp/request', onboardOtpLimiter, async (req, res) => {
+router.post(['/onboard/:token/otp/request', '/register/:token/otp/request'], onboardOtpLimiter, async (req, res) => {
     const token = String(req.params.token || '').trim();
     const api = createApiClient();
     try {
@@ -249,7 +250,7 @@ router.post('/onboard/:token/otp/request', onboardOtpLimiter, async (req, res) =
     }
 });
 
-router.post('/onboard/:token/otp/verify', onboardOtpLimiter, async (req, res) => {
+router.post(['/onboard/:token/otp/verify', '/register/:token/otp/verify'], onboardOtpLimiter, async (req, res) => {
     const token = String(req.params.token || '').trim();
     const api = createApiClient();
     try {
@@ -266,7 +267,7 @@ router.post('/onboard/:token/otp/verify', onboardOtpLimiter, async (req, res) =>
     }
 });
 
-router.post('/onboard/:token', async (req, res) => {
+router.post(['/onboard/:token', '/register/:token'], async (req, res) => {
     const token = String(req.params.token || '').trim();
     const frontendBaseUrl = resolveFrontendBaseUrl(req);
     const api = createApiClient();
@@ -307,6 +308,11 @@ router.post('/onboard/:token', async (req, res) => {
         setFlash(res, 'danger', extractApiError(err, 'Failed to submit self-onboarding details.'));
         return res.redirect(`/onboard/${encodeURIComponent(token)}`);
     }
+});
+
+// Fallback if WhatsApp button omits trailing slash before numeric invoiceId (/pay123 -> /pay/123)
+router.get(/^\/pay(\d+)$/, (req, res) => {
+    return res.redirect(302, `/pay/${encodeURIComponent(req.params[0])}`);
 });
 
 // Direct Public Checkout Page for Initial Onboarding / Rent Invoice (signed token)
@@ -364,6 +370,75 @@ router.post('/pay/:token/cashfree-link', async (req, res) => {
     }
 
     return res.redirect(`/pay/${encodeURIComponent(token)}`);
+});
+
+router.post('/pay/:token/cashfree-order', async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    const frontendBaseUrl = resolveFrontendBaseUrl(req);
+    const api = createApiClient();
+
+    try {
+        const { data } = await api.post(`/api/public/pay/${encodeURIComponent(token)}/cashfree-order`, null, {
+            params: { frontendBaseUrl }
+        });
+        return res.json(data);
+    } catch (err) {
+        return res.status(err.response?.status || 400).json({
+            message: extractApiError(err, 'Unable to initiate Cashfree Sandbox Checkout.')
+        });
+    }
+});
+
+router.get('/payment-status', async (req, res) => {
+    const orderId = String(req.query.order_id || req.query.orderId || '').trim();
+    const invoiceId = String(req.query.invoice_id || req.query.invoiceId || '').trim();
+
+    if (!orderId) {
+        return res.status(400).render('payment-status', {
+            title: 'Payment Status',
+            verification: null,
+            error: 'Missing Cashfree order_id in return URL.',
+            guestDetailsUrl: null,
+            retryPayUrl: invoiceId ? `/pay/${encodeURIComponent(invoiceId)}` : null
+        });
+    }
+
+    try {
+        const api = createApiClient();
+        const { data } = await api.get(`/api/payments/cashfree/verify/${encodeURIComponent(orderId)}`, {
+            params: invoiceId ? { invoiceId } : {}
+        });
+
+        let guestDetailsUrl = null;
+        if (req.user) {
+            if (req.user.role === 'Guest') {
+                guestDetailsUrl = '/guest?tab=payments';
+            } else if (data.guestUserId) {
+                const basePath = getDashboardPathForRole(req.user.role);
+                guestDetailsUrl = `${basePath}/guests/${data.guestUserId}`;
+            } else {
+                guestDetailsUrl = getDashboardPathForRole(req.user.role);
+            }
+        }
+
+        return res.render('payment-status', {
+            title: data.status === 'paid' || data.status === 'already_processed'
+                ? 'Payment Successful'
+                : 'Payment Status',
+            verification: data,
+            error: null,
+            guestDetailsUrl,
+            retryPayUrl: data.invoiceId ? `/pay/${data.invoiceId}` : (invoiceId ? `/pay/${encodeURIComponent(invoiceId)}` : null)
+        });
+    } catch (err) {
+        return res.status(err.response?.status || 400).render('payment-status', {
+            title: 'Payment Verification Issue',
+            verification: null,
+            error: extractApiError(err, 'Unable to verify Cashfree payment status.'),
+            guestDetailsUrl: req.user ? getDashboardPathForRole(req.user.role) : null,
+            retryPayUrl: invoiceId ? `/pay/${encodeURIComponent(invoiceId)}` : null
+        });
+    }
 });
 
 router.get('/privacy-policy', (req, res) => {

@@ -360,7 +360,7 @@
             card.classList.toggle('is-selected', cardMode === state.mode);
         });
 
-        form.action = isInvite ? `${basePath}/onboarding/invite` : `${basePath}/onboarding/manual`;
+        form.action = isInvite ? '/ops/onboarding/invite' : '/ops/onboarding/manual';
         if (nameInput) nameInput.name = isInvite ? 'guestName' : 'fullName';
 
         manualSection?.classList.toggle('d-none', isInvite);
@@ -520,7 +520,18 @@
 
         if (!form.checkValidity()) {
             e.preventDefault();
+            const firstInvalid = form.querySelector(':invalid');
+            const labelText = firstInvalid?.closest('.col-md-3, .col-md-4, .col-md-5, .col-md-6, .col-12')
+                ?.querySelector('label')?.textContent?.replace('*', '').trim() || 'Required field';
+            showClientError(`Please complete "${labelText}": ${firstInvalid?.validationMessage || 'Invalid value.'}`);
+            firstInvalid?.focus();
             form.reportValidity();
+            return;
+        }
+
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Submitting...';
         }
     });
 
