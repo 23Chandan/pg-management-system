@@ -3,6 +3,7 @@ const { createApiClient, extractApiError } = require('../services/apiClient');
 const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
 const { attachPropertySetupRoutes } = require('../services/propertySetupRoutes');
+const { attachGuestDetailRoute } = require('../services/guestDetailRoute');
 const { resolveFrontendBaseUrl } = require('../services/appUrl');
 
 const router = express.Router();
@@ -172,6 +173,7 @@ router.get('/staff', (req, res) => {
 });
 
 attachPropertySetupRoutes(router, { basePath: '/owner', isAdmin: false });
+attachGuestDetailRoute(router, { basePath: '/owner', backTab: 'bookings' });
 
 router.post('/managers', async (req, res) => {
     const api = createApiClient(req.authToken);

@@ -76,7 +76,7 @@
     </div>
 </div>
 
-<form method="POST" action="<%= basePath %>/onboarding/manual" id="twoModeOnboardingForm" novalidate>
+<form method="POST" action="/ops/onboarding/manual" id="twoModeOnboardingForm" novalidate>
     <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
     <input type="hidden" name="bedId" id="onbBedIdInput" value="" />
 
@@ -445,11 +445,11 @@
                                         </a>
                                     <% } %>
                                     <% if (actionable) { %>
-                                        <form method="POST" action="<%= basePath %>/onboarding/<%= inv.id %>/resend" class="d-inline">
+                                        <form method="POST" action="/ops/onboarding/<%= inv.id %>/resend" class="d-inline">
                                             <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
                                             <button type="submit" class="btn btn-outline-primary btn-sm">Resend</button>
                                         </form>
-                                        <form method="POST" action="<%= basePath %>/onboarding/<%= inv.id %>/cancel" class="d-inline"
+                                        <form method="POST" action="/ops/onboarding/<%= inv.id %>/cancel" class="d-inline"
                                             onsubmit="return confirm('Release this held bed back to Free? If payment was already received, it will be flagged for refund.');">
                                             <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
                                             <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
@@ -501,11 +501,11 @@
                                 <a href="<%= waHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm"><i class="bi bi-whatsapp me-1"></i>WhatsApp</a>
                             <% } %>
                             <% if (actionable) { %>
-                                <form method="POST" action="<%= basePath %>/onboarding/<%= inv.id %>/resend" class="d-inline">
+                                <form method="POST" action="/ops/onboarding/<%= inv.id %>/resend" class="d-inline">
                                     <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
                                     <button type="submit" class="btn btn-outline-primary btn-sm">Resend</button>
                                 </form>
-                                <form method="POST" action="<%= basePath %>/onboarding/<%= inv.id %>/cancel" class="d-inline"
+                                <form method="POST" action="/ops/onboarding/<%= inv.id %>/cancel" class="d-inline"
                                     onsubmit="return confirm('Release this held bed back to Free?');">
                                     <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
                                     <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>

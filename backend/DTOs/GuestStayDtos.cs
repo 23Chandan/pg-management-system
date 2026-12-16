@@ -107,7 +107,11 @@ public record GuestStayDto(
     string? PermanentAddress = null,
     string? OccupationOrCollege = null,
     string? IdProofLast4 = null,
-    string? IdProofFileKey = null);
+    string? IdProofFileKey = null,
+    WhatsAppDispatchResponseDto? WhatsAppDispatch = null,
+    bool WhatsAppNotificationWarning = false,
+    string? WhatsAppWarningMessage = null,
+    string? Gender = null);
 
 public record GuestListItemDto(
     int Id,
@@ -120,3 +124,20 @@ public record GuestListItemDto(
     bool IsActive,
     DateTime CreatedAt,
     GuestStayDto? ActiveStay);
+
+public record GuestDetailDto(
+    int Id,
+    string FullName,
+    string Email,
+    string Phone,
+    int? ParentOwnerId,
+    int? PropertyId,
+    string? PropertyName,
+    DateOnly? DateOfBirth,
+    bool IsActive,
+    DateTime CreatedAt,
+    GuestStayDto? ActiveStay,
+    List<GuestStayDto> StayHistory,
+    List<RentInvoiceDto> Invoices,
+    List<OnboardingPaymentDto> OnboardingPayments,
+    List<CommunicationLogDto> Communications);

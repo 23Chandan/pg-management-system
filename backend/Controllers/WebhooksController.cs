@@ -244,13 +244,14 @@ public class WebhooksController : ControllerBase
                 .FirstOrDefaultAsync(i => i.GatewayOrderId == orderId);
         }
 
-        if (invoice is null && tagInvoiceId.HasValue)
+        var candidateId = tagInvoiceId ?? PaymentsController.TryParseInvoiceIdFromOrderId(orderId);
+        if (invoice is null && candidateId.HasValue)
         {
             invoice = await _db.RentInvoices
                 .IgnoreQueryFilters()
                 .Include(i => i.Property)
                 .Include(i => i.Stay)
-                .FirstOrDefaultAsync(i => i.Id == tagInvoiceId.Value);
+                .FirstOrDefaultAsync(i => i.Id == candidateId.Value);
         }
 
         return invoice;

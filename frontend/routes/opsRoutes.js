@@ -1,7 +1,7 @@
 const express = require('express');
 const { createApiClient, extractApiError } = require('../services/apiClient');
-const { handleApiUnauthorized, requireAuth, requireRole } = require('../middleware/authMiddleware');
-const { setFlash, setPaymentConfirmation, setPaidReceipt, setWhatsAppShareBanner } = require('../middleware/flash');
+const { handleApiUnauthorized, requireAuth, requireRole, getDashboardPathForRole } = require('../middleware/authMiddleware');
+const { setFlash, setPaymentConfirmation, setPaidReceipt, setWhatsAppShareBanner, setWhatsAppWarning, setOnboardingSummary } = require('../middleware/flash');
 const { buildWhatsAppLink } = require('../services/whatsappHelper');
 const { resolveFrontendBaseUrl } = require('../services/appUrl');
 
@@ -167,18 +167,24 @@ router.post('/bookings/:id/check-in', async (req, res) => {
 });
 
 router.post('/guests/register', async (req, res) => {
-    const back = safeRedirectPath(req, '/manager');
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}?tab=guests`);
     const api = createApiClient(req.authToken, req.selectedOwnerId);
     const returnUrl = `${resolveFrontendBaseUrl(req)}/payments/cashfree-link/return?link_id={link_id}`;
     const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
     const cashReceived = req.body.cashReceived === 'on' || req.body.cashReceived === 'true';
+    const rawPassword = String(req.body.password || '').trim();
+    const digits = String(req.body.phone || '').replace(/\D/g, '');
+    const resolvedPassword = rawPassword.length >= 6
+        ? rawPassword
+        : `Pg@${(digits.slice(-6) || '123456').padStart(6, '0')}`;
 
     try {
         const { data } = await api.post('/api/users', {
             fullName: req.body.fullName,
             email: req.body.email,
             phone: req.body.phone,
-            password: req.body.password,
+            password: resolvedPassword,
             role: 'Guest',
             ownerId: req.selectedOwnerId || null,
             propertyId: req.body.propertyId ? Number(req.body.propertyId) : null,
@@ -190,9 +196,15 @@ router.post('/guests/register', async (req, res) => {
         });
         if (data?.payment?.paymentMode === 'Online' && data.payment.paymentLink) {
             setPaymentConfirmation(res, data.payment);
-            setFlash(res, 'success', `Guest account created for ${req.body.fullName}! Copy or open the Cashfree Sandbox Payment Link below.`);
+            setFlash(res, 'success', 'Guest account created! Copy or open the Cashfree Sandbox Payment Link below.');
         } else {
             setFlash(res, 'success', `Guest account created for ${req.body.fullName}.`);
+        }
+        if (data?.whatsAppNotificationWarning) {
+            setWhatsAppWarning(res, `Guest registered, but WhatsApp notification failed: ${data.whatsAppWarningMessage || 'check logs.'}`);
+        }
+        if (data?.id) {
+            return res.redirect(`${basePath}/guests/${data.id}`);
         }
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
@@ -203,7 +215,8 @@ router.post('/guests/register', async (req, res) => {
 });
 
 router.post('/guests/check-in', async (req, res) => {
-    const back = safeRedirectPath(req, '/manager');
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}?tab=guests`);
     const api = createApiClient(req.authToken, req.selectedOwnerId);
     const returnUrl = `${resolveFrontendBaseUrl(req)}/payments/cashfree-link/return?link_id={link_id}`;
     const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
@@ -232,6 +245,12 @@ router.post('/guests/check-in', async (req, res) => {
             setFlash(res, 'success', 'Guest checked in! Copy or open the Cashfree Sandbox Payment Link below.');
         } else {
             setFlash(res, 'success', 'Walk-in guest checked in and bed marked Occupied.');
+        }
+        if (data?.whatsAppNotificationWarning) {
+            setWhatsAppWarning(res, `Guest registered, but WhatsApp notification failed: ${data.whatsAppWarningMessage || 'check logs.'}`);
+        }
+        if (data?.guestUserId) {
+            return res.redirect(`${basePath}/guests/${data.guestUserId}`);
         }
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
@@ -518,9 +537,13 @@ router.post('/invoices/:id/manual-payment', async (req, res) => {
 router.post('/invoices/:id/send-reminder', async (req, res) => {
     const back = safeRedirectPath(req, '/manager?tab=billing');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const wantsJson = Boolean(req.xhr || (req.headers.accept && req.headers.accept.includes('application/json')));
 
     try {
         const { data } = await api.post(`/api/invoices/${req.params.id}/send-reminder`);
+        if (wantsJson) {
+            return res.json(data);
+        }
         if (data.provider === 'WaLink' && data.whatsappShareUrl) {
             setWhatsAppShareBanner(res, {
                 title: 'WhatsApp Rent Reminder Ready',
@@ -538,8 +561,48 @@ router.post('/invoices/:id/send-reminder', async (req, res) => {
             setFlash(res, 'danger', data.errorMessage || 'Failed to send WhatsApp rent reminder.');
         }
     } catch (err) {
+        if (wantsJson) {
+            if (err.response?.status === 401) {
+                return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+            }
+            return res.status(err.response?.status || 400).json({
+                message: extractApiError(err, 'Failed to send WhatsApp rent reminder.')
+            });
+        }
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to send WhatsApp rent reminder.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/invoices/send-reminders-bulk', async (req, res) => {
+    const back = safeRedirectPath(req, '/manager?tab=billing');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const wantsJson = Boolean(req.xhr || (req.headers.accept && req.headers.accept.includes('application/json')));
+    const propertyId = req.body?.propertyId ? Number(req.body.propertyId) : null;
+
+    try {
+        const { data } = await api.post('/api/invoices/send-reminders-bulk', { propertyId });
+        if (wantsJson) {
+            return res.json(data);
+        }
+        setFlash(
+            res,
+            data.failedCount > 0 && data.sentCount === 0 ? 'warning' : 'success',
+            `Bulk rent reminders: ${data.sentCount} sent, ${data.failedCount} failed (${data.totalUnpaid} unpaid).`
+        );
+    } catch (err) {
+        if (wantsJson) {
+            if (err.response?.status === 401) {
+                return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+            }
+            return res.status(err.response?.status || 400).json({
+                message: extractApiError(err, 'Failed to send bulk WhatsApp rent reminders.')
+            });
+        }
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Failed to send bulk WhatsApp rent reminders.'));
     }
 
     return res.redirect(back);
@@ -867,9 +930,11 @@ router.post('/stays/:stayId/reject-onboarding', async (req, res) => {
 
 // Two-Mode Guest Onboarding (Manual & WhatsApp Self-Onboarding)
 router.post('/onboarding/manual', async (req, res) => {
-    const back = safeRedirectPath(req, '/manager?tab=onboarding');
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}?tab=onboarding`);
     const api = createApiClient(req.authToken, req.selectedOwnerId);
     const frontendBaseUrl = resolveFrontendBaseUrl(req);
+    const todayIso = new Date().toISOString().slice(0, 10);
 
     try {
         const { data } = await api.post('/api/onboarding-invites/manual', {
@@ -877,7 +942,7 @@ router.post('/onboarding/manual', async (req, res) => {
             fullName: req.body.fullName,
             whatsAppNumber: req.body.whatsAppNumber,
             email: req.body.email || null,
-            checkInDate: req.body.checkInDate,
+            checkInDate: req.body.checkInDate || todayIso,
             agreedMonthlyRent: Number(req.body.agreedMonthlyRent || 0),
             securityDepositAmount: Number(req.body.securityDepositAmount || 0),
             initialPaymentOption: req.body.initialPaymentOption || 'RentAndDeposit',
@@ -895,7 +960,7 @@ router.post('/onboarding/manual', async (req, res) => {
             frontendBaseUrl
         });
         const waShareUrl = data.whatsappShareUrl || data.whatsAppDispatch?.whatsappShareUrl || '';
-        if (waShareUrl) {
+        if (waShareUrl && data.whatsAppDispatch?.provider === 'WaLink') {
             setWhatsAppShareBanner(res, {
                 title: `Onboarding Summary — ${data.stay.guestName}`,
                 subtitle: `Bed ${data.stay.bedLabel} · Invoice #${data.initialInvoice.id} (${data.initialInvoice.status} · INR ${Number(data.initialInvoice.totalAmount).toFixed(2)})`,
@@ -910,6 +975,37 @@ router.post('/onboarding/manual', async (req, res) => {
             'success',
             `Guest ${data.stay.guestName} onboarded to Bed ${data.stay.bedLabel}! Invoice #${data.initialInvoice.id} (${invoiceBadge} · INR ${Number(data.initialInvoice.totalAmount).toFixed(2)}) created.`
         );
+        setOnboardingSummary(res, {
+            guestId: data.stay?.guestUserId,
+            guestName: data.stay?.guestName,
+            guestPhone: data.stay?.guestPhone,
+            propertyName: data.stay?.propertyName,
+            roomNumber: data.stay?.roomNumber,
+            bedLabel: data.stay?.bedLabel,
+            checkInDate: data.stay?.checkInDate,
+            invoiceId: data.initialInvoice?.id,
+            billingMonth: data.initialInvoice?.billingMonth,
+            baseRent: data.initialInvoice?.baseRent,
+            depositAmount: data.initialInvoice?.otherCharges,
+            totalAmount: data.initialInvoice?.totalAmount,
+            invoiceStatus: data.initialInvoice?.status,
+            directPayUrl: data.directPayPageUrl || `${frontendBaseUrl}/pay/${data.initialInvoice?.id}`,
+            cashfree: data.cashfree || null,
+            whatsapp: data.whatsappStatus || {
+                sent: Boolean(data.whatsAppDispatch?.success),
+                simulated: Boolean(data.whatsAppDispatch?.simulated),
+                error: data.whatsAppWarningMessage || null
+            }
+        });
+        if (data.whatsAppNotificationWarning) {
+            setWhatsAppWarning(
+                res,
+                `Guest registered, but WhatsApp notification failed: ${data.whatsAppWarningMessage || 'check logs.'}`
+            );
+        }
+        if (data.stay?.guestUserId) {
+            return res.redirect(`${basePath}/guests/${data.stay.guestUserId}`);
+        }
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to complete manual guest onboarding.'));
@@ -918,44 +1014,73 @@ router.post('/onboarding/manual', async (req, res) => {
     return res.redirect(back);
 });
 
+function applyInviteDispatchFeedback(res, data, isResend = false) {
+    const inviteMessage = `Welcome to ${data.propertyName}, ${data.guestName}! Your bed (${data.roomNumber}-${data.bedLabel}) is reserved. Please complete your registration here: ${data.onboardingUrl}`;
+    const waShareUrl = data.whatsappShareUrl || data.whatsAppDispatch?.whatsappShareUrl || buildWhatsAppLink(data.whatsAppNumber, inviteMessage);
+    const isWaLink = !data.whatsAppDispatch || data.whatsAppDispatch.provider === 'WaLink';
+    const directSent = !isWaLink && Boolean(data.whatsAppDispatch?.success);
+
+    if (waShareUrl) {
+        setWhatsAppShareBanner(res, {
+            title: directSent
+                ? `WhatsApp Welcome Sent — ${data.guestName}`
+                : `Self-Onboarding Invite Ready — ${data.guestName}`,
+            subtitle: `${data.propertyName} · Room ${data.roomNumber}-${data.bedLabel} · ${data.whatsAppNumber}`,
+            onboardingUrl: data.onboardingUrl,
+            whatsappShareUrl: waShareUrl,
+            autoOpen: isWaLink
+        });
+    }
+
+    if (directSent) {
+        const modeNote = data.whatsAppDispatch.simulated ? 'simulated' : `ID: ${data.whatsAppDispatch.externalId || 'sent'}`;
+        setFlash(
+            res,
+            'success',
+            isResend
+                ? `WhatsApp welcome template resent directly to ${data.whatsAppDispatch.normalizedPhone || data.whatsAppNumber} (${modeNote}).`
+                : `Bed ${data.roomNumber}-${data.bedLabel} reserved for ${data.guestName}! WhatsApp welcome template sent directly to ${data.whatsAppDispatch.normalizedPhone || data.whatsAppNumber} (${modeNote}).`
+        );
+    } else if (!isWaLink && data.whatsAppDispatch && !data.whatsAppDispatch.success) {
+        setFlash(
+            res,
+            'success',
+            isResend
+                ? `Onboarding link refreshed for ${data.guestName}. Copy or open the fallback WhatsApp link below.`
+                : `Bed ${data.roomNumber}-${data.bedLabel} reserved for ${data.guestName}.`
+        );
+        setWhatsAppWarning(
+            res,
+            `Direct WhatsApp template failed: ${data.whatsAppDispatch.errorMessage || 'check Meta Cloud logs.'} You can still share the link below.`
+        );
+    } else {
+        setFlash(
+            res,
+            'success',
+            `Bed ${data.roomNumber}-${data.bedLabel} reserved for ${data.guestName}! Click "Send on WhatsApp" below to send the invite link.`
+        );
+    }
+}
+
 router.post('/onboarding/invite', async (req, res) => {
-    const back = safeRedirectPath(req, '/manager?tab=onboarding');
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}?tab=onboarding`);
     const api = createApiClient(req.authToken, req.selectedOwnerId);
     const frontendBaseUrl = resolveFrontendBaseUrl(req);
+    const todayIso = new Date().toISOString().slice(0, 10);
 
     try {
         const { data } = await api.post('/api/onboarding-invites/invite', {
             bedId: Number(req.body.bedId),
             guestName: req.body.guestName,
             whatsAppNumber: req.body.whatsAppNumber,
-            checkInDate: req.body.checkInDate,
+            checkInDate: req.body.checkInDate || todayIso,
             agreedMonthlyRent: Number(req.body.agreedMonthlyRent || 0),
             securityDepositAmount: Number(req.body.securityDepositAmount || 0),
             initialPaymentOption: req.body.initialPaymentOption || 'RentAndDeposit',
             frontendBaseUrl
         });
-        const inviteMessage = `Welcome to ${data.propertyName}, ${data.guestName}! Your bed (${data.roomNumber}-${data.bedLabel}) is reserved. Please complete your registration here: ${data.onboardingUrl}`;
-        const waShareUrl = data.whatsappShareUrl || data.whatsAppDispatch?.whatsappShareUrl || buildWhatsAppLink(data.whatsAppNumber, inviteMessage);
-        const isWaLink = !data.whatsAppDispatch || data.whatsAppDispatch.provider === 'WaLink';
-
-        setWhatsAppShareBanner(res, {
-            title: `Self-Onboarding Invite Ready — ${data.guestName}`,
-            subtitle: `${data.propertyName} · Room ${data.roomNumber}-${data.bedLabel} · ${data.whatsAppNumber}`,
-            onboardingUrl: data.onboardingUrl,
-            whatsappShareUrl: waShareUrl,
-            autoOpen: true
-        });
-
-        const waStatus = isWaLink
-            ? 'Click "Send on WhatsApp" below to send the invite link in one click.'
-            : (data.whatsAppDispatch?.success
-                ? (data.whatsAppDispatch.simulated ? 'WhatsApp invite simulated (see logs).' : 'WhatsApp invite sent.')
-                : 'Use "Send on WhatsApp" below to share the invite link.');
-        setFlash(
-            res,
-            'success',
-            `Bed ${data.roomNumber}-${data.bedLabel} reserved for ${data.guestName}! ${waStatus}`
-        );
+        applyInviteDispatchFeedback(res, data, false);
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to send self-onboarding invite.'));
@@ -973,25 +1098,7 @@ router.post('/onboarding/:id/resend', async (req, res) => {
         const { data } = await api.post(`/api/onboarding-invites/${req.params.id}/resend`, null, {
             params: { frontendBaseUrl }
         });
-        const inviteMessage = `Welcome to ${data.propertyName}, ${data.guestName}! Your bed (${data.roomNumber}-${data.bedLabel}) is reserved. Please complete your registration here: ${data.onboardingUrl}`;
-        const waShareUrl = data.whatsappShareUrl || data.whatsAppDispatch?.whatsappShareUrl || buildWhatsAppLink(data.whatsAppNumber, inviteMessage);
-        const isWaLink = !data.whatsAppDispatch || data.whatsAppDispatch.provider === 'WaLink';
-
-        if (waShareUrl) {
-            setWhatsAppShareBanner(res, {
-                title: `Self-Onboarding Invite Ready — ${data.guestName}`,
-                subtitle: `${data.propertyName} · Room ${data.roomNumber}-${data.bedLabel} · ${data.whatsAppNumber}`,
-                onboardingUrl: data.onboardingUrl,
-                whatsappShareUrl: waShareUrl,
-                autoOpen: true
-            });
-        }
-
-        if (isWaLink || data.whatsAppDispatch?.success) {
-            setFlash(res, 'success', `WhatsApp invite link ready for ${data.guestName} (${data.whatsAppNumber}). Click "Send on WhatsApp" below.`);
-        } else {
-            setFlash(res, 'success', `Onboarding link ready for ${data.guestName}. Click "Send on WhatsApp" below to send via WhatsApp.`);
-        }
+        applyInviteDispatchFeedback(res, data, true);
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to prepare WhatsApp invite link.'));
@@ -1123,6 +1230,47 @@ router.post('/setup/units/:unitId/duplicate', requireRole('SuperAdmin', 'PgOwner
 router.delete('/setup/units/:unitId', requireRole('SuperAdmin', 'PgOwner'), (req, res) => {
     const api = createApiClient(req.authToken, req.selectedOwnerId);
     return forwardSetupJson(req, res, () => api.delete(`/api/units/${req.params.unitId}`));
+});
+
+router.post('/invoices/:id/cashfree-order', async (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const returnUrl = `${resolveFrontendBaseUrl(req)}/payment-status?order_id={order_id}&invoice_id=${encodeURIComponent(req.params.id)}`;
+
+    try {
+        const { data } = await api.post(`/api/invoices/${req.params.id}/cashfree-order`, { returnUrl });
+        return res.json(data);
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        return res.status(err.response?.status || 400).json({
+            message: extractApiError(err, 'Unable to initiate Cashfree Sandbox order.')
+        });
+    }
+});
+
+router.post('/guests/:id/resend-welcome', async (req, res) => {
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}/guests/${req.params.id}`);
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        const { data } = await api.post(`/api/notifications/whatsapp/resend-welcome/${req.params.id}`);
+        if (data.success) {
+            setFlash(
+                res,
+                'success',
+                data.simulated
+                    ? `WhatsApp welcome simulated for ${data.normalizedPhone} (${data.templateName}).`
+                    : `WhatsApp welcome sent to ${data.normalizedPhone} (ID: ${data.externalId || 'sent'}).`
+            );
+        } else {
+            setWhatsAppWarning(res, `WhatsApp delivery failed (${data.templateName}): ${data.errorMessage || 'check Meta logs.'}`);
+        }
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Failed to resend WhatsApp welcome notification.'));
+    }
+
+    return res.redirect(back);
 });
 
 module.exports = router;

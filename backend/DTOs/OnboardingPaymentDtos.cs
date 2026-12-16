@@ -68,7 +68,8 @@ public record WhatsAppDispatchResponseDto(
     string? ErrorMessage,
     string MessageBody,
     string? WhatsappShareUrl = null,
-    string Provider = "WaLink");
+    string Provider = "WaLink",
+    DateTime? LastReminderSentAt = null);
 
 public record PendingPaymentRemindersBatchResultDto(
     int TotalPending,

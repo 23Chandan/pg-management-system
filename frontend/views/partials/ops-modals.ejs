@@ -1,13 +1,19 @@
 <%
     const drawerGuests = Array.isArray(typeof guests !== 'undefined' ? guests : null) ? guests : [];
     const drawerInvoices = Array.isArray(typeof invoices !== 'undefined' ? invoices : null) ? invoices : [];
+    const drawerRole = typeof user !== 'undefined' && user ? user.role : '';
+    const drawerBasePath = typeof basePath !== 'undefined' && basePath
+        ? basePath
+        : (drawerRole === 'SuperAdmin' ? '/admin' : (drawerRole === 'PgOwner' ? '/owner' : '/manager'));
     const drawerContextPayload = JSON.stringify({
+        basePath: drawerBasePath,
         returnTo: typeof returnTo !== 'undefined' ? returnTo : '/',
         guests: drawerGuests.map(g => ({
             id: g.id,
             fullName: g.fullName,
-            email: g.email,
-            phone: g.phone,
+            email: g.email || '',
+            phone: g.phone || '',
+            dateOfBirth: g.dateOfBirth || null,
             isActive: g.isActive,
             activeStay: g.activeStay ? {
                 id: g.activeStay.id,
@@ -19,6 +25,9 @@
                 checkInDate: g.activeStay.checkInDate,
                 agreedMonthlyRent: g.activeStay.agreedMonthlyRent,
                 depositPaid: g.activeStay.depositPaid,
+                gender: g.activeStay.gender || null,
+                occupationOrCollege: g.activeStay.occupationOrCollege || null,
+                permanentAddress: g.activeStay.permanentAddress || null,
                 idProofType: g.activeStay.idProofType || null,
                 idProofLast4: g.activeStay.idProofLast4 || null,
                 idProofNumber: g.activeStay.idProofNumber || null,
@@ -59,7 +68,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
     </div>
     <div class="offcanvas-body d-flex flex-column gap-3">
-        <div class="pro-card p-3 bg-light-subtle">
+        <div class="pro-card p-3" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
             <div class="row g-2 small">
                 <div class="col-6"><span class="text-muted d-block">Room / Sharing</span><strong id="drawerSharing">-</strong></div>
                 <div class="col-6"><span class="text-muted d-block">Monthly Rent</span><strong id="drawerRent">-</strong></div>

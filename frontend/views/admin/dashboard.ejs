@@ -427,6 +427,79 @@
             </table>
         </div>
     </div>
+<% } else if (activeTab === 'guests') { %>
+    <div class="pro-card p-3 p-md-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0">Registered Guests (<%= guests.length %>)</h6>
+                <div class="small text-muted">Click a guest or open their profile for complete stay, KYC &amp; billing details.</div>
+            </div>
+            <a href="/admin?tab=onboarding" class="btn btn-primary btn-sm"><i class="bi bi-person-plus me-1"></i>Onboard Guest</a>
+        </div>
+        <div class="d-md-none d-flex flex-column gap-3">
+            <% if (guests.length === 0) { %>
+                <div class="text-center text-muted small py-3">No guests registered in current scope.</div>
+            <% } else { %>
+                <% guests.forEach(g => { %>
+                    <div class="pgms-mobile-summary-card" role="button" data-guest-drawer-trigger data-guest-id="<%= g.id %>">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div>
+                                <div class="fw-bold"><%= g.fullName %></div>
+                                <div class="small text-muted"><%= g.phone %><%= g.email ? ` · ${g.email}` : '' %></div>
+                            </div>
+                            <span class="status-pill <%= g.activeStay ? 'pill-Occupied' : 'pill-Maintenance' %>">
+                                <%= g.activeStay ? g.activeStay.bedLabel : 'Unassigned' %>
+                            </span>
+                        </div>
+                        <% if (g.activeStay) { %>
+                            <div class="small text-muted mb-2"><%= g.activeStay.propertyName %> · Room <%= g.activeStay.roomNumber %> · &#8377;<%= Number(g.activeStay.agreedMonthlyRent).toFixed(0) %>/mo</div>
+                        <% } %>
+                        <div class="d-flex gap-2">
+                            <a href="/admin/guests/<%= g.id %>" class="btn btn-primary btn-sm flex-fill">Full Profile</a>
+                            <button type="button" class="btn btn-outline-primary btn-sm flex-fill" data-guest-drawer-btn data-guest-id="<%= g.id %>">Quick View</button>
+                        </div>
+                    </div>
+                <% }) %>
+            <% } %>
+        </div>
+        <div class="table-responsive d-none d-md-block">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light"><tr><th>Guest</th><th>Contact</th><th>Property / Bed</th><th>Rent / Deposit</th><th class="text-end">Action</th></tr></thead>
+                <tbody>
+                    <% if (guests.length === 0) { %>
+                        <tr><td colspan="5" class="text-center text-muted py-4">No guests registered in current scope.</td></tr>
+                    <% } else { %>
+                        <% guests.forEach(g => { %>
+                            <tr style="cursor: pointer;" data-guest-drawer-trigger data-guest-id="<%= g.id %>">
+                                <td class="fw-semibold"><%= g.fullName %></td>
+                                <td><div><%= g.phone %></div><div class="text-muted"><%= g.email || 'Not provided' %></div></td>
+                                <td>
+                                    <% if (g.activeStay) { %>
+                                        <span class="status-pill pill-Occupied"><%= g.activeStay.bedLabel %></span>
+                                        <div class="text-muted"><%= g.activeStay.propertyName %> · Room <%= g.activeStay.roomNumber %></div>
+                                    <% } else { %>
+                                        <span class="badge bg-secondary-subtle text-secondary border">Unassigned</span>
+                                    <% } %>
+                                </td>
+                                <td>
+                                    <% if (g.activeStay) { %>
+                                        INR <%= Number(g.activeStay.agreedMonthlyRent).toFixed(2) %>
+                                        <div class="text-muted">Dep: INR <%= Number(g.activeStay.depositPaid).toFixed(2) %></div>
+                                    <% } else { %>
+                                        -
+                                    <% } %>
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    <button type="button" class="btn btn-outline-primary btn-sm" data-guest-drawer-btn data-guest-id="<%= g.id %>">Quick View</button>
+                                    <a href="/admin/guests/<%= g.id %>" class="btn btn-primary btn-sm">Profile</a>
+                                </td>
+                            </tr>
+                        <% }) %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
 <% } else if (activeTab === 'onboarding') { %>
     <%- include('../partials/onboarding-wizard') %>
 <% } else if (activeTab === 'bedmap') { %>

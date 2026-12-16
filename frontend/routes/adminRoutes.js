@@ -10,6 +10,7 @@ const {
 } = require('../middleware/authMiddleware');
 const { setFlash } = require('../middleware/flash');
 const { attachPropertySetupRoutes } = require('../services/propertySetupRoutes');
+const { attachGuestDetailRoute } = require('../services/guestDetailRoute');
 const { resolveFrontendBaseUrl } = require('../services/appUrl');
 
 const router = express.Router();
@@ -230,6 +231,7 @@ router.post('/owners', async (req, res) => {
 });
 
 attachPropertySetupRoutes(router, { basePath: '/admin', isAdmin: true });
+attachGuestDetailRoute(router, { basePath: '/admin', backTab: 'guests' });
 
 router.post('/managers', async (req, res) => {
     const api = createApiClient(req.authToken, req.selectedOwnerId);

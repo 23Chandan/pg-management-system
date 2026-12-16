@@ -17,15 +17,21 @@ public class UsersController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IOnboardingPaymentService _paymentService;
+    private readonly IWhatsAppNotificationService _whatsAppNotificationService;
+    private readonly ILogger<UsersController> _logger;
 
     public UsersController(
         AppDbContext db,
         ITenantContext tenantContext,
-        IOnboardingPaymentService paymentService)
+        IOnboardingPaymentService paymentService,
+        IWhatsAppNotificationService whatsAppNotificationService,
+        ILogger<UsersController> logger)
     {
         _db = db;
         _tenantContext = tenantContext;
         _paymentService = paymentService;
+        _whatsAppNotificationService = whatsAppNotificationService;
+        _logger = logger;
     }
 
     [HttpGet]
@@ -476,7 +482,65 @@ public class UsersController : ControllerBase
             await _paymentService.TrySendPaymentLinkWhatsAppAsync(p);
         }
 
-        return CreatedAtAction(nameof(GetUser), new { id = guest.Id }, MapToResponse(guest, createdPayment));
+        var whatsAppWarning = false;
+        string? whatsAppWarningMessage = null;
+        try
+        {
+            var waResult = await _whatsAppNotificationService.SendGuestWelcomeAsync(
+                guest.Phone,
+                guest.FullName,
+                scopedProperty?.Name ?? "PG Management System",
+                roomOrBedNumber: null,
+                portalTokenOrSlug: $"guest-{guest.Id}");
+
+            if (scopedProperty is not null)
+            {
+                try
+                {
+                    _db.CommunicationLogs.Add(new CommunicationLog
+                    {
+                        PgOwnerId = ownerId.Value,
+                        PropertyId = scopedProperty.Id,
+                        GuestId = guest.Id,
+                        Type = CommunicationType.Welcome,
+                        Channel = CommunicationChannel.WhatsApp,
+                        MessageBody = $"Welcome {guest.FullName} to {scopedProperty.Name} (Assigned Room)",
+                        Status = waResult.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                        SentAt = DateTime.UtcNow
+                    });
+                    await _db.SaveChangesAsync();
+                }
+                catch (Exception logEx)
+                {
+                    _logger.LogWarning(logEx, "Failed to persist Welcome WhatsApp CommunicationLog for Guest #{GuestId}.", guest.Id);
+                }
+            }
+
+            if (!waResult.Success)
+            {
+                whatsAppWarning = true;
+                whatsAppWarningMessage = waResult.ErrorMessage;
+                _logger.LogWarning(
+                    "Manual guest creation succeeded for Guest #{GuestId}, but WhatsApp welcome notification failed. Error={Error} MetaResponse={MetaResponse}",
+                    guest.Id,
+                    waResult.ErrorMessage,
+                    waResult.ResponseBody ?? "(none)");
+            }
+        }
+        catch (Exception ex)
+        {
+            whatsAppWarning = true;
+            whatsAppWarningMessage = ex.Message;
+            _logger.LogError(
+                ex,
+                "Unexpected error sending WhatsApp welcome notification for Guest #{GuestId}; guest creation kept intact.",
+                guest.Id);
+        }
+
+        return CreatedAtAction(
+            nameof(GetUser),
+            new { id = guest.Id },
+            MapToResponse(guest, createdPayment, whatsAppWarning, whatsAppWarningMessage));
     }
 
     private int? ResolveTargetOwnerId(int? requestOwnerId)
@@ -522,7 +586,11 @@ public class UsersController : ControllerBase
         return false;
     }
 
-    private static UserResponse MapToResponse(User user, OnboardingPayment? payment = null) =>
+    private static UserResponse MapToResponse(
+        User user,
+        OnboardingPayment? payment = null,
+        bool whatsAppNotificationWarning = false,
+        string? whatsAppWarningMessage = null) =>
         new(
             Id: user.Id,
             FullName: user.FullName,
@@ -535,5 +603,7 @@ public class UsersController : ControllerBase
             DateOfBirth: user.DateOfBirth,
             IsActive: user.IsActive,
             CreatedAt: user.CreatedAt,
-            Payment: payment is null ? null : DomainMappers.ToOnboardingPaymentDto(payment));
+            Payment: payment is null ? null : DomainMappers.ToOnboardingPaymentDto(payment),
+            WhatsAppNotificationWarning: whatsAppNotificationWarning,
+            WhatsAppWarningMessage: whatsAppWarningMessage);
 }

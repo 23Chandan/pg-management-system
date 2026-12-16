@@ -6,10 +6,15 @@ public class WhatsAppOptions
 
     public string Provider { get; set; } = "WaLink";
     public bool Enabled { get; set; } = false;
-    public string ApiVersion { get; set; } = "v25.0";
-    public string PhoneNumberId { get; set; } = string.Empty;
+    public string ApiVersion { get; set; } = "v21.0";
+    public string PhoneNumberId { get; set; } = "1456631387541304";
     public string AccessToken { get; set; } = string.Empty;
     public string DefaultCountryCode { get; set; } = "91";
+    public string WelcomeTemplateName { get; set; } = "pg_guest_welcome_onboarding";
+    public string RentReminderTemplateName { get; set; } = "pg_rent_payment_reminder";
+    public string TemplateLanguage { get; set; } = "en";
+    public bool WelcomeTemplateIncludePortalButton { get; set; } = true;
+    public bool PaymentReminderTemplateIncludePortalButton { get; set; } = true;
     public string DefaultTemplateName { get; set; } = "hello_world";
     public string DefaultTemplateLanguage { get; set; } = "en_US";
     public string OnboardingTemplateName { get; set; } = string.Empty;

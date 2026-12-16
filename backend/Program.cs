@@ -48,7 +48,101 @@ builder.Services.AddOpenApi();
 builder.Services.Configure<BillingOptions>(builder.Configuration.GetSection(BillingOptions.SectionName));
 builder.Services.Configure<RazorpayOptions>(builder.Configuration.GetSection(RazorpayOptions.SectionName));
 builder.Services.Configure<CashfreeOptions>(builder.Configuration.GetSection(CashfreeOptions.SectionName));
+builder.Services.PostConfigure<CashfreeOptions>(options =>
+{
+    var env = builder.Configuration["CASHFREE_ENV"];
+    if (!string.IsNullOrWhiteSpace(env))
+    {
+        options.Environment = env.Trim();
+    }
+
+    var appId = builder.Configuration["CASHFREE_APP_ID"];
+    if (!string.IsNullOrWhiteSpace(appId))
+    {
+        options.AppId = appId.Trim();
+    }
+
+    var secretKey = builder.Configuration["CASHFREE_SECRET_KEY"];
+    if (!string.IsNullOrWhiteSpace(secretKey))
+    {
+        options.SecretKey = secretKey.Trim();
+    }
+
+    var webhookSecret = builder.Configuration["CASHFREE_WEBHOOK_SECRET"];
+    if (!string.IsNullOrWhiteSpace(webhookSecret))
+    {
+        options.WebhookSecret = webhookSecret.Trim();
+    }
+
+    var frontendUrl = builder.Configuration["FRONTEND_URL"]?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(frontendUrl))
+    {
+        var baseUrl = frontendUrl.TrimEnd('/');
+        options.ReturnUrl = $"{baseUrl}/payment-status?order_id={{order_id}}";
+        options.LinkReturnUrl = $"{baseUrl}/payments/cashfree-link/return?link_id={{link_id}}";
+    }
+});
 builder.Services.Configure<WhatsAppOptions>(builder.Configuration.GetSection(WhatsAppOptions.SectionName));
+builder.Services.PostConfigure<WhatsAppOptions>(options =>
+{
+    var provider = builder.Configuration["WHATSAPP_PROVIDER"];
+    if (!string.IsNullOrWhiteSpace(provider))
+    {
+        options.Provider = provider.Trim();
+    }
+
+    if (bool.TryParse(builder.Configuration["WHATSAPP_ENABLED"], out var enabled))
+    {
+        options.Enabled = enabled;
+    }
+
+    var apiVersion = builder.Configuration["WHATSAPP_API_VERSION"];
+    if (!string.IsNullOrWhiteSpace(apiVersion))
+    {
+        options.ApiVersion = apiVersion.Trim();
+    }
+
+    var phoneNumberId = builder.Configuration["WHATSAPP_PHONE_NUMBER_ID"];
+    if (!string.IsNullOrWhiteSpace(phoneNumberId))
+    {
+        options.PhoneNumberId = phoneNumberId.Trim();
+    }
+
+    var accessToken = builder.Configuration["WHATSAPP_ACCESS_TOKEN"];
+    if (!string.IsNullOrWhiteSpace(accessToken))
+    {
+        options.AccessToken = accessToken.Trim();
+    }
+
+    var welcomeTemplate = builder.Configuration["WHATSAPP_WELCOME_TEMPLATE_NAME"];
+    if (!string.IsNullOrWhiteSpace(welcomeTemplate))
+    {
+        options.WelcomeTemplateName = welcomeTemplate.Trim();
+    }
+
+    var rentReminderTemplate = builder.Configuration["WHATSAPP_PAYMENT_REMINDER_TEMPLATE_NAME"]
+        ?? builder.Configuration["WHATSAPP_RENT_REMINDER_TEMPLATE_NAME"];
+    if (!string.IsNullOrWhiteSpace(rentReminderTemplate))
+    {
+        options.RentReminderTemplateName = rentReminderTemplate.Trim();
+    }
+
+    var templateLanguage = builder.Configuration["WHATSAPP_TEMPLATE_LANGUAGE"];
+    if (!string.IsNullOrWhiteSpace(templateLanguage))
+    {
+        options.TemplateLanguage = templateLanguage.Trim();
+    }
+
+    if (bool.TryParse(builder.Configuration["WHATSAPP_WELCOME_INCLUDE_BUTTON"], out var welcomeBtn))
+    {
+        options.WelcomeTemplateIncludePortalButton = welcomeBtn;
+    }
+
+    if (bool.TryParse(builder.Configuration["WHATSAPP_PAYMENT_REMINDER_INCLUDE_BUTTON"], out var reminderBtn))
+    {
+        options.PaymentReminderTemplateIncludePortalButton = reminderBtn;
+    }
+});
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
 builder.Services.Configure<NotificationWorkerOptions>(builder.Configuration.GetSection(NotificationWorkerOptions.SectionName));
 builder.Services.Configure<OnboardingOptions>(builder.Configuration.GetSection(OnboardingOptions.SectionName));
@@ -87,6 +181,7 @@ builder.Services.AddSingleton<IPropertySecretProtector, PropertySecretProtector>
 builder.Services.AddScoped<IGuestOnboardingService, GuestOnboardingService>();
 builder.Services.AddScoped<IOnlinePaymentRecorder, OnlinePaymentRecorder>();
 builder.Services.AddScoped<IWhatsAppService, MetaWhatsAppService>();
+builder.Services.AddScoped<IWhatsAppNotificationService, WhatsAppNotificationService>();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 builder.Services.AddScoped<ICommunicationService, CommunicationService>();
 

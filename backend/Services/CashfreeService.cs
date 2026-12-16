@@ -125,7 +125,8 @@ public class CashfreeService : ICashfreeService
     }
 
     public string SdkEnvironment =>
-        string.Equals(_options.Environment?.Trim(), "PRODUCTION", StringComparison.OrdinalIgnoreCase)
+        string.Equals(_options.Environment?.Trim(), "PRODUCTION", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(_options.Environment?.Trim(), "LIVE", StringComparison.OrdinalIgnoreCase)
             ? "production"
             : "sandbox";
 
@@ -144,7 +145,7 @@ public class CashfreeService : ICashfreeService
         string? returnUrlOverride = null,
         CancellationToken cancellationToken = default)
     {
-        var orderId = $"cf_inv_{invoice.Id}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid():N}"[..36];
+        var orderId = $"INV_{invoice.Id}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..4]}";
 
         if (!IsConfiguredForProperty(property))
         {

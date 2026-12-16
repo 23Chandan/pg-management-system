@@ -544,6 +544,215 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    document.querySelectorAll('[data-copy-relative-url]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const rel = btn.getAttribute('data-copy-relative-url') || '';
+            const fullUrl = rel.startsWith('http') ? rel : `${window.location.origin}${rel}`;
+            copyTextWithFeedback(btn, fullUrl);
+        });
+    });
+
+    document.querySelectorAll('[data-cashfree-demo-pay-btn]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const endpoint = btn.getAttribute('data-order-endpoint');
+            let sessionId = (btn.getAttribute('data-cashfree-session-id') || '').trim();
+            let envMode = (btn.getAttribute('data-cashfree-env') || 'sandbox').trim().toLowerCase();
+            if (envMode !== 'production') envMode = 'sandbox';
+
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Opening Cashfree...';
+
+            try {
+                if (!sessionId && endpoint) {
+                    const resp = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+                    });
+                    if (resp.status === 401) {
+                        window.location.href = '/login?msg=session_expired';
+                        return;
+                    }
+                    const data = await resp.json();
+                    if (!resp.ok) {
+                        alert(data.message || 'Could not initiate Cashfree Sandbox order.');
+                        return;
+                    }
+                    sessionId = data.paymentSessionId || '';
+                    if (data.environment) {
+                        envMode = data.environment.toLowerCase() === 'production' ? 'production' : 'sandbox';
+                    }
+                    if (sessionId) {
+                        btn.setAttribute('data-cashfree-session-id', sessionId);
+                    }
+                }
+
+                if (!sessionId) {
+                    alert('Cashfree payment session is unavailable. Please verify Cashfree credentials.');
+                    return;
+                }
+
+                if (typeof window.Cashfree !== 'function') {
+                    alert('Cashfree JS SDK failed to load. Check internet connectivity and retry.');
+                    return;
+                }
+
+                const cashfree = window.Cashfree({ mode: envMode });
+                await cashfree.checkout({
+                    paymentSessionId: sessionId,
+                    redirectTarget: '_self'
+                });
+            } catch {
+                alert('Network error initiating Cashfree Sandbox Checkout.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        });
+    });
+
+    function showToast(message, variant = 'success') {
+        let container = document.getElementById('pgmsToastContainer');
+        if (!container) {
+            container = document.createElement('div');
+            container.id = 'pgmsToastContainer';
+            container.className = 'toast-container position-fixed top-0 end-0 p-3';
+            container.style.zIndex = '1090';
+            document.body.appendChild(container);
+        }
+
+        const bgClass = variant === 'danger'
+            ? 'text-bg-danger'
+            : variant === 'warning'
+                ? 'text-bg-warning'
+                : 'text-bg-success';
+
+        const toastEl = document.createElement('div');
+        toastEl.className = `toast align-items-center ${bgClass} border-0 shadow`;
+        toastEl.setAttribute('role', 'alert');
+        toastEl.setAttribute('aria-live', 'assertive');
+        toastEl.setAttribute('aria-atomic', 'true');
+        toastEl.innerHTML = `
+            <div class="d-flex">
+                <div class="toast-body small fw-semibold"></div>
+                <button type="button" class="btn-close ${variant === 'warning' ? '' : 'btn-close-white'} me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        `;
+        toastEl.querySelector('.toast-body').textContent = message;
+        container.appendChild(toastEl);
+
+        if (window.bootstrap && window.bootstrap.Toast) {
+            const toast = new window.bootstrap.Toast(toastEl, { delay: 5000 });
+            toastEl.addEventListener('hidden.bs.toast', () => toastEl.remove());
+            toast.show();
+        } else {
+            setTimeout(() => toastEl.remove(), 5000);
+        }
+    }
+
+    function updateInvoiceRemindedBadges(invoiceId, isoTimestamp) {
+        if (!invoiceId || !isoTimestamp) return;
+        const formatted = new Date(isoTimestamp).toLocaleString('en-IN');
+        document.querySelectorAll(`[data-invoice-reminded-label="${invoiceId}"]`).forEach((el) => {
+            el.classList.remove('d-none', 'text-muted');
+            el.classList.add('text-success');
+            el.textContent = `Reminded ${formatted}`;
+        });
+    }
+
+    document.querySelectorAll('[data-send-wa-reminder-btn]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const endpoint = btn.getAttribute('data-endpoint');
+            const invoiceId = btn.getAttribute('data-invoice-id');
+            if (!endpoint) return;
+
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+
+            try {
+                const resp = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+                });
+                if (resp.status === 401) {
+                    window.location.href = '/login?msg=session_expired';
+                    return;
+                }
+                const data = await resp.json();
+                if (!resp.ok) {
+                    showToast(data.message || 'Failed to send WhatsApp rent reminder.', 'danger');
+                    return;
+                }
+                if (data.provider === 'WaLink' && data.whatsappShareUrl) {
+                    window.open(data.whatsappShareUrl, '_blank', 'noopener,noreferrer');
+                    showToast(`WhatsApp share link opened for ${data.normalizedPhone || 'guest'}.`, 'success');
+                } else if (data.success) {
+                    const modeNote = data.simulated ? 'Simulated' : (data.externalId || 'Sent');
+                    showToast(`WhatsApp rent reminder sent to ${data.normalizedPhone || 'guest'} (${modeNote}).`, 'success');
+                    updateInvoiceRemindedBadges(invoiceId, data.lastReminderSentAt || new Date().toISOString());
+                } else {
+                    showToast(data.errorMessage || 'WhatsApp reminder failed.', 'danger');
+                }
+            } catch {
+                showToast('Network error sending WhatsApp rent reminder.', 'danger');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        });
+    });
+
+    document.querySelectorAll('[data-send-bulk-wa-reminders-btn]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const endpoint = btn.getAttribute('data-endpoint');
+            const propertyId = btn.getAttribute('data-property-id');
+            if (!endpoint) return;
+
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending Reminders...';
+
+            try {
+                const resp = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify({ propertyId: propertyId ? Number(propertyId) : null })
+                });
+                if (resp.status === 401) {
+                    window.location.href = '/login?msg=session_expired';
+                    return;
+                }
+                const data = await resp.json();
+                if (!resp.ok) {
+                    showToast(data.message || 'Failed to run bulk WhatsApp reminders.', 'danger');
+                    return;
+                }
+                if (Array.isArray(data.results)) {
+                    data.results.forEach((item) => {
+                        if (item.success && item.lastReminderSentAt) {
+                            updateInvoiceRemindedBadges(item.invoiceId, item.lastReminderSentAt);
+                        }
+                    });
+                }
+                const variant = data.failedCount > 0 && data.sentCount === 0
+                    ? 'danger'
+                    : data.failedCount > 0
+                        ? 'warning'
+                        : 'success';
+                showToast(
+                    `Rent reminders: ${data.sentCount} sent, ${data.failedCount} failed (${data.totalUnpaid} unpaid).`,
+                    variant
+                );
+            } catch {
+                showToast('Network error sending bulk WhatsApp reminders.', 'danger');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        });
+    });
+
     // Auto-open Cashfree Payment Link Confirmation modal when present
     const cfLinkModalEl = document.getElementById('cashfreeLinkConfirmModal');
     if (cfLinkModalEl && window.bootstrap) {
@@ -791,6 +1000,12 @@ document.addEventListener('DOMContentLoaded', () => {
             openInvoicesByStayId.get(key).push(inv);
         });
 
+        const escapeDrawerHtml = (val) => String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
         const setDrawerText = (id, text) => {
             const el = document.getElementById(id);
             if (el) el.textContent = text || '-';
@@ -847,24 +1062,29 @@ document.addEventListener('DOMContentLoaded', () => {
             kycBadge.textContent = hasId ? 'KYC On File' : 'KYC Pending';
 
             const lines = [];
-            if (guestRecord?.email) lines.push(`<div><span class="text-muted">Email:</span> <strong>${guestRecord.email}</strong></div>`);
+            if (guestRecord?.email) lines.push(`<div><span class="text-muted">Email:</span> <strong>${escapeDrawerHtml(guestRecord.email)}</strong></div>`);
+            if (guestRecord?.dateOfBirth) lines.push(`<div><span class="text-muted">DOB:</span> <strong>${escapeDrawerHtml(guestRecord.dateOfBirth)}</strong></div>`);
             if (stayObj) {
+                if (stayObj.gender) lines.push(`<div><span class="text-muted">Gender:</span> <strong>${escapeDrawerHtml(stayObj.gender)}</strong></div>`);
+                if (stayObj.occupationOrCollege) lines.push(`<div><span class="text-muted">Work / College:</span> <strong>${escapeDrawerHtml(stayObj.occupationOrCollege)}</strong></div>`);
+                if (stayObj.permanentAddress) lines.push(`<div><span class="text-muted">Address:</span> <strong>${escapeDrawerHtml(stayObj.permanentAddress)}</strong></div>`);
                 const maskedId = stayObj.idProofLast4
                     ? `XXXX-${stayObj.idProofLast4}`
                     : (stayObj.idProofNumber || 'Not recorded');
                 const idText = [stayObj.idProofType || 'ID', maskedId].join(': ');
-                lines.push(`<div><span class="text-muted">ID Proof:</span> <strong>${idText}</strong></div>`);
+                lines.push(`<div><span class="text-muted">ID Proof:</span> <strong>${escapeDrawerHtml(idText)}</strong></div>`);
                 if (stayObj.emergencyContactName || stayObj.emergencyContactPhone) {
-                    lines.push(`<div><span class="text-muted">Emergency:</span> <strong>${stayObj.emergencyContactName || 'Contact'} ${stayObj.emergencyContactPhone ? `(${stayObj.emergencyContactPhone})` : ''}</strong></div>`);
+                    const emPhone = stayObj.emergencyContactPhone ? ` (${escapeDrawerHtml(stayObj.emergencyContactPhone)})` : '';
+                    lines.push(`<div><span class="text-muted">Emergency:</span> <strong>${escapeDrawerHtml(stayObj.emergencyContactName || 'Contact')}${emPhone}</strong></div>`);
                 }
                 if (stayObj.expectedCheckoutDate) {
-                    lines.push(`<div><span class="text-muted">Checkout Notice:</span> <strong class="text-warning-emphasis">${stayObj.expectedCheckoutDate}</strong></div>`);
+                    lines.push(`<div><span class="text-muted">Checkout Notice:</span> <strong class="text-warning-emphasis">${escapeDrawerHtml(stayObj.expectedCheckoutDate)}</strong></div>`);
                 }
                 const viewHref = stayObj.idProofFileKey
-                    ? `/ops/stays/${stayObj.id}/id-proof`
+                    ? `/ops/stays/${encodeURIComponent(stayObj.id)}/id-proof`
                     : stayObj.idProofUrl;
                 if (viewHref) {
-                    lines.push(`<div class="mt-1"><a href="${viewHref}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm"><i class="bi bi-file-earmark-lock2 me-1"></i>View ID Document</a></div>`);
+                    lines.push(`<div class="mt-1"><a href="${escapeDrawerHtml(viewHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm"><i class="bi bi-file-earmark-lock2 me-1"></i>View ID Document</a></div>`);
                 }
             }
             if (lines.length > 0) {
@@ -875,8 +1095,19 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         };
 
-        const populateOccupiedGuestActions = (actionsPanel, stayId, guestName, guestPhone, bedLabel, deposit, propertyName, returnTo) => {
+        const makeProfileLink = (guestId) => {
+            if (!guestId || !drawerCtx.basePath) return null;
+            const a = document.createElement('a');
+            a.href = `${drawerCtx.basePath}/guests/${encodeURIComponent(guestId)}`;
+            a.className = 'btn btn-outline-primary fw-semibold w-100';
+            a.innerHTML = '<i class="bi bi-person-lines-fill me-2"></i>View Full Guest Details';
+            return a;
+        };
+
+        const populateOccupiedGuestActions = (actionsPanel, stayId, guestId, guestName, guestPhone, bedLabel, deposit, propertyName, returnTo) => {
             if (!actionsPanel) return;
+            const profileBtn = makeProfileLink(guestId);
+            if (profileBtn) actionsPanel.appendChild(profileBtn);
             const stayInvoices = openInvoicesByStayId.get(String(stayId)) || [];
             const totalOpenDue = stayInvoices.reduce((sum, i) => sum + Number(i.balanceDue || 0), 0);
             const primaryInv = stayInvoices[0] || null;
@@ -975,7 +1206,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 setDrawerText('drawerPersonMeta', `Checked in: ${checkInDate} · Rent: INR ${Number(agreedRent).toLocaleString('en-IN')}/mo`);
                 renderKycPanel(guestRecord, stayObj);
 
-                populateOccupiedGuestActions(actionsPanel, stayId, guestName, guestPhone, bedLabel, resolvedDeposit, propertyName, returnTo);
+                populateOccupiedGuestActions(actionsPanel, stayId, guestRecord?.id || '', guestName, guestPhone, bedLabel, resolvedDeposit, propertyName, returnTo);
             } else if (status === 'Reserved') {
                 const bookingId = tile.getAttribute('data-booking-id') || '';
                 const inviteId = tile.getAttribute('data-invite-id') || '';
@@ -1106,8 +1337,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (actionsPanel) {
                 actionsPanel.innerHTML = '';
                 if (stay) {
-                    populateOccupiedGuestActions(actionsPanel, stay.id, guestRecord.fullName, guestRecord.phone, stay.bedLabel, stay.depositPaid, stay.propertyName, drawerCtx.returnTo || '/');
+                    populateOccupiedGuestActions(actionsPanel, stay.id, guestRecord.id, guestRecord.fullName, guestRecord.phone, stay.bedLabel, stay.depositPaid, stay.propertyName, drawerCtx.returnTo || '/');
                 } else {
+                    const profileBtn = makeProfileLink(guestRecord.id);
+                    if (profileBtn) actionsPanel.appendChild(profileBtn);
                     const waBtn = makeWhatsAppAction(guestRecord.phone, `Hi ${guestRecord.fullName}, your PGMS account is ready. Please reach out to complete your bed check-in.`, 'Send WhatsApp Link');
                     if (waBtn) actionsPanel.appendChild(waBtn);
                 }
@@ -1115,6 +1348,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
             bedDrawer.show();
         };
+
+        const urlGuestId = new URLSearchParams(window.location.search).get('guestId');
+        if (urlGuestId && guestsById.has(String(urlGuestId))) {
+            const synthetic = document.createElement('div');
+            synthetic.setAttribute('data-guest-id', String(urlGuestId));
+            openGuestDrawer(synthetic);
+        }
 
         document.querySelectorAll('[data-bed-drawer-trigger]').forEach((tile) => {
             tile.addEventListener('click', () => openBedDrawer(tile));

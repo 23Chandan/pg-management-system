@@ -4,6 +4,8 @@ const FLASH_COOKIE = 'pgms_flash';
 const PAYMENT_CONFIRM_COOKIE = 'pgms_payment_confirm';
 const PAID_RECEIPT_COOKIE = 'pgms_paid_receipt';
 const WHATSAPP_SHARE_COOKIE = 'pgms_wa_share';
+const WHATSAPP_WARNING_COOKIE = 'pgms_wa_warning';
+const ONBOARDING_SUMMARY_COOKIE = 'pgms_onb_summary';
 
 function setFlash(res, type, message) {
     res.cookie(FLASH_COOKIE, JSON.stringify({ type, message }), cookieOptions(60 * 1000));
@@ -22,6 +24,16 @@ function setPaidReceipt(res, payment) {
 function setWhatsAppShareBanner(res, payload) {
     if (!payload || !payload.whatsappShareUrl) return;
     res.cookie(WHATSAPP_SHARE_COOKIE, JSON.stringify(payload), cookieOptions(5 * 60 * 1000));
+}
+
+function setWhatsAppWarning(res, message) {
+    if (!message) return;
+    res.cookie(WHATSAPP_WARNING_COOKIE, JSON.stringify({ message: String(message) }), cookieOptions(60 * 1000));
+}
+
+function setOnboardingSummary(res, payload) {
+    if (!payload) return;
+    res.cookie(ONBOARDING_SUMMARY_COOKIE, JSON.stringify(payload), cookieOptions(5 * 60 * 1000));
 }
 
 function flashMiddleware(req, res, next) {
@@ -69,6 +81,28 @@ function flashMiddleware(req, res, next) {
         res.clearCookie(WHATSAPP_SHARE_COOKIE, clearCookieOptions());
     }
 
+    res.locals.whatsAppWarning = null;
+    const rawWaWarn = req.cookies?.[WHATSAPP_WARNING_COOKIE];
+    if (rawWaWarn) {
+        try {
+            res.locals.whatsAppWarning = JSON.parse(rawWaWarn);
+        } catch {
+            res.locals.whatsAppWarning = null;
+        }
+        res.clearCookie(WHATSAPP_WARNING_COOKIE, clearCookieOptions());
+    }
+
+    res.locals.onboardingSummary = null;
+    const rawOnbSummary = req.cookies?.[ONBOARDING_SUMMARY_COOKIE];
+    if (rawOnbSummary) {
+        try {
+            res.locals.onboardingSummary = JSON.parse(rawOnbSummary);
+        } catch {
+            res.locals.onboardingSummary = null;
+        }
+        res.clearCookie(ONBOARDING_SUMMARY_COOKIE, clearCookieOptions());
+    }
+
     res.locals.currentPath = req.path;
     next();
 }
@@ -78,5 +112,7 @@ module.exports = {
     setPaymentConfirmation,
     setPaidReceipt,
     setWhatsAppShareBanner,
+    setWhatsAppWarning,
+    setOnboardingSummary,
     flashMiddleware
 };

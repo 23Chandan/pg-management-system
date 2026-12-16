@@ -15,7 +15,8 @@ public record NotificationDeliveryResult(
     bool UsedTemplateFallback = false,
     string? NormalizedPhone = null,
     string? WhatsAppShareUrl = null,
-    string Provider = "MetaCloudApi");
+    string Provider = "MetaCloudApi",
+    string? ResponseBody = null);
 
 public interface IWhatsAppService
 {
@@ -343,7 +344,8 @@ public class MetaWhatsAppService : IWhatsAppService
                     ErrorMessage: errText,
                     HttpStatusCode: statusCode,
                     MetaErrorCode: metaCode,
-                    NormalizedPhone: normalizedPhone);
+                    NormalizedPhone: normalizedPhone,
+                    ResponseBody: responseBody);
             }
 
             var messageId = TryParseMessageId(responseBody);
@@ -360,7 +362,8 @@ public class MetaWhatsAppService : IWhatsAppService
                 ExternalId: messageId,
                 ErrorMessage: null,
                 HttpStatusCode: statusCode,
-                NormalizedPhone: normalizedPhone);
+                NormalizedPhone: normalizedPhone,
+                ResponseBody: responseBody);
         }
         catch (Exception ex)
         {

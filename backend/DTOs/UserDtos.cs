@@ -36,4 +36,6 @@ public record UserResponse(
     DateOnly? DateOfBirth,
     bool IsActive,
     DateTime CreatedAt,
-    OnboardingPaymentDto? Payment = null);
+    OnboardingPaymentDto? Payment = null,
+    bool WhatsAppNotificationWarning = false,
+    string? WhatsAppWarningMessage = null);

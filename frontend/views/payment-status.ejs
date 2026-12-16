@@ -1,0 +1,124 @@
+<%- include('partials/head') %>
+<%- include('partials/navbar') %>
+
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-9 col-lg-7">
+            <% if (error) { %>
+                <div class="pro-card p-4 p-md-5 text-center">
+                    <div class="text-danger mb-3"><i class="bi bi-exclamation-triangle-fill fs-1"></i></div>
+                    <h4 class="fw-bold mb-2">Payment Verification Issue</h4>
+                    <p class="text-muted mb-4"><%= error %></p>
+                    <div class="d-flex flex-wrap gap-2 justify-content-center">
+                        <% if (retryPayUrl) { %>
+                            <a href="<%= retryPayUrl %>" class="btn btn-primary"><i class="bi bi-arrow-repeat me-1"></i>Retry Payment</a>
+                        <% } %>
+                        <% if (guestDetailsUrl) { %>
+                            <a href="<%= guestDetailsUrl %>" class="btn btn-outline-primary"><i class="bi bi-person-lines-fill me-1"></i>Registered Guest Details</a>
+                        <% } else { %>
+                            <a href="/login" class="btn btn-outline-secondary"><i class="bi bi-box-arrow-in-right me-1"></i>Go to Portal Login</a>
+                        <% } %>
+                    </div>
+                </div>
+            <% } else if (verification) { %>
+                <%
+                    const isPaid = verification.status === 'paid' || verification.status === 'already_processed' || verification.invoiceStatus === 'Paid';
+                    const isFailed = verification.status === 'failed';
+                    const paidAtText = verification.paidAt
+                        ? new Date(verification.paidAt).toLocaleString('en-IN')
+                        : new Date().toLocaleString('en-IN');
+                %>
+                <% if (isPaid) { %>
+                    <div class="pro-card p-4 p-md-5">
+                        <div class="text-center mb-4 no-print">
+                            <div class="text-success mb-2"><i class="bi bi-check-circle-fill fs-1"></i></div>
+                            <h3 class="fw-bold text-success mb-1">Payment Successful!</h3>
+                            <p class="text-muted small mb-0">
+                                Verified with Cashfree Payment Gateway and synced to Invoice #<%= verification.invoiceId %>.
+                            </p>
+                        </div>
+
+                        <div class="border rounded-3 p-4 mb-4" id="standaloneReceiptPrintable" style="background: var(--bg-subtle);">
+                            <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+                                <div>
+                                    <div class="fw-bold fs-5 text-primary"><%= verification.propertyName || 'PG Management System' %></div>
+                                    <div class="small text-muted">Official Cashfree Payment Receipt</div>
+                                </div>
+                                <div class="text-end">
+                                    <div class="fw-bold small">Invoice #<%= verification.invoiceId %></div>
+                                    <span class="status-pill pill-Paid">Paid</span>
+                                </div>
+                            </div>
+
+                            <div class="row g-2 small mb-3">
+                                <div class="col-6"><span class="text-muted d-block">Guest</span><strong><%= verification.guestName || 'Guest' %></strong></div>
+                                <div class="col-6"><span class="text-muted d-block">Room / Bed</span><strong>Room <%= verification.roomNumber || '-' %> · <%= verification.bedLabel || '-' %></strong></div>
+                                <div class="col-6"><span class="text-muted d-block">Billing Month</span><strong><%= verification.billingMonth || '-' %></strong></div>
+                                <div class="col-6"><span class="text-muted d-block">Paid On</span><strong><%= paidAtText %></strong></div>
+                                <div class="col-6"><span class="text-muted d-block">Cashfree Order ID</span><code class="text-break"><%= verification.orderId %></code></div>
+                                <div class="col-6"><span class="text-muted d-block">Transaction ID</span><code class="text-break"><%= verification.paymentId || verification.orderId %></code></div>
+                            </div>
+
+                            <div class="border-top pt-3 d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-uppercase small text-muted">Amount Paid</span>
+                                <span class="fs-4 fw-bold text-success">INR <%= Number(verification.amount || 0).toFixed(2) %></span>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 justify-content-center no-print">
+                            <% if (guestDetailsUrl) { %>
+                                <a href="<%= guestDetailsUrl %>" class="btn btn-primary fw-semibold">
+                                    <i class="bi bi-person-lines-fill me-1"></i>Go to Registered Guest Details
+                                </a>
+                            <% } %>
+                            <button type="button" class="btn btn-outline-secondary" onclick="window.print()">
+                                <i class="bi bi-printer me-1"></i>Print Receipt
+                            </button>
+                            <% if (!guestDetailsUrl) { %>
+                                <a href="/login" class="btn btn-outline-primary">
+                                    <i class="bi bi-box-arrow-in-right me-1"></i>Open Guest Portal
+                                </a>
+                            <% } %>
+                        </div>
+                    </div>
+                <% } else { %>
+                    <div class="pro-card p-4 p-md-5 text-center">
+                        <div class="<%= isFailed ? 'text-danger' : 'text-warning' %> mb-3">
+                            <i class="bi <%= isFailed ? 'bi-x-circle-fill' : 'bi-hourglass-split' %> fs-1"></i>
+                        </div>
+                        <h4 class="fw-bold mb-1"><%= isFailed ? 'Payment Failed' : 'Payment Pending' %></h4>
+                        <p class="text-muted small mb-4">
+                            Cashfree Order Status: <strong><%= verification.orderStatus || 'ACTIVE' %></strong>
+                        </p>
+
+                        <div class="rounded-3 border p-3 text-start small mb-4" style="background: var(--bg-subtle);">
+                            <div class="d-flex justify-content-between mb-1"><span class="text-muted">Guest:</span><strong><%= verification.guestName || '-' %></strong></div>
+                            <div class="d-flex justify-content-between mb-1"><span class="text-muted">Property:</span><strong><%= verification.propertyName || '-' %></strong></div>
+                            <div class="d-flex justify-content-between mb-1"><span class="text-muted">Invoice:</span><strong>#<%= verification.invoiceId %> (<%= verification.invoiceStatus %>)</strong></div>
+                            <div class="d-flex justify-content-between mb-1"><span class="text-muted">Amount:</span><strong>INR <%= Number(verification.amount || 0).toFixed(2) %></strong></div>
+                            <div class="d-flex justify-content-between"><span class="text-muted">Order ID:</span><code><%= verification.orderId %></code></div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 justify-content-center">
+                            <a href="/payment-status?order_id=<%= encodeURIComponent(verification.orderId) %>&invoice_id=<%= encodeURIComponent(verification.invoiceId) %>" class="btn btn-success">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Refresh / Verify Status
+                            </a>
+                            <% if (retryPayUrl) { %>
+                                <a href="<%= retryPayUrl %>" class="btn btn-primary">
+                                    <i class="bi bi-credit-card me-1"></i>Complete / Retry Payment
+                                </a>
+                            <% } %>
+                            <% if (guestDetailsUrl) { %>
+                                <a href="<%= guestDetailsUrl %>" class="btn btn-outline-secondary">
+                                    <i class="bi bi-person-lines-fill me-1"></i>Registered Guest Details
+                                </a>
+                            <% } %>
+                        </div>
+                    </div>
+                <% } %>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<%- include('partials/footer') %>

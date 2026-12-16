@@ -109,7 +109,7 @@ public class GuestsController : ControllerBase
             return new GuestListItemDto(
                 g.Id,
                 g.FullName,
-                g.Email,
+                g.Email ?? string.Empty,
                 g.Phone,
                 g.ParentOwnerId,
                 g.PropertyId,
@@ -120,6 +120,129 @@ public class GuestsController : ControllerBase
         }).ToList();
 
         return Ok(result);
+    }
+
+    [HttpGet("{id:int}")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<GuestDetailDto>> GetGuest(int id)
+    {
+        var guest = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == id && u.Role == UserRole.Guest)
+            .Include(u => u.ScopedProperty)
+            .Include(u => u.GuestStays)
+                .ThenInclude(s => s.Property)
+            .Include(u => u.GuestStays)
+                .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b!.Unit)
+            .FirstOrDefaultAsync();
+
+        if (guest is null)
+        {
+            return NotFound(new { message = "Guest not found in your scope." });
+        }
+
+        if (_tenantContext.IsSuperAdmin)
+        {
+            if (_tenantContext.EffectiveOwnerId.HasValue && guest.ParentOwnerId != _tenantContext.EffectiveOwnerId.Value)
+            {
+                return Forbid();
+            }
+        }
+        else if (_tenantContext.CurrentRole == UserRole.PgOwner)
+        {
+            if (guest.ParentOwnerId != _tenantContext.CurrentUserId)
+            {
+                return Forbid();
+            }
+        }
+        else if (_tenantContext.CurrentRole == UserRole.PgManager)
+        {
+            var ownerId = _tenantContext.EffectiveOwnerId;
+            var allowedPropIds = _tenantContext.AssignedPropertyIds;
+            var inScope = guest.ParentOwnerId == ownerId &&
+                ((guest.PropertyId.HasValue && allowedPropIds.Contains(guest.PropertyId.Value)) ||
+                 guest.GuestStays.Any(s => allowedPropIds.Contains(s.PropertyId)));
+            if (!inScope)
+            {
+                return Forbid();
+            }
+        }
+
+        foreach (var stay in guest.GuestStays)
+        {
+            stay.GuestUser = guest;
+        }
+
+        var orderedStays = guest.GuestStays
+            .OrderByDescending(s => s.IsActive)
+            .ThenByDescending(s => s.CheckInDate)
+            .ThenByDescending(s => s.Id)
+            .ToList();
+
+        var activeStay = orderedStays.FirstOrDefault(s => s.IsActive)
+            ?? orderedStays.FirstOrDefault(s => s.StayStatus == GuestStayStatus.PendingVerification);
+
+        var stayIds = orderedStays.Select(s => s.Id).ToList();
+
+        var invoices = stayIds.Count == 0
+            ? new List<RentInvoiceDto>()
+            : (await _db.RentInvoices
+                .AsNoTracking()
+                .Include(i => i.Property)
+                .Include(i => i.Stay)
+                    .ThenInclude(s => s.GuestUser)
+                .Include(i => i.Stay)
+                    .ThenInclude(s => s.Bed)
+                        .ThenInclude(b => b!.Unit)
+                .Include(i => i.PaymentTransactions)
+                .Where(i => stayIds.Contains(i.StayId))
+                .OrderByDescending(i => i.BillingMonth)
+                .ThenByDescending(i => i.Id)
+                .ToListAsync())
+                .Select(DomainMappers.ToRentInvoiceDto)
+                .ToList();
+
+        var onboardingPayments = (await _db.OnboardingPayments
+            .AsNoTracking()
+            .Include(p => p.Property)
+            .Where(p => p.GuestUserId == guest.Id || (p.GuestStayId.HasValue && stayIds.Contains(p.GuestStayId.Value)))
+            .OrderByDescending(p => p.CreatedAt)
+            .ToListAsync())
+            .Select(DomainMappers.ToOnboardingPaymentDto)
+            .ToList();
+
+        var communications = (await _db.CommunicationLogs
+            .AsNoTracking()
+            .Include(l => l.Property)
+            .Where(l => l.GuestId == guest.Id)
+            .OrderByDescending(l => l.SentAt)
+            .Take(20)
+            .ToListAsync())
+            .Select(l => DomainMappers.ToCommunicationLogDto(
+                l,
+                l.Property?.Name ?? string.Empty,
+                guest.FullName,
+                guest.Phone,
+                guest.Email ?? string.Empty))
+            .ToList();
+
+        return Ok(new GuestDetailDto(
+            guest.Id,
+            guest.FullName,
+            guest.Email ?? string.Empty,
+            guest.Phone,
+            guest.ParentOwnerId,
+            guest.PropertyId,
+            guest.ScopedProperty?.Name ?? activeStay?.Property?.Name,
+            guest.DateOfBirth,
+            guest.IsActive,
+            guest.CreatedAt,
+            activeStay is null ? null : DomainMappers.ToGuestStayDto(activeStay),
+            orderedStays.Select(DomainMappers.ToGuestStayDto).ToList(),
+            invoices,
+            onboardingPayments,
+            communications));
     }
 
     [HttpGet("my-stay")]
