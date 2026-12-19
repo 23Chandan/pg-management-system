@@ -19,6 +19,9 @@
   - Added **AC**, **Attached Bathroom**, **Common Bathroom**, and **Balcony** chips in both Single Add/Edit Drawer and Bulk Add Modal, enforcing mutual exclusivity between `Attached Bathroom` and `Common Bathroom`.
   - Strict defaults for new rooms/bulk add: `AC` checked, `Attached Bathroom` unchecked, `Common Bathroom` unchecked, `Balcony` unchecked.
   - Displayed `Common Bath` badges on unit cards and onboarding bed cards.
+- **Role-Based Top Header CTA (`layout.ejs`, `admin/dashboard.ejs`):**
+  - Updated the authenticated top-right CTA in `layout.ejs` so `SuperAdmin` sees **`+ Register PG`** (linking to `/admin?tab=owners#create-pg-owner`) while `PgOwner` and `PgManager` retain **`+ Onboard Guest`**.
+  - Added `#create-pg-owner` anchor and `#createPgOwnerFullName` auto-scroll + focus handling on `/admin?tab=owners` when clicking **`+ Register PG`** from anywhere in the SuperAdmin Console.
 - **Pre-Production Check (2026-12-19):**
   - Verified `dotnet build --no-restore` (`0 Error(s)`), zero secrets staged or hardcoded in tracked files, `App:FrontendUrl` separation (`https://pg-management-app-0byq.onrender.com` vs `http://localhost:3000`), and idempotent EF Core migration `20261219090109_AddBillingRules`.
 - **Cashfree, Tax & House Rules Toggle Fix (`property-setup-form.ejs`, `property-setup.js`):**

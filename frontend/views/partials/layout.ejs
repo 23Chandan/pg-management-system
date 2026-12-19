@@ -293,7 +293,15 @@
                     <i data-lucide="shield-check" style="width:12px;height:12px;"></i><%= role %>
                 </span>
 
-                <% if (role === 'SuperAdmin' || role === 'PgOwner' || role === 'PgManager') { %>
+                <% if (role === 'SuperAdmin') { %>
+                    <a href="/admin?tab=owners#create-pg-owner"
+                        id="headerRegisterPgBtn"
+                        class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-medium"
+                        title="Register a new PG Owner">
+                        <i data-lucide="building-2" style="width:15px;height:15px;"></i>
+                        <span class="d-none d-sm-inline">+ Register PG</span>
+                    </a>
+                <% } else if (role === 'PgOwner' || role === 'PgManager') { %>
                     <a href="<%= shellBasePath %>?tab=onboarding" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-medium">
                         <i data-lucide="user-plus" style="width:15px;height:15px;"></i>
                         <span class="d-none d-sm-inline">+ Onboard Guest</span>
