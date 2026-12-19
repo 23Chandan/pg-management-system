@@ -42,6 +42,13 @@ public interface IWhatsAppNotificationService
         DateOnly dueDate,
         string? invoiceOrPaymentSlug = null,
         CancellationToken cancellationToken = default);
+
+    Task<NotificationDeliveryResult> SendDocumentMessageAsync(
+        string recipientPhone,
+        byte[] pdfBytes,
+        string fileName,
+        string? caption = null,
+        CancellationToken cancellationToken = default);
 }
 
 public partial class WhatsAppNotificationService : IWhatsAppNotificationService
@@ -173,9 +180,11 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
         CancellationToken cancellationToken = default)
     {
         var opts = CurrentOptions;
-        var templateName = string.IsNullOrWhiteSpace(opts.RentReminderTemplateName)
-            ? DefaultRentReminderTemplateName
-            : opts.RentReminderTemplateName.Trim();
+        var templateName = !string.IsNullOrWhiteSpace(opts.Templates?.RentPaymentReminder)
+            ? opts.Templates.RentPaymentReminder.Trim()
+            : !string.IsNullOrWhiteSpace(opts.RentReminderTemplateName)
+                ? opts.RentReminderTemplateName.Trim()
+                : DefaultRentReminderTemplateName;
 
         var isParameterlessTemplate = IsParameterlessTemplate(templateName);
         var languageCode = ResolveLanguageForTemplate(templateName, opts.TemplateLanguage);
@@ -466,6 +475,108 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             ["type"] = "template",
             ["template"] = templateObj
         };
+    }
+
+    public async Task<NotificationDeliveryResult> SendDocumentMessageAsync(
+        string recipientPhone,
+        byte[] pdfBytes,
+        string fileName,
+        string? caption = null,
+        CancellationToken cancellationToken = default)
+    {
+        var opts = CurrentOptions;
+        var normalizedPhone = NormalizePhoneNumber(recipientPhone, opts.DefaultCountryCode);
+        if (string.IsNullOrWhiteSpace(normalizedPhone))
+        {
+            return new NotificationDeliveryResult(false, false, null, "Recipient phone number is invalid.", NormalizedPhone: recipientPhone, Provider: "MetaCloudApi");
+        }
+
+        if (string.IsNullOrWhiteSpace(opts.PhoneNumberId) || string.IsNullOrWhiteSpace(opts.AccessToken))
+        {
+            return new NotificationDeliveryResult(false, opts.SimulateWhenDisabled, null, "Meta WhatsApp PhoneNumberId or AccessToken is not configured.", NormalizedPhone: normalizedPhone, Provider: "MetaCloudApi");
+        }
+
+        var apiVersion = string.IsNullOrWhiteSpace(opts.ApiVersion) ? "v21.0" : opts.ApiVersion.Trim();
+        var client = _httpClientFactory.CreateClient("MetaWhatsApp");
+
+        try
+        {
+            // 1. Upload PDF bytes to Meta Media API
+            var mediaUrl = $"https://graph.facebook.com/{apiVersion}/{opts.PhoneNumberId.Trim()}/media";
+            using var mediaForm = new MultipartFormDataContent();
+            mediaForm.Add(new StringContent("whatsapp"), "messaging_product");
+            mediaForm.Add(new StringContent("application/pdf"), "type");
+            var fileContent = new ByteArrayContent(pdfBytes);
+            fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+            mediaForm.Add(fileContent, "file", fileName);
+
+            using var mediaReq = new HttpRequestMessage(HttpMethod.Post, mediaUrl) { Content = mediaForm };
+            mediaReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.AccessToken.Trim());
+
+            using var mediaResp = await client.SendAsync(mediaReq, cancellationToken);
+            var mediaBody = await mediaResp.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!mediaResp.IsSuccessStatusCode)
+            {
+                var (mCode, mMsg) = TryParseMetaError(mediaBody);
+                _logger.LogWarning("Meta WhatsApp media upload failed ({StatusCode}): {Body}", (int)mediaResp.StatusCode, mediaBody);
+                return new NotificationDeliveryResult(false, false, null, mMsg ?? mediaBody, (int)mediaResp.StatusCode, mCode, NormalizedPhone: normalizedPhone, Provider: "MetaCloudApi", ResponseBody: mediaBody);
+            }
+
+            string? mediaId = null;
+            using (var mediaDoc = JsonDocument.Parse(mediaBody))
+            {
+                if (mediaDoc.RootElement.TryGetProperty("id", out var idProp))
+                {
+                    mediaId = idProp.GetString();
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(mediaId))
+            {
+                return new NotificationDeliveryResult(false, false, null, "Meta media upload did not return a media id.", (int)mediaResp.StatusCode, NormalizedPhone: normalizedPhone, Provider: "MetaCloudApi", ResponseBody: mediaBody);
+            }
+
+            // 2. Send WhatsApp document message referencing the uploaded media_id
+            var msgUrl = $"https://graph.facebook.com/{apiVersion}/{opts.PhoneNumberId.Trim()}/messages";
+            var payload = new
+            {
+                messaging_product = "whatsapp",
+                to = normalizedPhone,
+                type = "document",
+                document = new
+                {
+                    id = mediaId,
+                    filename = fileName,
+                    caption = SanitizeTemplateParameter(caption)
+                }
+            };
+
+            using var msgReq = new HttpRequestMessage(HttpMethod.Post, msgUrl)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+            };
+            msgReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.AccessToken.Trim());
+
+            using var msgResp = await client.SendAsync(msgReq, cancellationToken);
+            var msgBody = await msgResp.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!msgResp.IsSuccessStatusCode)
+            {
+                var (errCode, errMsg) = TryParseMetaError(msgBody);
+                _logger.LogWarning("Meta WhatsApp document send failed ({StatusCode}): {Body}", (int)msgResp.StatusCode, msgBody);
+                return new NotificationDeliveryResult(false, false, null, errMsg ?? msgBody, (int)msgResp.StatusCode, errCode, NormalizedPhone: normalizedPhone, Provider: "MetaCloudApi", ResponseBody: msgBody);
+            }
+
+            var messageId = TryParseMessageId(msgBody);
+            _logger.LogInformation("Meta WhatsApp receipt PDF sent to {Phone} (mediaId={MediaId}, msgId={MessageId})", normalizedPhone, mediaId, messageId);
+            return new NotificationDeliveryResult(true, false, messageId, null, (int)msgResp.StatusCode, NormalizedPhone: normalizedPhone, Provider: "MetaCloudApi", ResponseBody: msgBody);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Exception sending Meta WhatsApp document to {Phone}", normalizedPhone);
+            return new NotificationDeliveryResult(false, false, null, ex.Message, NormalizedPhone: normalizedPhone, Provider: "MetaCloudApi");
+        }
     }
 
     public static string NormalizePhoneNumber(string? phone, string defaultCountryCode = "91") =>

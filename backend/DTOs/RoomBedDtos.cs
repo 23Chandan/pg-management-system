@@ -18,7 +18,8 @@ public record CreateRoomRequest(
     List<string>? BedLabels = null,
     int? BedCount = null,
     Dictionary<string, decimal>? BedRentOverrides = null,
-    int? OwnerId = null);
+    int? OwnerId = null,
+    bool HasCommonBathroom = false);
 
 public record UpdateRoomRequest(
     [Required, MaxLength(30)] string RoomNumber,
@@ -32,7 +33,8 @@ public record UpdateRoomRequest(
     UnitType Type = UnitType.Room,
     bool HasBeds = true,
     int? BedCount = null,
-    Dictionary<string, decimal>? BedRentOverrides = null);
+    Dictionary<string, decimal>? BedRentOverrides = null,
+    bool HasCommonBathroom = false);
 
 public record CreateFloorRequest(
     int Level,
@@ -56,7 +58,8 @@ public record UpsertUnitRequest(
     bool IsAc = false,
     bool HasAttachedBathroom = false,
     bool HasBalcony = false,
-    [Range(0, 5000000)] decimal? SecurityDeposit = null);
+    [Range(0, 5000000)] decimal? SecurityDeposit = null,
+    bool HasCommonBathroom = false);
 
 public record BulkCreateUnitsRequest(
     [Required] UnitType Type,
@@ -69,7 +72,8 @@ public record BulkCreateUnitsRequest(
     bool IsAc = false,
     bool HasAttachedBathroom = false,
     bool HasBalcony = false,
-    [Range(0, 5000000)] decimal? SecurityDeposit = null);
+    [Range(0, 5000000)] decimal? SecurityDeposit = null,
+    bool HasCommonBathroom = false);
 
 public record DuplicateUnitRequest(
     [MaxLength(30)] string? NewName = null);
@@ -99,7 +103,8 @@ public record UnitDto(
     bool IsAc,
     bool HasAttachedBathroom,
     bool HasBalcony,
-    List<BedSetupDto> Beds);
+    List<BedSetupDto> Beds,
+    bool HasCommonBathroom = false);
 
 public record FloorDto(
     int Id,
@@ -186,7 +191,8 @@ public record RoomMatrixDto(
     bool HasBeds = true,
     bool HasBalcony = false,
     decimal? MinRent = null,
-    decimal? MaxRent = null);
+    decimal? MaxRent = null,
+    bool HasCommonBathroom = false);
 
 public record OccupancySummaryDto(
     int TotalRooms,

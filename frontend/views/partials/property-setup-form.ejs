@@ -15,7 +15,9 @@
     const utilities = catalog.filter(a => a.isPredefined && a.category === 'Utilities');
     const services = catalog.filter(a => a.isPredefined && a.category === 'Services');
     const parkingSafety = catalog.filter(a => a.isPredefined && a.category === 'ParkingAndSafety');
-    const currentPgType = (isEdit && property.pgType) ? property.pgType : 'Co-living';
+    const currentPgType = (isEdit && property.pgType) ? property.pgType : 'Boys';
+    const existingImages = isEdit && Array.isArray(property.images) ? property.images : [];
+    const mapsApiKey = typeof googleMapsApiKey !== 'undefined' ? (googleMapsApiKey || '') : '';
 %>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
@@ -42,7 +44,10 @@
     </div>
 </div>
 
-<form method="POST" action="<%= actionUrl %>" class="row g-4" id="propertySetupForm" novalidate>
+<form method="POST" action="<%= actionUrl %>" class="row g-4" id="propertySetupForm"
+    data-google-maps-key="<%= mapsApiKey %>"
+    data-existing-image-count="<%= existingImages.length %>"
+    novalidate>
     <div class="col-lg-5">
         <div class="pro-card p-4 h-100">
             <h6 class="fw-bold mb-3"><i class="bi bi-info-circle me-2 text-primary"></i>Basic Property Details</h6>
@@ -85,6 +90,29 @@
                 </div>
 
                 <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="propMapSearchInput">
+                        <i class="bi bi-geo-alt-fill text-danger me-1"></i>Search address on Google Maps
+                    </label>
+                    <div class="position-relative">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text"><i class="bi bi-search"></i></span>
+                            <input id="propMapSearchInput" type="text" class="form-control" autocomplete="off"
+                                placeholder="<%= mapsApiKey ? 'Search PG location on Google Maps...' : 'Search address (OpenStreetMap fallback)...' %>" />
+                            <button type="button" class="btn btn-outline-secondary" id="propClearMapSearchBtn" title="Clear search">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                        <div id="propMapSuggestions" class="list-group shadow-sm position-absolute w-100 d-none"
+                            style="z-index: 1050; max-height: 220px; overflow-y: auto; top: 100%; left: 0;"></div>
+                    </div>
+                    <div class="form-text small" id="propMapHint">
+                        <%= mapsApiKey
+                            ? 'Select a Google Places suggestion to autofill Address, City, Latitude & Longitude.'
+                            : 'No Google key configured — using OpenStreetMap search fallback to autofill Address, City, Latitude & Longitude.' %>
+                    </div>
+                </div>
+
+                <div class="col-12">
                     <label class="form-label small fw-semibold mb-1" for="propAddress">Address <span class="text-danger">*</span></label>
                     <textarea id="propAddress" name="address" rows="2" class="form-control" maxlength="300"
                         placeholder="Street, Area, Landmark" required><%= isEdit ? property.address : '' %></textarea>
@@ -103,11 +131,32 @@
                         value="<%= isEdit ? property.propertyCode : '' %>" placeholder="Auto if blank" />
                 </div>
 
+                <div class="col-6">
+                    <label class="form-label small fw-semibold mb-1" for="propLatitude">Latitude</label>
+                    <input id="propLatitude" type="number" step="any" name="latitude" class="form-control form-control-sm font-monospace"
+                        value="<%= isEdit && property.latitude != null ? property.latitude : '' %>" placeholder="e.g. 12.9716" />
+                </div>
+
+                <div class="col-6">
+                    <label class="form-label small fw-semibold mb-1" for="propLongitude">Longitude</label>
+                    <input id="propLongitude" type="number" step="any" name="longitude" class="form-control form-control-sm font-monospace"
+                        value="<%= isEdit && property.longitude != null ? property.longitude : '' %>" placeholder="e.g. 77.5946" />
+                </div>
+
                 <div class="col-12">
-                    <a class="small text-decoration-none fw-semibold" data-bs-toggle="collapse" href="#advancedPropFields" role="button" aria-expanded="false">
-                        <i class="bi bi-sliders me-1"></i>Cashfree, Tax &amp; House Rules (Optional)
-                    </a>
-                    <div class="collapse mt-2" id="advancedPropFields">
+                    <div id="propMapPreview" class="rounded-3 border overflow-hidden d-none" style="height: 180px; background: var(--bg-subtle);"></div>
+                </div>
+
+                <div class="col-12">
+                    <button type="button"
+                        id="advancedPropToggleBtn"
+                        class="btn btn-sm btn-outline-secondary w-100 d-flex align-items-center justify-content-between fw-semibold"
+                        aria-expanded="false"
+                        aria-controls="advancedPropFields">
+                        <span><i class="bi bi-sliders me-2"></i>Cashfree, Tax &amp; House Rules (Optional)</span>
+                        <i class="bi bi-chevron-down" id="advancedPropToggleIcon" style="transition: transform 0.2s ease;"></i>
+                    </button>
+                    <div class="mt-2 d-none" id="advancedPropFields">
                         <div class="row g-2 pt-2 border-top">
                             <div class="col-12">
                                 <label class="form-label small fw-semibold mb-1" for="propHouseRules">House Rules (shown to self-onboarding guests)</label>
@@ -178,7 +227,7 @@
                                     <label class="pgms-amenity-check" for="<%= cbId %>">
                                         <input class="form-check-input m-0 flex-shrink-0" type="checkbox" name="amenityIds"
                                             value="<%= item.id %>" id="<%= cbId %>"
-                                            <%= selectedAmenityIds.has(item.id) ? 'checked' : '' %> />
+                                            <%= (!isEdit || selectedAmenityIds.has(item.id)) ? 'checked' : '' %> />
                                         <span class="small fw-medium"><%= item.name %></span>
                                     </label>
                                 </div>
@@ -207,6 +256,37 @@
                         <% }) %>
                     </div>
                 </div>
+                <div>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="kpi-label mb-0"><i class="bi bi-images me-1"></i>Property Photos (Max 10)</div>
+                        <span class="badge bg-secondary-subtle text-body border" id="propPhotosCountBadge"><%= existingImages.length %> / 10</span>
+                    </div>
+                    <input type="hidden" name="newPhotosJson" id="propNewPhotosJson" value="" />
+                    <input type="file" id="propPhotosInput" class="form-control form-control-sm mb-2"
+                        accept="image/png,image/jpeg,image/webp" multiple />
+                    <div class="form-text small mb-2">PNG, JPEG, or WebP (max 10 photos, up to 5 MB each). First image is used as cover photo.</div>
+                    <div id="propPhotosError" class="alert alert-danger py-2 px-3 small d-none mb-2" role="alert"></div>
+                    <div id="propPhotosPreviewGrid" class="row g-2">
+                        <% existingImages.forEach((img, idx) => { %>
+                            <div class="col-4 col-sm-3 col-md-2" data-existing-photo-card="<%= img.id %>">
+                                <div class="position-relative rounded-3 overflow-hidden border" style="aspect-ratio: 4/3; background: var(--bg-subtle);">
+                                    <img src="<%= img.url %>" alt="Property photo <%= idx + 1 %>" class="w-100 h-100" style="object-fit: cover;" />
+                                    <input type="hidden" name="keepImageIds" value="<%= img.id %>" />
+                                    <button type="button"
+                                        class="btn btn-danger btn-sm position-absolute top-0 end-0 m-1 p-0 d-flex align-items-center justify-content-center"
+                                        style="width: 22px; height: 22px; line-height: 1;"
+                                        aria-label="Remove photo"
+                                        data-remove-existing-photo="<%= img.id %>">
+                                        <i class="bi bi-x" style="font-size: 0.9rem;"></i>
+                                    </button>
+                                    <% if (img.isCover || idx === 0) { %>
+                                        <span class="badge bg-primary position-absolute bottom-0 start-0 m-1" style="font-size: 0.62rem;">Cover</span>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }) %>
+                    </div>
+                </div>
             </div>
 
             <div class="pt-3 border-top d-flex flex-wrap justify-content-end gap-2">
@@ -222,4 +302,10 @@
     </div>
 </form>
 
+<% if (mapsApiKey) { %>
+    <script src="https://maps.googleapis.com/maps/api/js?key=<%= encodeURIComponent(mapsApiKey) %>&libraries=places" async defer></script>
+<% } else { %>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
+<% } %>
 <script src="/js/property-setup.js" defer></script>

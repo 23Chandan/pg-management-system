@@ -116,7 +116,9 @@ public record RentInvoiceDto(
     string? GatewayOrderId,
     List<PaymentTransactionDto> Payments,
     string? CashfreePaymentSessionId = null,
-    DateTime? LastReminderSentAt = null);
+    DateTime? LastReminderSentAt = null,
+    DateOnly? ReminderDate = null,
+    DateOnly? CheckInDate = null);
 
 public record MonthlyBillingBatchResultDto(
     string BillingMonth,

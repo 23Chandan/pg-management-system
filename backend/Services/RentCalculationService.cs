@@ -194,6 +194,19 @@ public class RentCalculationService : IRentCalculationService
         return InvoiceStatus.Unpaid;
     }
 
+    public static DateOnly ComputeMonthlyDueDate(DateOnly checkInDate, int year, int month)
+    {
+        if (year == checkInDate.Year && month == checkInDate.Month)
+        {
+            // DateOnly.AddMonths(1) clamps safely (e.g., Jan 31 -> Feb 28/29)
+            return checkInDate.AddMonths(1);
+        }
+
+        var daysInMonth = DateTime.DaysInMonth(year, month);
+        var anchoredDay = Math.Min(checkInDate.Day, daysInMonth);
+        return new DateOnly(year, month, anchoredDay);
+    }
+
     public async Task<MonthlyBillingBatchResultDto> GenerateMonthlyInvoicesAsync(
         int year,
         int month,
@@ -206,8 +219,6 @@ public class RentCalculationService : IRentCalculationService
         var daysInMonth = DateTime.DaysInMonth(year, month);
         var monthStart = new DateOnly(year, month, 1);
         var monthEnd = new DateOnly(year, month, daysInMonth);
-        var dueDay = Math.Clamp(_options.DueDayOfMonth, 1, daysInMonth);
-        var dueDate = new DateOnly(year, month, dueDay);
         var today = GetBillingToday();
 
         IQueryable<GuestStay> staysQuery = bypassTenantFilters
@@ -268,6 +279,23 @@ public class RentCalculationService : IRentCalculationService
         var createdInvoices = new List<RentInvoice>();
         var skippedCount = 0;
 
+        var propertyIds = candidateStays.Select(s => s.PropertyId).Distinct().ToList();
+        IQueryable<BillingRule> rulesQuery = bypassTenantFilters
+            ? _db.BillingRules.IgnoreQueryFilters()
+            : _db.BillingRules;
+        var rentIncreaseRules = propertyIds.Count == 0
+            ? new List<BillingRule>()
+            : await rulesQuery
+                .AsNoTracking()
+                .Where(r => r.IsActive &&
+                            r.RuleType == "RentIncrease" &&
+                            propertyIds.Contains(r.PropertyId) &&
+                            r.EffectiveMonth != null &&
+                            string.Compare(r.EffectiveMonth, billingMonth) <= 0)
+                .OrderByDescending(r => r.EffectiveMonth)
+                .ThenByDescending(r => r.CreatedAtUtc)
+                .ToListAsync(cancellationToken);
+
         foreach (var stay in candidateStays)
         {
             if (existingStayIds.Contains(stay.Id))
@@ -276,8 +304,16 @@ public class RentCalculationService : IRentCalculationService
                 continue;
             }
 
+            // Precedence: Room-level RentIncrease rule overrides PG-level rule
+            var stayRoomId = stay.Bed?.UnitId;
+            var matchingIncrease = rentIncreaseRules.FirstOrDefault(r => r.PropertyId == stay.PropertyId && stayRoomId.HasValue && r.RoomId == stayRoomId.Value)
+                ?? rentIncreaseRules.FirstOrDefault(r => r.PropertyId == stay.PropertyId && r.RoomId == null);
+            var effectiveMonthlyRent = matchingIncrease?.RentDeltaAmount is > 0m
+                ? stay.AgreedMonthlyRent + matchingIncrease.RentDeltaAmount.Value
+                : stay.AgreedMonthlyRent;
+
             var breakdown = CalculateProRataRent(
-                stay.AgreedMonthlyRent,
+                effectiveMonthlyRent,
                 stay.CheckInDate,
                 stay.CheckOutDate,
                 year,
@@ -292,8 +328,9 @@ public class RentCalculationService : IRentCalculationService
                 ? share
                 : 0m;
 
+            var stayDueDate = ComputeMonthlyDueDate(stay.CheckInDate, year, month);
             var total = CalculateInvoiceTotal(breakdown.CalculatedBaseRent, electricityShare, 0m, 0m, 0m);
-            var status = ComputeInvoiceStatus(total, 0m, dueDate, today);
+            var status = ComputeInvoiceStatus(total, 0m, stayDueDate, today);
 
             var invoice = new RentInvoice
             {
@@ -308,7 +345,7 @@ public class RentCalculationService : IRentCalculationService
                 Discount = 0m,
                 TotalAmount = total,
                 AmountPaid = 0m,
-                DueDate = dueDate,
+                DueDate = stayDueDate,
                 Status = status,
                 Property = stay.Property,
                 Stay = stay
@@ -357,8 +394,26 @@ public class RentCalculationService : IRentCalculationService
             throw new InvalidOperationException($"An invoice for stay {stay.Id} in billing month {billingMonth} already exists.");
         }
 
+        var stayRoomId = stay.Bed?.UnitId;
+        var rentIncreaseRules = await _db.BillingRules
+            .AsNoTracking()
+            .Where(r => r.IsActive &&
+                        r.RuleType == "RentIncrease" &&
+                        r.PropertyId == stay.PropertyId &&
+                        r.EffectiveMonth != null &&
+                        string.Compare(r.EffectiveMonth, billingMonth) <= 0)
+            .OrderByDescending(r => r.EffectiveMonth)
+            .ThenByDescending(r => r.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        var matchingIncrease = rentIncreaseRules.FirstOrDefault(r => stayRoomId.HasValue && r.RoomId == stayRoomId.Value)
+            ?? rentIncreaseRules.FirstOrDefault(r => r.RoomId == null);
+        var effectiveMonthlyRent = matchingIncrease?.RentDeltaAmount is > 0m
+            ? stay.AgreedMonthlyRent + matchingIncrease.RentDeltaAmount.Value
+            : stay.AgreedMonthlyRent;
+
         var breakdown = CalculateProRataRent(
-            stay.AgreedMonthlyRent,
+            effectiveMonthlyRent,
             stay.CheckInDate,
             stay.CheckOutDate,
             year,
@@ -369,17 +424,7 @@ public class RentCalculationService : IRentCalculationService
             throw new InvalidOperationException($"Stay {stay.Id} has no billable days in {billingMonth}.");
         }
 
-        var daysInMonth = DateTime.DaysInMonth(year, month);
-        var dueDay = Math.Clamp(_options.DueDayOfMonth, 1, daysInMonth);
-        var dueDate = new DateOnly(year, month, dueDay);
-        if (dueDate < breakdown.PeriodStart)
-        {
-            dueDate = breakdown.PeriodStart.AddDays(Math.Max(1, _options.DueDayOfMonth));
-            if (dueDate.Month != month)
-            {
-                dueDate = new DateOnly(year, month, daysInMonth);
-            }
-        }
+        var dueDate = ComputeMonthlyDueDate(stay.CheckInDate, year, month);
 
         var effectiveElectricity = electricityCharges;
         if (effectiveElectricity == 0m && stay.Bed != null)
@@ -442,10 +487,14 @@ public class RentCalculationService : IRentCalculationService
             ? _db.RentInvoices.IgnoreQueryFilters()
             : _db.RentInvoices;
 
-        query = query.Where(i =>
-            i.Status != InvoiceStatus.Paid &&
-            i.AmountPaid < i.TotalAmount &&
-            effectiveDate > i.DueDate);
+        query = query
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+            .Where(i =>
+                i.Status != InvoiceStatus.Paid &&
+                i.AmountPaid < i.TotalAmount &&
+                effectiveDate > i.DueDate &&
+                i.Stay.StayStatus != GuestStayStatus.PendingVerification);
 
         if (ownerId.HasValue)
         {
@@ -461,6 +510,18 @@ public class RentCalculationService : IRentCalculationService
         var updatedCount = 0;
         var totalFeesAdded = 0m;
 
+        var candidatePropertyIds = candidates.Select(i => i.PropertyId).Distinct().ToList();
+        IQueryable<BillingRule> lateRulesQuery = bypassTenantFilters
+            ? _db.BillingRules.IgnoreQueryFilters()
+            : _db.BillingRules;
+        var activeLateRules = candidatePropertyIds.Count == 0
+            ? new List<BillingRule>()
+            : await lateRulesQuery
+                .AsNoTracking()
+                .Where(r => r.IsActive && r.RuleType == "LateFee" && candidatePropertyIds.Contains(r.PropertyId))
+                .OrderByDescending(r => r.CreatedAtUtc)
+                .ToListAsync(cancellationToken);
+
         foreach (var invoice in candidates)
         {
             var changed = false;
@@ -471,11 +532,39 @@ public class RentCalculationService : IRentCalculationService
                 changed = true;
             }
 
-            var graceDeadline = invoice.DueDate.AddDays(graceDays);
-            if (effectiveDate > graceDeadline && lateFeePerDay > 0m)
+            // Precedence: Room-level LateFee rule overrides PG-level rule, else global Billing options
+            var roomId = invoice.Stay?.Bed?.UnitId;
+            var rule = activeLateRules.FirstOrDefault(r => r.PropertyId == invoice.PropertyId && roomId.HasValue && r.RoomId == roomId.Value)
+                ?? activeLateRules.FirstOrDefault(r => r.PropertyId == invoice.PropertyId && r.RoomId == null);
+
+            var effGraceDays = rule is not null ? Math.Max(0, rule.GraceDays) : graceDays;
+            var graceDeadline = invoice.DueDate.AddDays(effGraceDays);
+
+            if (effectiveDate > graceDeadline)
             {
-                var overdueDays = effectiveDate.DayNumber - graceDeadline.DayNumber;
-                var computedLateFee = Math.Min(maxLateFee, Math.Round(overdueDays * lateFeePerDay, 2));
+                decimal computedLateFee = 0m;
+                if (rule is not null && rule.LateFeeAmount is > 0m)
+                {
+                    if (string.Equals(rule.LateFeeType, "Fixed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        computedLateFee = Math.Round(rule.LateFeeAmount.Value, 2, MidpointRounding.AwayFromZero);
+                    }
+                    else
+                    {
+                        var overdueDays = effectiveDate.DayNumber - graceDeadline.DayNumber;
+                        computedLateFee = Math.Round(overdueDays * rule.LateFeeAmount.Value, 2, MidpointRounding.AwayFromZero);
+                    }
+
+                    if (rule.MaxLateFeeCap.HasValue && rule.MaxLateFeeCap.Value > 0m)
+                    {
+                        computedLateFee = Math.Min(rule.MaxLateFeeCap.Value, computedLateFee);
+                    }
+                }
+                else if (lateFeePerDay > 0m)
+                {
+                    var overdueDays = effectiveDate.DayNumber - graceDeadline.DayNumber;
+                    computedLateFee = Math.Min(maxLateFee, Math.Round(overdueDays * lateFeePerDay, 2));
+                }
 
                 if (computedLateFee > invoice.LateFee)
                 {

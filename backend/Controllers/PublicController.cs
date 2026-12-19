@@ -45,7 +45,10 @@ public class PublicController : ControllerBase
     public async Task<ActionResult<List<PublicPgListingDto>>> GetPublicDirectory(
         [FromQuery] string? city = null,
         [FromQuery] string? sharing = null,
-        [FromQuery] bool availableOnly = false)
+        [FromQuery] bool availableOnly = false,
+        [FromQuery] string? search = null,
+        [FromQuery] string? pgType = null,
+        [FromQuery] decimal? maxRent = null)
     {
         var properties = await _db.PgProperties
             .IgnoreQueryFilters()
@@ -53,6 +56,9 @@ public class PublicController : ControllerBase
             .Include(p => p.Units)
                 .ThenInclude(u => u.Beds)
             .Include(p => p.FoodMenus)
+            .Include(p => p.Images)
+            .Include(p => p.PropertyAmenities)
+                .ThenInclude(pa => pa.Amenity)
             .OrderBy(p => p.Name)
             .ToListAsync();
 
@@ -60,6 +66,21 @@ public class PublicController : ControllerBase
         {
             var cityTerm = city.Trim().ToLowerInvariant();
             properties = properties.Where(p => p.City.ToLowerInvariant().Contains(cityTerm)).ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var q = search.Trim().ToLowerInvariant();
+            properties = properties.Where(p =>
+                p.Name.ToLowerInvariant().Contains(q) ||
+                p.City.ToLowerInvariant().Contains(q) ||
+                p.Address.ToLowerInvariant().Contains(q)).ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(pgType) && !string.Equals(pgType.Trim(), "All", StringComparison.OrdinalIgnoreCase))
+        {
+            var typeTerm = pgType.Trim();
+            properties = properties.Where(p => string.Equals(p.PgType, typeTerm, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
         var listings = new List<PublicPgListingDto>();
@@ -94,9 +115,24 @@ public class PublicController : ControllerBase
 
             var startingRent = sharingOptions.Count > 0 ? sharingOptions.Min(s => s.StartingRent) : (decimal?)null;
 
+            if (maxRent.HasValue && maxRent.Value > 0m && startingRent.HasValue && startingRent.Value > maxRent.Value)
+            {
+                continue;
+            }
+
             var menuPreview = p.FoodMenus
                 .OrderBy(m => m.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)m.DayOfWeek)
                 .Select(m => new PublicFoodMenuItemDto(m.DayOfWeek.ToString(), m.Breakfast, m.Lunch, m.Dinner))
+                .ToList();
+
+            var orderedImages = p.Images.OrderBy(i => i.SortOrder).ThenBy(i => i.Id).ToList();
+            var coverUrl = orderedImages.Count > 0 ? $"/property-images/{orderedImages[0].Id}" : null;
+
+            var amenityNames = p.PropertyAmenities
+                .Where(pa => pa.Amenity != null && !string.IsNullOrWhiteSpace(pa.Amenity.Name))
+                .Select(pa => pa.Amenity.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n)
                 .ToList();
 
             listings.Add(new PublicPgListingDto(
@@ -109,10 +145,32 @@ public class PublicController : ControllerBase
                 availableBeds,
                 startingRent,
                 sharingOptions,
-                menuPreview));
+                menuPreview,
+                coverUrl,
+                orderedImages.Count,
+                string.IsNullOrWhiteSpace(p.PgType) ? "Co-living" : p.PgType,
+                amenityNames,
+                "Partner"));
         }
 
         return Ok(listings);
+    }
+
+    [HttpGet("property-images/{imageId:int}")]
+    public async Task<IActionResult> GetPropertyImage(int imageId)
+    {
+        var image = await _db.PropertyImages
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == imageId);
+
+        if (image is null || image.ImageData.Length == 0)
+        {
+            return NotFound();
+        }
+
+        Response.Headers.CacheControl = "public, max-age=86400";
+        return File(image.ImageData, image.ContentType);
     }
 
     [HttpGet("pgs/{propertyCode}")]
@@ -127,6 +185,7 @@ public class PublicController : ControllerBase
             .Include(p => p.Units)
                 .ThenInclude(u => u.Beds)
             .Include(p => p.FoodMenus)
+            .Include(p => p.Images)
             .FirstOrDefaultAsync(p => p.PropertyCode.ToUpper() == code);
 
         if (property is null)
@@ -150,7 +209,8 @@ public class PublicController : ControllerBase
                     b.MonthlyRent,
                     u.SecurityDeposit,
                     u.IsAc,
-                    u.HasAttachedBathroom)))
+                    u.HasAttachedBathroom,
+                    u.HasCommonBathroom)))
             .ToList();
 
         var sharingOptions = property.Units
@@ -168,6 +228,9 @@ public class PublicController : ControllerBase
             .Select(m => new PublicFoodMenuItemDto(m.DayOfWeek.ToString(), m.Breakfast, m.Lunch, m.Dinner))
             .ToList();
 
+        var orderedImages = property.Images.OrderBy(i => i.SortOrder).ThenBy(i => i.Id).ToList();
+        var coverUrl = orderedImages.Count > 0 ? $"/property-images/{orderedImages[0].Id}" : null;
+
         return Ok(new PublicPgDetailDto(
             property.Id,
             property.PropertyCode,
@@ -177,7 +240,9 @@ public class PublicController : ControllerBase
             availableBeds.Count,
             availableBeds,
             sharingOptions,
-            menu));
+            menu,
+            coverUrl,
+            orderedImages.Count));
     }
 
     [HttpPost("join/{propertyCode}")]
@@ -478,6 +543,44 @@ public class PublicController : ControllerBase
         }
 
         return Ok(detail);
+    }
+
+    [HttpGet("onboard/{token}/status")]
+    [EnableRateLimiting("PublicPay")]
+    public async Task<ActionResult<OnboardingPaymentVerificationDto>> GetOnboardingPaymentStatus(
+        string token,
+        [FromQuery(Name = "order_id")] string? orderId = null,
+        [FromQuery(Name = "link_id")] string? linkId = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var effectiveRef = !string.IsNullOrWhiteSpace(orderId) ? orderId : linkId;
+            return Ok(await _onboardingService.VerifyOnboardingPaymentAsync(token, effectiveRef, cancellationToken));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("onboard/{token}/verify-payment")]
+    [EnableRateLimiting("PublicPay")]
+    public async Task<ActionResult<OnboardingPaymentVerificationDto>> VerifyOnboardingPayment(
+        string token,
+        [FromQuery(Name = "order_id")] string? orderId = null,
+        [FromQuery(Name = "link_id")] string? linkId = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var effectiveRef = !string.IsNullOrWhiteSpace(orderId) ? orderId : linkId;
+            return Ok(await _onboardingService.VerifyOnboardingPaymentAsync(token, effectiveRef, cancellationToken));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
     }
 
     [HttpPost("onboard/{token}/otp/request")]

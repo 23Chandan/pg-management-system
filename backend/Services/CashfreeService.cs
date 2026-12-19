@@ -90,15 +90,18 @@ public class CashfreeService : ICashfreeService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly CashfreeOptions _options;
     private readonly IPropertySecretProtector _secretProtector;
+    private readonly ILogger<CashfreeService> _logger;
 
     public CashfreeService(
         IHttpClientFactory httpClientFactory,
         IOptions<CashfreeOptions> options,
-        IPropertySecretProtector secretProtector)
+        IPropertySecretProtector secretProtector,
+        ILogger<CashfreeService> logger)
     {
         _httpClientFactory = httpClientFactory;
         _options = options.Value;
         _secretProtector = secretProtector;
+        _logger = logger;
     }
 
     public bool IsConfigured =>
@@ -254,12 +257,20 @@ public class CashfreeService : ICashfreeService
         var client = _httpClientFactory.CreateClient("Cashfree");
         var escapedOrderId = Uri.EscapeDataString(orderId.Trim());
 
-        using var orderReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/orders/{escapedOrderId}", property);
+        var orderUrl = $"{BaseApiUrl}/orders/{escapedOrderId}";
+        using var orderReq = CreateCashfreeRequest(HttpMethod.Get, orderUrl, property);
         using var orderResp = await client.SendAsync(orderReq, cancellationToken);
         var orderBody = await orderResp.Content.ReadAsStringAsync(cancellationToken);
 
+        _logger.LogInformation(
+            "Cashfree VerifyOrder GET {Url} -> HTTP {StatusCode} (order_id={OrderId})",
+            orderUrl, (int)orderResp.StatusCode, orderId.Trim());
+
         if (!orderResp.IsSuccessStatusCode)
         {
+            _logger.LogWarning(
+                "Cashfree VerifyOrder failed for {OrderId}: HTTP {StatusCode} {Body}",
+                orderId.Trim(), (int)orderResp.StatusCode, orderBody);
             throw new InvalidOperationException($"Cashfree order lookup failed ({(int)orderResp.StatusCode}): {orderBody}");
         }
 
@@ -274,41 +285,59 @@ public class CashfreeService : ICashfreeService
         var orderAmount = TryReadDecimal(orderRoot, "order_amount");
         var invoiceIdTag = TryReadInvoiceIdTag(orderRoot);
 
+        _logger.LogInformation(
+            "Cashfree VerifyOrder result: order_id={OrderId}, order_status={OrderStatus}, amount={Amount}",
+            resolvedOrderId, orderStatus, orderAmount);
+
         var isPaid = string.Equals(orderStatus, "PAID", StringComparison.OrdinalIgnoreCase);
         string? cfPaymentId = null;
         decimal paymentAmount = orderAmount;
         string? paymentGroup = null;
 
-        if (isPaid)
+        // Always inspect /payments when PAID, or as a fallback when order_status hasn't settled yet
+        var paymentsUrl = $"{BaseApiUrl}/orders/{escapedOrderId}/payments";
+        using var paymentsReq = CreateCashfreeRequest(HttpMethod.Get, paymentsUrl, property);
+        using var paymentsResp = await client.SendAsync(paymentsReq, cancellationToken);
+        _logger.LogInformation(
+            "Cashfree VerifyOrder payments GET {Url} -> HTTP {StatusCode}",
+            paymentsUrl, (int)paymentsResp.StatusCode);
+
+        if (paymentsResp.IsSuccessStatusCode)
         {
-            using var paymentsReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/orders/{escapedOrderId}/payments", property);
-            using var paymentsResp = await client.SendAsync(paymentsReq, cancellationToken);
-            if (paymentsResp.IsSuccessStatusCode)
+            var paymentsBody = await paymentsResp.Content.ReadAsStringAsync(cancellationToken);
+            using var paymentsDoc = JsonDocument.Parse(paymentsBody);
+            if (paymentsDoc.RootElement.ValueKind == JsonValueKind.Array)
             {
-                var paymentsBody = await paymentsResp.Content.ReadAsStringAsync(cancellationToken);
-                using var paymentsDoc = JsonDocument.Parse(paymentsBody);
-                if (paymentsDoc.RootElement.ValueKind == JsonValueKind.Array)
+                foreach (var paymentEl in paymentsDoc.RootElement.EnumerateArray())
                 {
-                    foreach (var paymentEl in paymentsDoc.RootElement.EnumerateArray())
+                    var pStatus = paymentEl.TryGetProperty("payment_status", out var psProp)
+                        ? psProp.GetString()
+                        : null;
+                    if (string.Equals(pStatus, "SUCCESS", StringComparison.OrdinalIgnoreCase))
                     {
-                        var pStatus = paymentEl.TryGetProperty("payment_status", out var psProp)
-                            ? psProp.GetString()
+                        isPaid = true;
+                        cfPaymentId = TryReadStringOrNumber(paymentEl, "cf_payment_id");
+                        var amt = TryReadDecimal(paymentEl, "payment_amount");
+                        if (amt > 0m) paymentAmount = amt;
+                        paymentGroup = paymentEl.TryGetProperty("payment_group", out var pgProp)
+                            ? pgProp.GetString()
                             : null;
-                        if (string.Equals(pStatus, "SUCCESS", StringComparison.OrdinalIgnoreCase))
-                        {
-                            cfPaymentId = TryReadStringOrNumber(paymentEl, "cf_payment_id");
-                            var amt = TryReadDecimal(paymentEl, "payment_amount");
-                            if (amt > 0m) paymentAmount = amt;
-                            paymentGroup = paymentEl.TryGetProperty("payment_group", out var pgProp)
-                                ? pgProp.GetString()
-                                : null;
-                            break;
-                        }
+                        _logger.LogInformation(
+                            "Cashfree VerifyOrder found SUCCESS payment: order_id={OrderId}, cf_payment_id={PaymentId}, amount={Amount}",
+                            resolvedOrderId, cfPaymentId, paymentAmount);
+                        break;
                     }
                 }
             }
+        }
 
+        if (isPaid)
+        {
             cfPaymentId ??= $"cf_paid_{resolvedOrderId}";
+            if (!string.Equals(orderStatus, "PAID", StringComparison.OrdinalIgnoreCase))
+            {
+                orderStatus = "PAID";
+            }
         }
 
         return new CashfreeOrderVerificationResult(
@@ -440,12 +469,20 @@ public class CashfreeService : ICashfreeService
         var client = _httpClientFactory.CreateClient("Cashfree");
         var escapedLinkId = Uri.EscapeDataString(linkId.Trim());
 
-        using var linkReq = CreateCashfreeRequest(HttpMethod.Get, $"{BaseApiUrl}/links/{escapedLinkId}", property);
+        var linkUrl = $"{BaseApiUrl}/links/{escapedLinkId}";
+        using var linkReq = CreateCashfreeRequest(HttpMethod.Get, linkUrl, property);
         using var linkResp = await client.SendAsync(linkReq, cancellationToken);
         var linkBody = await linkResp.Content.ReadAsStringAsync(cancellationToken);
 
+        _logger.LogInformation(
+            "Cashfree VerifyPaymentLink GET {Url} -> HTTP {StatusCode} (link_id={LinkId})",
+            linkUrl, (int)linkResp.StatusCode, linkId.Trim());
+
         if (!linkResp.IsSuccessStatusCode)
         {
+            _logger.LogWarning(
+                "Cashfree VerifyPaymentLink failed for {LinkId}: HTTP {StatusCode} {Body}",
+                linkId.Trim(), (int)linkResp.StatusCode, linkBody);
             throw new InvalidOperationException($"Cashfree payment link lookup failed ({(int)linkResp.StatusCode}): {linkBody}");
         }
 
@@ -463,6 +500,10 @@ public class CashfreeService : ICashfreeService
         {
             amountPaid = TryReadDecimal(linkRoot, "link_amount");
         }
+
+        _logger.LogInformation(
+            "Cashfree VerifyPaymentLink result: link_id={LinkId}, link_status={LinkStatus}, amount_paid={AmountPaid}",
+            resolvedLinkId, linkStatus, amountPaid);
 
         var isPaid = string.Equals(linkStatus, "PAID", StringComparison.OrdinalIgnoreCase);
         string? transactionId = null;

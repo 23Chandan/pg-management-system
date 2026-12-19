@@ -534,6 +534,86 @@ router.post('/invoices/:id/manual-payment', async (req, res) => {
     return res.redirect(back);
 });
 
+router.post('/billing-rules', async (req, res) => {
+    const back = safeRedirectPath(req, '/owner?tab=billing');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        await api.post('/api/billing-rules', {
+            propertyId: Number(req.body.propertyId),
+            roomId: req.body.roomId ? Number(req.body.roomId) : null,
+            ruleType: req.body.ruleType,
+            rentDeltaAmount: req.body.rentDeltaAmount ? Number(req.body.rentDeltaAmount) : null,
+            effectiveMonth: req.body.effectiveMonth || null,
+            lateFeeType: req.body.lateFeeType || null,
+            lateFeeAmount: req.body.lateFeeAmount ? Number(req.body.lateFeeAmount) : null,
+            graceDays: req.body.graceDays !== undefined && req.body.graceDays !== '' ? Number(req.body.graceDays) : 2,
+            maxLateFeeCap: req.body.maxLateFeeCap ? Number(req.body.maxLateFeeCap) : null,
+            note: req.body.note || null
+        });
+        setFlash(res, 'success', 'Billing rule saved.');
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Failed to save billing rule.'));
+    }
+    return res.redirect(back);
+});
+
+router.post('/billing-rules/:id/toggle', async (req, res) => {
+    const back = safeRedirectPath(req, '/owner?tab=billing');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        await api.patch(`/api/billing-rules/${req.params.id}/toggle`);
+        setFlash(res, 'success', 'Billing rule status updated.');
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Failed to update billing rule.'));
+    }
+    return res.redirect(back);
+});
+
+router.post('/billing-rules/:id/delete', async (req, res) => {
+    const back = safeRedirectPath(req, '/owner?tab=billing');
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        await api.delete(`/api/billing-rules/${req.params.id}`);
+        setFlash(res, 'success', 'Billing rule deleted.');
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Failed to delete billing rule.'));
+    }
+    return res.redirect(back);
+});
+
+router.post('/billing-rules/:id/notify-guests', async (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        const { data } = await api.post(`/api/billing-rules/${req.params.id}/notify-guests`);
+        return res.json(data);
+    } catch (err) {
+        if (err.response?.status === 401) {
+            return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+        }
+        return res.status(err.response?.status || 400).json({
+            message: extractApiError(err, 'Failed to notify affected guests.')
+        });
+    }
+});
+
+router.post('/invoices/:id/mark-reminded', async (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        const { data } = await api.post(`/api/invoices/${req.params.id}/mark-reminded`);
+        return res.json(data);
+    } catch (err) {
+        if (err.response?.status === 401) {
+            return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+        }
+        return res.status(err.response?.status || 400).json({
+            message: extractApiError(err, 'Failed to mark invoice as reminded.')
+        });
+    }
+});
+
 router.post('/invoices/:id/send-reminder', async (req, res) => {
     const back = safeRedirectPath(req, '/manager?tab=billing');
     const api = createApiClient(req.authToken, req.selectedOwnerId);

@@ -49,6 +49,7 @@ public class PropertiesController : ControllerBase
             .Include(p => p.Beds)
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
+            .Include(p => p.Images)
             .OrderBy(p => p.Name)
             .ToListAsync();
 
@@ -66,6 +67,7 @@ public class PropertiesController : ControllerBase
             .Include(p => p.Beds)
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
+            .Include(p => p.Images)
             .FirstOrDefaultAsync(p => p.Id == id);
 
         if (property is null)
@@ -128,6 +130,8 @@ public class PropertiesController : ControllerBase
             PgType = normalizedPgType,
             Address = request.Address.Trim(),
             City = (request.City ?? string.Empty).Trim(),
+            Latitude = request.Latitude,
+            Longitude = request.Longitude,
             Gstin = request.Gstin?.Trim(),
             RazorpayKeyId = request.RazorpayKeyId?.Trim(),
             RazorpayKeySecret = _secretProtector.Protect(request.RazorpayKeySecret),
@@ -144,6 +148,16 @@ public class PropertiesController : ControllerBase
 
         await _setupService.SyncPropertyAmenitiesAsync(property, request.AmenityIds, request.CustomAmenities, ct);
 
+        if (request.NewPhotos is { Count: > 0 })
+        {
+            var imgRes = await _setupService.SyncPropertyImagesAsync(property, keepImageIds: null, request.NewPhotos, isCreate: true, ct);
+            if (!imgRes.Success)
+            {
+                await tx.RollbackAsync(ct);
+                return StatusCode(imgRes.StatusCode, new { message = imgRes.ErrorMessage });
+            }
+        }
+
         await tx.CommitAsync(ct);
 
         var created = await _db.PgProperties
@@ -154,6 +168,7 @@ public class PropertiesController : ControllerBase
             .Include(p => p.Beds)
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
+            .Include(p => p.Images)
             .FirstAsync(p => p.Id == property.Id, ct);
 
         var dto = PropertySetupService.ToPropertySummaryDto(created);
@@ -200,6 +215,8 @@ public class PropertiesController : ControllerBase
         {
             property.City = request.City.Trim();
         }
+        property.Latitude = request.Latitude;
+        property.Longitude = request.Longitude;
         property.Gstin = request.Gstin?.Trim();
         if (request.RazorpayKeyId is not null)
         {
@@ -237,6 +254,16 @@ public class PropertiesController : ControllerBase
             await _setupService.SyncPropertyAmenitiesAsync(property, request.AmenityIds, request.CustomAmenities, ct);
         }
 
+        if (request.KeepImageIds is not null || request.NewPhotos is { Count: > 0 })
+        {
+            var imgRes = await _setupService.SyncPropertyImagesAsync(property, request.KeepImageIds, request.NewPhotos, isCreate: false, ct);
+            if (!imgRes.Success)
+            {
+                await tx.RollbackAsync(ct);
+                return StatusCode(imgRes.StatusCode, new { message = imgRes.ErrorMessage });
+            }
+        }
+
         await tx.CommitAsync(ct);
 
         var updated = await _db.PgProperties
@@ -247,6 +274,7 @@ public class PropertiesController : ControllerBase
             .Include(p => p.Beds)
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
+            .Include(p => p.Images)
             .FirstAsync(p => p.Id == id, ct);
 
         return Ok(PropertySetupService.ToPropertySummaryDto(updated));

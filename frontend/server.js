@@ -76,6 +76,7 @@ app.use(helmet({
                 'https://cdn.jsdelivr.net',
                 'https://cdn.tailwindcss.com',
                 'https://unpkg.com',
+                'https://maps.googleapis.com',
                 'https://sdk.cashfree.com',
                 'https://checkout.razorpay.com'
             ],
@@ -84,6 +85,7 @@ app.use(helmet({
                 "'self'",
                 "'unsafe-inline'",
                 'https://cdn.jsdelivr.net',
+                'https://unpkg.com',
                 'https://fonts.googleapis.com'
             ],
             fontSrc: [
@@ -101,7 +103,10 @@ app.use(helmet({
                 'https://sandbox.cashfree.com',
                 'https://sdk.cashfree.com',
                 'https://cdn.jsdelivr.net',
-                'https://unpkg.com'
+                'https://unpkg.com',
+                'https://nominatim.openstreetmap.org',
+                'https://maps.googleapis.com',
+                'https://maps.gstatic.com'
             ],
             frameSrc: [
                 "'self'",
@@ -132,8 +137,8 @@ app.get('/health', (req, res) => {
     res.status(200).json({ status: 'ok' });
 });
 
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use(cookieParser());
 app.use('/uploads', (req, res) => res.status(404).end());
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore' }));

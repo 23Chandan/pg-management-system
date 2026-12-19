@@ -162,6 +162,8 @@ builder.Services.AddScoped<ICashfreeService, CashfreeService>();
 builder.Services.AddScoped<IOnboardingPaymentService, OnboardingPaymentService>();
 builder.Services.AddSingleton<IPrivateFileStorageService, PrivateFileStorageService>();
 builder.Services.AddSingleton<IPublicPaymentTokenService, PublicPaymentTokenService>();
+builder.Services.AddSingleton<IInvoicePdfService, InvoicePdfService>();
+builder.Services.AddScoped<IInvoiceReceiptService, InvoiceReceiptService>();
 
 var configuredDpKeyPath = builder.Configuration["DataProtection:KeyPath"];
 var effectiveDpKeyPath = !string.IsNullOrWhiteSpace(configuredDpKeyPath)

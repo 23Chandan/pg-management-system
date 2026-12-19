@@ -9,6 +9,8 @@
     // Elements
     const propSelect = document.getElementById('onbPropertySelect');
     const floorTabsEl = document.getElementById('onbFloorTabs');
+    const roomPillsDividerEl = document.getElementById('onbRoomPillsDivider');
+    const roomPillsEl = document.getElementById('onbRoomPills');
     const gridEl = document.getElementById('onbBedPickerGrid');
     const bedIdInput = document.getElementById('onbBedIdInput');
     const searchInput = document.getElementById('onbRoomSearch');
@@ -49,9 +51,10 @@
     const sumPayNoteEl = document.getElementById('summaryPaymentNote');
 
     const state = {
-        mode: 'manual', // 'manual' | 'invite'
+        mode: 'invite', // 'manual' | 'invite'
         propertyId: Number(propSelect?.value || data.defaultPropertyId || 0),
         floorFilter: 'all', // 'all' or numeric floor level string
+        selectedUnitId: null, // active room/hall pill when a specific floor is chosen
         selectedBedId: null
     };
 
@@ -169,11 +172,12 @@
         const sortedFloors = Array.from(floorMap.values()).sort((a, b) => a.level - b.level);
         if (state.floorFilter !== 'all' && !floorMap.has(Number(state.floorFilter))) {
             state.floorFilter = 'all';
+            state.selectedUnitId = null;
         }
 
         const parts = [];
         parts.push(`
-            <button type="button" class="pgms-floor-tab ${state.floorFilter === 'all' ? 'active' : ''}" data-floor-filter="all">
+            <button type="button" class="pgms-floor-tab text-nowrap ${state.floorFilter === 'all' ? 'active' : ''}" data-floor-filter="all">
                 All Floors <span class="badge rounded-pill text-bg-secondary ms-1">${totalFree} free</span>
             </button>
         `);
@@ -181,7 +185,7 @@
         sortedFloors.forEach((f) => {
             const active = String(state.floorFilter) === String(f.level);
             parts.push(`
-                <button type="button" class="pgms-floor-tab ${active ? 'active' : ''}" data-floor-filter="${f.level}">
+                <button type="button" class="pgms-floor-tab text-nowrap ${active ? 'active' : ''}" data-floor-filter="${f.level}">
                     ${escapeHtml(f.label)}
                     <span class="badge rounded-pill ${f.free > 0 ? 'text-bg-success' : 'text-bg-secondary'} ms-1">${f.free} free</span>
                 </button>
@@ -191,9 +195,88 @@
         floorTabsEl.innerHTML = parts.join('');
     };
 
+    const formatRoomPillLabel = (unit) => {
+        const isHall = String(unit.unitType || 'Room').toLowerCase() === 'hall';
+        const rawName = String(unit.roomNumber || '').trim();
+        if (isHall) {
+            return rawName.toLowerCase().startsWith('hall') ? rawName : `Hall ${rawName}`;
+        }
+        return rawName.toLowerCase().startsWith('room') ? rawName : `Room ${rawName}`;
+    };
+
+    const compareUnitsAscending = (a, b) =>
+        Number(a.floor ?? 0) - Number(b.floor ?? 0) ||
+        String(a.roomNumber || '').localeCompare(String(b.roomNumber || ''), undefined, { numeric: true, sensitivity: 'base' });
+
+    const selectDefaultFloorAndUnit = () => {
+        const units = getPropertyRentableUnits(state.propertyId).slice().sort(compareUnitsAscending);
+        if (units.length === 0) {
+            state.floorFilter = 'all';
+            state.selectedUnitId = null;
+            return;
+        }
+
+        const firstVacantUnit = units.find((u) => (u.beds || []).some((b) => b.status === 'Vacant'));
+        const targetUnit = firstVacantUnit || units[0];
+        state.floorFilter = String(Number(targetUnit.floor ?? 0));
+        state.selectedUnitId = Number(targetUnit.id);
+    };
+
+    const renderRoomPillsAndGetFilteredUnits = () => {
+        const matchingUnits = getPropertyRentableUnits(state.propertyId).filter(roomMatchesFilters);
+        matchingUnits.sort(compareUnitsAscending);
+
+        if (state.floorFilter === 'all') {
+            state.selectedUnitId = null;
+            if (roomPillsEl) {
+                roomPillsEl.classList.add('d-none');
+                roomPillsEl.innerHTML = '';
+            }
+            if (roomPillsDividerEl) roomPillsDividerEl.classList.add('d-none');
+            return matchingUnits;
+        }
+
+        if (matchingUnits.length === 0) {
+            state.selectedUnitId = null;
+            if (roomPillsEl) {
+                roomPillsEl.classList.add('d-none');
+                roomPillsEl.innerHTML = '';
+            }
+            if (roomPillsDividerEl) roomPillsDividerEl.classList.add('d-none');
+            return [];
+        }
+
+        const stillExists = matchingUnits.some((u) => Number(u.id) === Number(state.selectedUnitId));
+        if (!stillExists) {
+            const firstWithFree = matchingUnits.find((u) => (u.beds || []).some((b) => b.status === 'Vacant'));
+            state.selectedUnitId = Number((firstWithFree || matchingUnits[0]).id);
+        }
+
+        if (roomPillsDividerEl) roomPillsDividerEl.classList.remove('d-none');
+        if (roomPillsEl) {
+            roomPillsEl.classList.remove('d-none');
+            roomPillsEl.innerHTML = matchingUnits.map((u) => {
+                const isSelected = Number(u.id) === Number(state.selectedUnitId);
+                const freeCount = (u.beds || []).filter((b) => b.status === 'Vacant').length;
+                return `
+                    <button type="button"
+                        class="btn btn-sm rounded-pill text-nowrap flex-shrink-0 ${isSelected ? 'btn-primary fw-semibold shadow-sm' : 'btn-outline-secondary'}"
+                        role="tab"
+                        aria-selected="${isSelected ? 'true' : 'false'}"
+                        data-unit-pill="${u.id}">
+                        ${escapeHtml(formatRoomPillLabel(u))}
+                        <span class="badge rounded-pill ms-1 ${isSelected ? 'bg-white text-primary' : (freeCount > 0 ? 'text-bg-success' : 'text-bg-secondary')}">${freeCount}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        return matchingUnits.filter((u) => Number(u.id) === Number(state.selectedUnitId));
+    };
+
     const renderBedGrid = () => {
         if (!gridEl) return;
-        const units = getPropertyRentableUnits(state.propertyId).filter(roomMatchesFilters);
+        const units = renderRoomPillsAndGetFilteredUnits();
 
         if (units.length === 0) {
             gridEl.innerHTML = `
@@ -248,7 +331,7 @@
                             <div class="text-muted small mt-1">
                                 ${escapeHtml(u.sharingType || `${(u.beds || []).length}-Sharing`)}
                                 · ${u.isAc ? 'AC' : 'Non-AC'}
-                                ${u.hasAttachedBathroom ? ' · Attached Bath' : ''}
+                                ${u.hasAttachedBathroom ? ' · Attached Bath' : (u.hasCommonBathroom ? ' · Common Bath' : '')}
                                 ${u.hasBalcony ? ' · Balcony' : ''}
                             </div>
                         </div>
@@ -281,12 +364,7 @@
                 rentInput.value = String(rentVal);
             }
             if (depositInput && !depositInput.dataset.userEdited) {
-                const unitDeposit = Number(ctx.room.securityDeposit || 0);
-                if (unitDeposit > 0) {
-                    depositInput.value = String(unitDeposit);
-                } else if (!depositInput.value) {
-                    depositInput.value = '10000';
-                }
+                depositInput.value = rentVal > 0 ? String(rentVal) : '';
             }
         }
 
@@ -295,10 +373,21 @@
     };
 
     const autoPickFirstFreeBed = () => {
-        const units = getPropertyRentableUnits(state.propertyId);
+        const units = getPropertyRentableUnits(state.propertyId).slice().sort(compareUnitsAscending);
+        const preferredUnit = units.find((u) => Number(u.id) === Number(state.selectedUnitId));
+        if (preferredUnit) {
+            const freeInPreferred = (preferredUnit.beds || []).find((b) => b.status === 'Vacant');
+            if (freeInPreferred) {
+                selectBed(freeInPreferred.id, true);
+                return;
+            }
+        }
         for (const u of units) {
             const freeBed = (u.beds || []).find((b) => b.status === 'Vacant');
             if (freeBed) {
+                state.floorFilter = String(Number(u.floor ?? 0));
+                state.selectedUnitId = Number(u.id);
+                renderFloorTabs();
                 selectBed(freeBed.id, true);
                 return;
             }
@@ -393,13 +482,20 @@
         updateSummary();
     };
 
+    const setDefaultInviteMode = () => {
+        const inviteRadio = form.querySelector('#modeInviteRadio');
+        if (inviteRadio) inviteRadio.checked = true;
+        syncMode();
+    };
+
     const resetFilters = () => {
-        state.floorFilter = 'all';
         if (searchInput) searchInput.value = '';
         if (acSelect) acSelect.value = 'all';
         if (sharingSelect) sharingSelect.value = 'all';
         if (maxRentInput) maxRentInput.value = '';
         if (bathCheck) bathCheck.checked = false;
+        setDefaultInviteMode();
+        selectDefaultFloorAndUnit();
         renderFloorTabs();
         renderBedGrid();
     };
@@ -407,7 +503,8 @@
     // Event bindings
     propSelect?.addEventListener('change', () => {
         state.propertyId = Number(propSelect.value || 0);
-        state.floorFilter = 'all';
+        setDefaultInviteMode();
+        selectDefaultFloorAndUnit();
         renderFloorTabs();
         autoPickFirstFreeBed();
     });
@@ -416,7 +513,15 @@
         const btn = e.target.closest('[data-floor-filter]');
         if (!btn) return;
         state.floorFilter = btn.getAttribute('data-floor-filter') || 'all';
+        state.selectedUnitId = null;
         renderFloorTabs();
+        renderBedGrid();
+    });
+
+    roomPillsEl?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-unit-pill]');
+        if (!btn) return;
+        state.selectedUnitId = Number(btn.getAttribute('data-unit-pill') || 0);
         renderBedGrid();
     });
 
@@ -433,7 +538,12 @@
     [acSelect, sharingSelect, bathCheck].forEach((el) => el?.addEventListener('change', renderBedGrid));
     resetFiltersBtn?.addEventListener('click', resetFilters);
 
-    rentInput?.addEventListener('input', updateSummary);
+    rentInput?.addEventListener('input', () => {
+        if (depositInput && !depositInput.dataset.userEdited) {
+            depositInput.value = rentInput.value;
+        }
+        updateSummary();
+    });
     depositInput?.addEventListener('input', () => {
         depositInput.dataset.userEdited = 'true';
         updateSummary();
@@ -555,6 +665,7 @@
     if (checkInInput && !checkInInput.value) {
         checkInInput.value = new Date().toISOString().split('T')[0];
     }
+    selectDefaultFloorAndUnit();
     renderFloorTabs();
     autoPickFirstFreeBed();
     syncPaymentReferenceVisibility();

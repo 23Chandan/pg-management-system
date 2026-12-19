@@ -26,6 +26,9 @@ public class InvoicesController : ControllerBase
     private readonly IWhatsAppNotificationService _whatsAppNotificationService;
     private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
     private readonly IPrivateFileStorageService _fileStorage;
+    private readonly IInvoicePdfService _invoicePdfService;
+    private readonly IInvoiceReceiptService _invoiceReceiptService;
+    private readonly IPublicPaymentTokenService _publicPaymentTokenService;
     private readonly IConfiguration _configuration;
     private readonly ILogger<InvoicesController> _logger;
 
@@ -40,6 +43,9 @@ public class InvoicesController : ControllerBase
         IWhatsAppNotificationService whatsAppNotificationService,
         IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
         IPrivateFileStorageService fileStorage,
+        IInvoicePdfService invoicePdfService,
+        IInvoiceReceiptService invoiceReceiptService,
+        IPublicPaymentTokenService publicPaymentTokenService,
         IConfiguration configuration,
         ILogger<InvoicesController> logger)
     {
@@ -53,8 +59,53 @@ public class InvoicesController : ControllerBase
         _whatsAppNotificationService = whatsAppNotificationService;
         _whatsAppOptions = whatsAppOptions;
         _fileStorage = fileStorage;
+        _invoicePdfService = invoicePdfService;
+        _invoiceReceiptService = invoiceReceiptService;
+        _publicPaymentTokenService = publicPaymentTokenService;
         _configuration = configuration;
         _logger = logger;
+    }
+
+    [AllowAnonymous]
+    [HttpGet("{id:int}/pdf")]
+    public async Task<IActionResult> DownloadReceiptPdf(int id, [FromQuery] string? token = null)
+    {
+        var hasValidToken = !string.IsNullOrWhiteSpace(token) &&
+            _publicPaymentTokenService.TryParseInvoiceToken(token, out var tokenInvoiceId, out var tokenOwnerId) &&
+            tokenInvoiceId == id;
+
+        if (!hasValidToken && User.Identity?.IsAuthenticated != true)
+        {
+            return Unauthorized(new { message = "Authentication or a valid receipt token is required." });
+        }
+
+        IQueryable<RentInvoice> query = hasValidToken
+            ? _db.RentInvoices.IgnoreQueryFilters()
+            : _db.RentInvoices;
+
+        var invoice = await query
+            .AsNoTracking()
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b!.Unit)
+                        .ThenInclude(u => u.Floor)
+            .Include(i => i.PaymentTransactions)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Invoice not found." });
+        }
+
+        var verificationUrl = _invoiceReceiptService.BuildReceiptPdfUrl(invoice);
+        var pdfBytes = _invoicePdfService.GenerateReceiptPdf(invoice, verificationUrl);
+        var fileName = _invoicePdfService.BuildSafeFileName(invoice);
+
+        Response.Headers.ContentDisposition = $"inline; filename=\"{fileName}\"";
+        return File(pdfBytes, "application/pdf");
     }
 
     [HttpGet]
@@ -414,6 +465,18 @@ public class InvoicesController : ControllerBase
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
 
+        if (invoice.Status == InvoiceStatus.Paid)
+        {
+            try
+            {
+                await _invoiceReceiptService.TrySendPaymentReceiptAsync(invoice);
+            }
+            catch (Exception pdfEx)
+            {
+                _logger.LogWarning(pdfEx, "Non-blocking receipt PDF dispatch failed for Invoice #{InvoiceId}.", invoice.Id);
+            }
+        }
+
         try
         {
             var guestPhone = invoice.Stay?.GuestUser?.Phone;
@@ -462,6 +525,7 @@ public class InvoicesController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b!.Unit)
             .FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
 
         if (invoice is null)
@@ -479,6 +543,55 @@ public class InvoicesController : ControllerBase
         return Ok(dto);
     }
 
+    [HttpPost("{id:int}/mark-reminded")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<object>> MarkInvoiceReminded(
+        int id,
+        CancellationToken cancellationToken = default)
+    {
+        var invoice = await _db.RentInvoices
+            .Include(i => i.Property)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.GuestUser)
+            .Include(i => i.Stay)
+                .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b!.Unit)
+            .FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
+
+        if (invoice is null)
+        {
+            return NotFound(new { message = "Rent invoice not found in your scope." });
+        }
+
+        var now = DateTime.UtcNow;
+        invoice.LastReminderSentAt = now;
+
+        var balanceDue = Math.Round(Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid), 2, MidpointRounding.AwayFromZero);
+        var roomLabel = invoice.Stay?.Bed?.Unit?.Name ?? "-";
+        var bedLabel = invoice.Stay?.Bed?.BedLabel ?? "Unassigned";
+        var dueLabel = invoice.DueDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+        _db.CommunicationLogs.Add(new CommunicationLog
+        {
+            PgOwnerId = invoice.PgOwnerId,
+            PropertyId = invoice.PropertyId,
+            GuestId = invoice.Stay?.GuestUserId ?? 0,
+            Type = CommunicationType.RentReminder,
+            Channel = CommunicationChannel.WhatsApp,
+            MessageBody = $"WhatsApp reminder opened for {invoice.Stay?.GuestUser?.FullName ?? "Guest"}: INR {balanceDue:F2} ({invoice.Property.Name}, Room {roomLabel}-{bedLabel}) due on {dueLabel}.",
+            Status = CommunicationStatus.Sent,
+            SentAt = now
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            invoiceId = invoice.Id,
+            lastReminderSentAt = now
+        });
+    }
+
     [HttpPost("send-reminders-bulk")]
     [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
     public async Task<ActionResult<BulkRentReminderResultDto>> SendBulkRentReminders(
@@ -491,6 +604,7 @@ public class InvoicesController : ControllerBase
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
+                    .ThenInclude(b => b!.Unit)
             .Where(i => i.Status != InvoiceStatus.Paid && i.AmountPaid < i.TotalAmount);
 
         if (request?.PropertyId is > 0)
@@ -582,12 +696,13 @@ public class InvoicesController : ControllerBase
 
         var guest = invoice.Stay.GuestUser;
         var waOpts = _whatsAppOptions.CurrentValue;
-        var periodLabel = WhatsAppNotificationService.FormatBillingPeriod(invoice.BillingMonth, invoice.DueDate);
         var amountLabel = WhatsAppNotificationService.FormatCleanAmount(balanceDue);
-        var dueLabel = invoice.DueDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+        var roomLabel = invoice.Stay?.Bed?.Unit?.Name ?? "-";
+        var bedLabel = invoice.Stay?.Bed?.BedLabel ?? "Unassigned";
+        var dueLabel = invoice.DueDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
         var message =
-            $"Hello {guest.FullName}, friendly reminder from {invoice.Property.Name}: rent of INR {amountLabel} for {periodLabel} is due on {dueLabel}. Pay online: {payLink}";
+            $"Hello {guest.FullName}, your monthly rent of INR {amountLabel} for {invoice.Property.Name} (Room {roomLabel}-{bedLabel}) is due on {dueLabel}. Please pay online here: {payLink}";
 
         NotificationDeliveryResult result;
         if (!waOpts.IsWaLinkProvider)
@@ -650,7 +765,7 @@ public class InvoicesController : ControllerBase
 
     private string ResolveFrontendBaseUrl()
     {
-        var configured = (_configuration["FRONTEND_URL"] ?? string.Empty)
+        var configured = (_configuration["App:FrontendUrl"] ?? _configuration["FRONTEND_URL"] ?? string.Empty)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .FirstOrDefault();
 
@@ -1012,6 +1127,18 @@ public class InvoicesController : ControllerBase
 
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        if (invoice.Status == InvoiceStatus.Paid)
+        {
+            try
+            {
+                await _invoiceReceiptService.TrySendPaymentReceiptAsync(invoice);
+            }
+            catch (Exception pdfEx)
+            {
+                _logger.LogWarning(pdfEx, "Non-blocking receipt PDF dispatch failed for Invoice #{InvoiceId}.", invoice.Id);
+            }
+        }
 
         return Ok(DomainMappers.ToRentInvoiceDto(invoice));
     }

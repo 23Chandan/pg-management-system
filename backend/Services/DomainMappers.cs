@@ -192,7 +192,9 @@ public static class DomainMappers
             invoice.GatewayOrderId,
             payments,
             invoice.CashfreePaymentSessionId,
-            invoice.LastReminderSentAt);
+            invoice.LastReminderSentAt,
+            invoice.DueDate.AddDays(-2),
+            invoice.Stay?.CheckInDate);
     }
 
     public static CommunicationLogDto ToCommunicationLogDto(
