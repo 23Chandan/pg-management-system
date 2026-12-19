@@ -55,6 +55,13 @@
                         <div class="alert alert-success text-center mb-3">
                             <i class="bi bi-check-circle-fill me-1"></i>This invoice has been paid in full!
                         </div>
+                        <div class="d-grid gap-2 mb-2">
+                            <a href="/invoices/<%= invoice.invoiceId %>/pdf?token=<%= encodeURIComponent(invoice.publicPayToken || payToken) %>"
+                               target="_blank" rel="noopener noreferrer"
+                               class="btn btn-success fw-semibold">
+                                <i class="bi bi-file-earmark-pdf me-2"></i>Download Receipt PDF
+                            </a>
+                        </div>
                         <a href="/login" class="btn btn-primary w-100">Open Guest Portal</a>
                     <% } else { %>
                         <div class="d-grid gap-2">

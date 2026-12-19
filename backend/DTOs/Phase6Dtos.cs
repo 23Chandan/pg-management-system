@@ -171,7 +171,8 @@ public record PublicAvailableBedDto(
     decimal BaseRent,
     decimal? SecurityDeposit,
     bool IsAc,
-    bool HasAttachedBathroom);
+    bool HasAttachedBathroom,
+    bool HasCommonBathroom = false);
 
 public record PublicSharingSummaryDto(
     string SharingType,
@@ -194,7 +195,12 @@ public record PublicPgListingDto(
     int AvailableBeds,
     decimal? StartingRent,
     List<PublicSharingSummaryDto> SharingOptions,
-    List<PublicFoodMenuItemDto> FoodMenuPreview);
+    List<PublicFoodMenuItemDto> FoodMenuPreview,
+    string? CoverImageUrl = null,
+    int ImageCount = 0,
+    string PgType = "Co-living",
+    List<string>? Amenities = null,
+    string ListingType = "Partner");
 
 public record PublicPgDetailDto(
     int Id,
@@ -205,7 +211,12 @@ public record PublicPgDetailDto(
     int AvailableBedsCount,
     List<PublicAvailableBedDto> AvailableBeds,
     List<PublicSharingSummaryDto> SharingOptions,
-    List<PublicFoodMenuItemDto> FoodMenu);
+    List<PublicFoodMenuItemDto> FoodMenu,
+    string? CoverImageUrl = null,
+    int ImageCount = 0,
+    string PgType = "Co-living",
+    List<string>? Amenities = null,
+    string ListingType = "Partner");
 
 public record QrSelfOnboardingRequest(
     [Required, MaxLength(150)] string FullName,

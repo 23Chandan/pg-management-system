@@ -362,6 +362,13 @@
                                     <span><%= new Date(p.paidAt).toLocaleDateString() %></span>
                                     · <code><%= p.gatewayPaymentId || p.gatewayOrderId || 'Manual' %></code>
                                 </div>
+                                <% if (p.invoiceId) { %>
+                                    <div class="mt-2">
+                                        <a href="/invoices/<%= p.invoiceId %>/pdf" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm">
+                                            <i class="bi bi-file-earmark-pdf me-1"></i>Download Receipt PDF
+                                        </a>
+                                    </div>
+                                <% } %>
                                 <% if (p.proofScreenshotUrl) {
                                     const proofHref = /^https?:\/\//i.test(p.proofScreenshotUrl) ? p.proofScreenshotUrl : `/guest/payments/${p.id}/proof`;
                                 %>

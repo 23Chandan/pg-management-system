@@ -49,7 +49,8 @@ router.get('/', async (req, res) => {
             noticesRes,
             pendingApprovalsRes,
             pendingVerificationsRes,
-            onboardingInvitesRes
+            onboardingInvitesRes,
+            billingRulesRes
         ] = await Promise.all([
             api.get('/api/properties'),
             api.get('/api/rooms/occupancy', {
@@ -106,6 +107,9 @@ router.get('/', async (req, res) => {
                     ...(propertyId ? { propertyId } : {}),
                     frontendBaseUrl: resolveFrontendBaseUrl(req)
                 }
+            }).catch(() => ({ data: [] })),
+            api.get('/api/billing-rules', {
+                params: propertyId ? { propertyId } : {}
             }).catch(() => ({ data: [] }))
         ]);
 
@@ -131,6 +135,7 @@ router.get('/', async (req, res) => {
             pendingApprovals: pendingApprovalsRes.data,
             pendingVerifications: pendingVerificationsRes.data,
             onboardingInvites: onboardingInvitesRes.data,
+            billingRules: billingRulesRes.data || [],
             filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType, ledgerMonth },
             returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
@@ -162,6 +167,7 @@ router.get('/', async (req, res) => {
             pendingApprovals: [],
             pendingVerifications: [],
             onboardingInvites: [],
+            billingRules: [],
             filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType, ledgerMonth },
             returnTo: '/owner'
         });

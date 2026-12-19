@@ -1,5 +1,83 @@
 # Changelog
 
+## [Property Defaults, Maps/Photos, Unit Bathrooms & Floor-Room Onboarding Pills] - 2026-12-19
+### Added & Changed
+- **Backend Schema & Migration (`AddPropertyLocationImagesAndCommonBathroom`):**
+  - Added `Latitude` (`double?`) and `Longitude` (`double?`) to `PgProperty`, new `PropertyImage` entity/table (`ImageData`, `ContentType`, `FileName`, `SortOrder`, `IsCover` with tenant query filter in `AppDbContext`), and `HasCommonBathroom` (`bool`) to `Unit`.
+  - Updated `PropertiesController` & `PropertySetupService` to persist coordinates, sync up to 10 PNG/JPEG/WebP photos (max 5 MB each), enforce mutual exclusivity between `HasAttachedBathroom` and `HasCommonBathroom`, and map `CoverImageUrl`/`ImageCount`/`Images` in `PropertySummaryDto`.
+  - Added `[AllowAnonymous] GET /api/public/property-images/{imageId}` in `PublicController` (proxied via `GET /property-images/:imageId` in `frontend/routes/publicRoutes.js`) and exposed `CoverImageUrl`/`ImageCount` in `PublicPgListingDto` & `PublicPgDetailDto`.
+  - Updated `RoomsController` to expose `HasCommonBathroom` on `RoomMatrixDto`.
+- **Create/Edit Property Form (`property-setup-form.ejs`, `property-setup.js`, `propertySetupRoutes.js`, `server.js`):**
+  - Defaulted **PG Type** to **Boys** and **all** predefined **Amenities & Facilities** checkboxes to **checked** on new property creation (preserving saved choices on edit).
+  - Added **Search address on Google Maps** autocomplete (`GOOGLE_MAPS_API_KEY`) with OpenStreetMap/Nominatim + Leaflet fallback that autofills `Address`, `City`, `Latitude`, and `Longitude`.
+  - Added **Property Photos** multi-file upload (max 10 PNG/JPEG/WebP, removable live thumbnail previews, cover badge), raised Express JSON/URL-encoded body limit to `25mb`, and updated CSP headers for Google Maps / Nominatim / Leaflet.
+  - Fixed **Cashfree, Tax & House Rules (Optional)** expand/collapse toggle (`#advancedPropToggleBtn`) with smooth chevron rotation and Bootstrap/fallback toggling in Light & Dark modes.
+- **Properties List Card & Public Directory (`owner/dashboard.ejs`, `public/find-pg.ejs`):**
+  - Added cover photo thumbnail and photo count badge when photos exist.
+  - Removed the `Self-Onboarding` button from the Properties & Rooms card footer next to `QR: ...`.
+- **Room / Bulk Add Units Facilities (`property-layout.ejs`, `property-setup.js`):**
+  - Added **AC**, **Attached Bathroom**, **Common Bathroom**, and **Balcony** chips in both Single Add/Edit Drawer and Bulk Add Modal, enforcing mutual exclusivity between `Attached Bathroom` and `Common Bathroom`.
+  - Strict defaults for new rooms/bulk add: `AC` checked, `Attached Bathroom` unchecked, `Common Bathroom` unchecked, `Balcony` unchecked.
+  - Displayed `Common Bath` badges on unit cards and onboarding bed cards.
+- **Pre-Production Check (2026-12-19):**
+  - Verified `dotnet build --no-restore` (`0 Error(s)`), zero secrets staged or hardcoded in tracked files, `App:FrontendUrl` separation (`https://pg-management-app-0byq.onrender.com` vs `http://localhost:3000`), and idempotent EF Core migration `20261219090109_AddBillingRules`.
+- **Cashfree, Tax & House Rules Toggle Fix (`property-setup-form.ejs`, `property-setup.js`):**
+  - Replaced Bootstrap's `.collapse` / `bootstrap.Collapse` on `#advancedPropFields` with a self-contained vanilla JS toggle (`d-none` + `hidden` + `aria-expanded` + 180° chevron rotation) so clicking **Cashfree, Tax & House Rules (Optional)** reliably expands and collapses in Light, Dark, and Auto modes without submitting the form.
+- **Public Landing Page & Centered PG Directory as Default Entry Route (`landing.ejs`, `authRoutes.js`, `PublicController.cs`, `Phase6Dtos.cs`):**
+  - Updated `GET /` to redirect logged-in users to their role dashboard and render `public/landing` (instead of redirecting to `/login`) for logged-out visitors.
+  - Enriched `GET /api/public/pgs` and `PublicPgListingDto` with `PgType`, `Amenities`, and `ListingType` (`Partner`, ready for future `Listed`/external PGs) plus `search`, `pgType`, and `maxRent` filters.
+  - Added centered hero (`Find Your Next PG Stay`), search/filter bar, and responsive 1/2/3-column card grid with cover photo/placeholder, `Verified`/`Listed` + `PG Type` badges, rent, available beds, amenities pills (`+N more`), and `View Details`.
+- **Sidebar & Public Header Cleanup (`layout.ejs`, `navbar.ejs`, `theme-toggle.ejs`):**
+  - Removed `Public Directory` from the logged-in sidebar across `SuperAdmin`, `PgOwner`, and `PgManager` (and removed the empty `Property & Beds` group for `PgManager`), keeping `/find-pg` accessible from the landing page & footer.
+  - Added `iconOnly` support to `theme-toggle.ejs` with `title` and `aria-label` attributes (`Light mode`, `Dark mode`, `System default`).
+  - Updated public `navbar.ejs` to render only the icon-only theme toggle, `Contact`, and `Sign In` (removing `Find a PG`) with `flex-nowrap` / `text-nowrap` so mobile headers stay single-row without wrapping.
+- **PG-Level & Room-Level Billing Rules + Targeted WhatsApp Notices (`BillingRule.cs`, `AddBillingRules`, `BillingRulesController.cs`, `RentCalculationService.cs`, `ownerRoutes.js`, `opsRoutes.js`, `billing-section.ejs`, `billing-rules-section.ejs`):**
+  - Added `BillingRule` entity (`PropertyId`, nullable `RoomId`, `RuleType`: `RentIncrease`/`LateFee`, `RentDeltaAmount`, `EffectiveMonth`, `LateFeeType`: `Fixed`/`PerDay`, `LateFeeAmount`, `GraceDays`, `MaxLateFeeCap`, `Note`, `IsActive`, `CreatedAtUtc`, `LastNotifiedAtUtc`) with tenant query filter and idempotent migration `20261219090109_AddBillingRules`.
+  - Updated `GenerateMonthlyInvoicesAsync` and `GenerateInvoiceForStayAsync` to apply active `RentIncrease` rules matching `EffectiveMonth <= BillingMonth` (Room-Level overrides PG-Level).
+  - Updated `ApplyLateFeesAsync` to apply active `LateFee` rules (`Fixed` or `PerDay`, `GraceDays`, optional `MaxLateFeeCap`), falling back to global options when no rule exists.
+  - Added `WhatsApp:Templates:RentRuleNotice = "pg_rent_rule_notice"` and `POST /api/billing-rules/{id}/notify-guests` (6-param Meta template or `wa.me` fallback checklist), updating `LastNotifiedAtUtc` and logging to `CommunicationLogs`.
+  - Added **Configure Rules (Rent & Late Fees)** 2-tab modal, **Active Rules** list with `Entire PG` / `Room` badges & **Notify Affected Guests on WhatsApp** button, and **Affected Guests WhatsApp Checklist Modal** in `/owner?tab=billing`.
+- **Compact Mobile-First Emerald Receipt PDF & WhatsApp Delivery (`InvoicePdfService.cs`, `InvoiceReceiptService.cs`, `WhatsAppNotificationService.cs`, `InvoicesController.cs`, `GuestOnboardingService.cs`, `publicRoutes.js`, `onboard-guest.ejs`, `pay-invoice.ejs`, `billing-section.ejs`, `guest/dashboard.ejs`):**
+  - Added `QuestPDF` (Community license) and `QRCoder` packages to `/backend`.
+  - Built `InvoicePdfService` with the **Option 3 Emerald Card** layout (`#10B981` banner with white building icon & property name only — zero "PGMS Pro" branding, `Payment Successful` hero, `PAID` badge, key-value summary rows, amount breakdown with `#ECFDF5` total row, minimal footer + verification QR code).
+  - Added `[AllowAnonymous] GET /api/invoices/{id}/pdf` supporting signed `?token=` or authenticated access (proxied via `GET /invoices/:id/pdf` in Express).
+  - Added `SendDocumentMessageAsync` (Meta `/media` upload + `document` message) and `InvoiceReceiptService.TrySendPaymentReceiptAsync`, triggered non-blockingly on Cashfree activation, manual payment recording, and UPI proof approval.
+  - Added **Download Receipt PDF** and **Send Receipt on WhatsApp** buttons across `/onboard/:token`, `/pay/:id`, **Billing & Invoices**, and **Guest Portal**.
+- **Frontend Base URL Config Separation (`appsettings*.json`, `frontend/.env.development`, `InvoicesController.cs`, `GuestOnboardingService.cs`, `OnboardingInvitesController.cs`):**
+  - Added `App:FrontendUrl` (`http://localhost:3000` in `appsettings.Development.json`, `https://pg-management-app-0byq.onrender.com` in `appsettings.json`) and `FRONTEND_URL=http://localhost:3000` in `frontend/.env.development`.
+  - Updated all three `ResolveFrontendBaseUrl` helpers to read `App:FrontendUrl` first, falling back to `FRONTEND_URL` then `http://localhost:3000`.
+- **Meta `pg_rent_payment_reminder` Automated Job Wiring (`NotificationOptions.cs`, `appsettings*.json`, `WhatsAppNotificationService.cs`, `CommunicationService.cs`):**
+  - Added `WhatsApp:Templates:RentPaymentReminder = "pg_rent_payment_reminder"` (with `WhatsAppTemplateNames` binding alongside `RentReminderTemplateName`) and set `Notifications:ReminderDaysBeforeDue = 2`.
+  - Wired `CommunicationService.RunDailyNotificationsAsync` to call `IWhatsAppNotificationService.SendRentPaymentReminderAsync` when `Provider != WaLink`, exclude `PendingVerification` stays, and persist `LastReminderSentAt` on success.
+  - Preserved the exact Meta-approved template schema (5 body parameters + dynamic `Pay Rent Now` URL button passing `{invoiceId}`) to prevent `#132000` parameter-count rejections.
+- **Check-In-Anchored Monthly Due Dates & 2-Day WhatsApp Reminders (`RentCalculationService.cs`, `BillingDtos.cs`, `DomainMappers.cs`, `InvoicesController.cs`, `opsRoutes.js`, `billing-section.ejs`, `app.js`):**
+  - Added `ComputeMonthlyDueDate(checkInDate, year, month)` so monthly invoices anchor to the guest's `CheckInDate` (`CheckIn = 01/12/2026` → `DueDate = 01/01/2027`, clamping 29/30/31 safely via `DateOnly.AddMonths(1)` / `Math.Min`).
+  - Added `ReminderDate` (`DueDate.AddDays(-2)`) and `CheckInDate` to `RentInvoiceDto`.
+  - Added `POST /api/invoices/{id}/mark-reminded` (and Express proxy `POST /ops/invoices/:id/mark-reminded`) to persist `LastReminderSentAt` and log a `RentReminder` communication entry.
+  - Updated `Rent Invoices` (`billing-section.ejs`) to format dates as `DD/MM/YYYY`, show `Reminder on DD/MM/YYYY` badge (highlighted amber/yellow when `Today >= DueDate - 2 days` and unpaid), keep compact wrapping/mobile-friendly actions, and open `wa.me` with the exact pre-filled rent amount, due date, and payment URL while simultaneously marking reminded.
+  - Updated existing Invoice `#7` (`Chandan Kumar`, `CheckInDate = 2026-12-01`) to `DueDate = 2027-01-01` (`ReminderDate = 2026-12-30`).
+- **Onboarding Billing Mismatch Fix (`RentCalculationService.cs`, `GuestOnboardingService.cs`, `billing-section.ejs`, `onboard-guest.ejs`):**
+  - Root cause: `ApplyLateFeesAsync` applied a `₹1,000` late fee to initial onboarding Invoice `#7` (`CheckInDate = 2026-12-01` -> `DueDate = 2026-12-04`) while the stay was still `PendingVerification`, inflating `₹8,500 + ₹5,000 = ₹13,500` to `₹14,500` and causing Cashfree verification to reject with `amount_mismatch`.
+  - Excluded `GuestStayStatus.PendingVerification` stays from `RentCalculationService.ApplyLateFeesAsync`.
+  - Clamped initial onboarding invoice `DueDate` in `CompleteSelfOnboardingAsync` to at least `today + 3 days`, and validated `ComputeInitialPayable` matches `CalculateInvoiceTotal` before creating Cashfree links.
+  - Updated `VerifyOnboardingPaymentAsync` to return `Status = "AMOUNT_MISMATCH"` with a descriptive discrepancy message and stopped polling immediately on `onboard-guest.ejs`.
+  - Split `Rent`, `Deposit / Extras`, `Late Fee`, and `Total` into separate labeled columns in `frontend/views/partials/billing-section.ejs` (showing `Elec:` and `Disc:` sub-labels cleanly when non-zero).
+  - Corrected existing Invoice `#7` (`Chandan Kumar`, `2026-12`) in `PgManagementDb` to `LateFee = 0.00`, `TotalAmount = 13500.00`, `DueDate = 2026-12-22`, `Status = Unpaid`.
+- **Guest Self-Onboarding Cashfree Active Payment Verification (`CashfreeService.cs`, `GuestOnboardingService.cs`, `PublicController.cs`, `publicRoutes.js`, `onboard-guest.ejs`):**
+  - Appended `order_id={linkId}` to Cashfree `return_url` in `CompleteSelfOnboardingAsync`.
+  - Added active Cashfree verification endpoints (`GET /api/public/onboard/{token}/status` and `POST /api/public/onboard/{token}/verify-payment`) backed by `VerifyOnboardingPaymentAsync`, querying Cashfree's Links API (with 404 fallback to Orders API) and checking `/orders/{id}/payments` for `SUCCESS` status.
+  - Idempotently calls `ActivateFromCashfreeWebhookAsync` on confirmed `PAID` to record the `PaymentTransaction`, mark `RentInvoice` Paid, activate `GuestStay`, move `Bed` from `Reserved` to `Occupied`, and mark `GuestOnboardingInvite` Active.
+  - Added structured request/response HTTP status logging in `CashfreeService`.
+  - Proxied `GET /onboard/:token/status` in Express and triggered immediate active verification on `GET /onboard/:token?payment=returned`.
+  - Replaced infinite reload loop in `onboard-guest.ejs` with bounded polling (15 attempts / ~60s at 4s intervals), stopping the spinner cleanly with the returned Cashfree status or API error, and wired the **Refresh Status** button to the same active check.
+- **Guest Self-Onboarding OTP Gate Removed (`onboard-guest.ejs`, `GuestOnboardingService.cs`):**
+  - Removed Step 1 WhatsApp OTP card (`Send OTP`, `6-digit OTP`, `Verify OTP`, and OTP JS handlers) from `/onboard/:token` & `/register/:token`, rendering the **Guest Registration & KYC Form** directly below the summary card with the invite phone pre-filled and locked (`readonly`).
+  - Removed the `OtpVerifiedAtUtc` requirement in `GuestOnboardingService.CompleteSelfOnboardingAsync` (still validates token existence, expiry, not already completed/cancelled, and house rules/KYC), and resolved masked phone submissions cleanly from `invite.WhatsAppNumber`.
+- **Guest Onboarding Default Mode & Floor/Room Pill Selector (`onboarding-wizard.ejs`, `onboarding-wizard.js`):**
+  - Defaulted **Step 0: Choose Onboarding Mode** to **Guest fills the details** (Mode B — WhatsApp self-onboarding active border/checked state, Mode A manual KYC form hidden, right-hand Payable Summary showing 48-hour hold & WhatsApp link button) on page load, property switch, and Reset, while preserving seamless manual switching to **I will fill the details**.
+  - Removed `All Floors` as the default active selection on page load, property switch, and Reset; now automatically selects the lowest floor with at least 1 vacant bed and activates the first vacant room/hall in ascending natural order (`localeCompare(..., { numeric: true, sensitivity: 'base' })`).
+  - Displays horizontally scrollable (mobile) / wrapping (desktop) selectable pills for each room/hall on the selected floor beside the floor pills and renders only that selected room/hall's bed grid below, while keeping `All Floors` and all search/AC/Sharing/Max Rent/Bath filters working seamlessly.
+
 ## [Mobile-Ready UI, 3-Way Theme System & Effortless Detail Views] - 2026-12-05
 ### Added & Changed
 - **Zero-Flicker Light / Dark / System Theme System:** Created `frontend/public/css/theme.css` with semantic Light (`#F8FAFC`/`#FFFFFF`) and Dark (`#0B1120`/`#111827`) CSS custom properties, dark-mode Bootstrap 5.3 & Chart.js styling, inline anti-flicker script in `frontend/views/partials/head.ejs`, live `prefers-color-scheme` listener in `frontend/public/js/theme.js`, and 3-way segmented pill toggle (`frontend/views/partials/theme-toggle.ejs`) in top header, mobile drawer, and public navbar (`/login`, `/onboard/:token`, `/find-pg`).

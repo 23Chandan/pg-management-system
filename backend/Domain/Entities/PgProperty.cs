@@ -9,6 +9,8 @@ public class PgProperty
     public string PgType { get; set; } = "Co-living";
     public string Address { get; set; } = string.Empty;
     public string City { get; set; } = string.Empty;
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
     public string? Gstin { get; set; }
     public string? RazorpayKeyId { get; set; }
     /// <summary>Encrypted at rest via ASP.NET Core Data Protection (IPropertySecretProtector).</summary>
@@ -27,6 +29,7 @@ public class PgProperty
     public User Owner { get; set; } = null!;
     public ICollection<ManagerAssignment> ManagerAssignments { get; set; } = new List<ManagerAssignment>();
     public ICollection<PropertyAmenity> PropertyAmenities { get; set; } = new List<PropertyAmenity>();
+    public ICollection<PropertyImage> Images { get; set; } = new List<PropertyImage>();
     public ICollection<Floor> Floors { get; set; } = new List<Floor>();
     public ICollection<Unit> Units { get; set; } = new List<Unit>();
     public ICollection<Bed> Beds { get; set; } = new List<Bed>();

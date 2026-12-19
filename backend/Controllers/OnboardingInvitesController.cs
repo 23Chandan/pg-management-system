@@ -73,7 +73,7 @@ public class OnboardingInvitesController : ControllerBase
             return candidate.Trim().TrimEnd('/');
         }
 
-        var configured = (_configuration["FRONTEND_URL"] ?? string.Empty)
+        var configured = (_configuration["App:FrontendUrl"] ?? _configuration["FRONTEND_URL"] ?? string.Empty)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .FirstOrDefault();
 

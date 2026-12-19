@@ -1,0 +1,155 @@
+using System.Globalization;
+using Microsoft.Extensions.Options;
+using PgManagement.Api.Data;
+using PgManagement.Api.Domain.Entities;
+using PgManagement.Api.Domain.Enums;
+
+namespace PgManagement.Api.Services;
+
+public record ReceiptLinksResult(
+    string ReceiptPdfUrl,
+    string PublicToken,
+    string WhatsappReceiptUrl,
+    string FileName,
+    NotificationDeliveryResult? Delivery = null);
+
+public interface IInvoiceReceiptService
+{
+    string ResolveFrontendBaseUrl(string? candidate = null);
+    string BuildReceiptPdfUrl(RentInvoice invoice, string? frontendBaseUrl = null);
+    string BuildWhatsappReceiptUrl(RentInvoice invoice, string receiptPdfUrl);
+    Task<ReceiptLinksResult> TrySendPaymentReceiptAsync(
+        RentInvoice invoice,
+        string? frontendBaseUrl = null,
+        CancellationToken cancellationToken = default);
+}
+
+public class InvoiceReceiptService : IInvoiceReceiptService
+{
+    private readonly AppDbContext _db;
+    private readonly IInvoicePdfService _pdfService;
+    private readonly IPublicPaymentTokenService _tokenService;
+    private readonly IWhatsAppNotificationService _whatsAppNotificationService;
+    private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
+    private readonly IConfiguration _configuration;
+    private readonly ILogger<InvoiceReceiptService> _logger;
+
+    public InvoiceReceiptService(
+        AppDbContext db,
+        IInvoicePdfService pdfService,
+        IPublicPaymentTokenService tokenService,
+        IWhatsAppNotificationService whatsAppNotificationService,
+        IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
+        IConfiguration configuration,
+        ILogger<InvoiceReceiptService> logger)
+    {
+        _db = db;
+        _pdfService = pdfService;
+        _tokenService = tokenService;
+        _whatsAppNotificationService = whatsAppNotificationService;
+        _whatsAppOptions = whatsAppOptions;
+        _configuration = configuration;
+        _logger = logger;
+    }
+
+    public string ResolveFrontendBaseUrl(string? candidate = null)
+    {
+        if (!string.IsNullOrWhiteSpace(candidate))
+        {
+            return candidate.Trim().TrimEnd('/');
+        }
+
+        var configured = (_configuration["App:FrontendUrl"] ?? _configuration["FRONTEND_URL"] ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .FirstOrDefault();
+
+        return !string.IsNullOrWhiteSpace(configured)
+            ? configured.TrimEnd('/')
+            : "http://localhost:3000";
+    }
+
+    public string BuildReceiptPdfUrl(RentInvoice invoice, string? frontendBaseUrl = null)
+    {
+        var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
+        var token = _tokenService.CreateInvoiceToken(invoice.Id, invoice.PgOwnerId);
+        return $"{baseUrl}/invoices/{invoice.Id}/pdf?token={Uri.EscapeDataString(token)}";
+    }
+
+    public string BuildWhatsappReceiptUrl(RentInvoice invoice, string receiptPdfUrl)
+    {
+        var guest = invoice.Stay?.GuestUser;
+        var guestName = string.IsNullOrWhiteSpace(guest?.FullName) ? "Guest" : guest.FullName.Trim();
+        var propertyName = string.IsNullOrWhiteSpace(invoice.Property?.Name) ? "Paying Guest" : invoice.Property.Name.Trim();
+        var roomNumber = invoice.Stay?.Bed?.Unit?.Name ?? "-";
+        var bedLabel = invoice.Stay?.Bed?.BedLabel ?? "Unassigned";
+        var amount = invoice.TotalAmount.ToString("N2", CultureInfo.InvariantCulture);
+
+        var message =
+            $"Hello {guestName},\n\n" +
+            $"Thank you! Your payment of INR {amount} for {propertyName} (Room {roomNumber} - Bed {bedLabel}) is confirmed (Invoice INV-{invoice.Id:000}).\n\n" +
+            $"Download your Payment Receipt PDF here:\n{receiptPdfUrl}";
+
+        return WhatsAppLinkHelper.BuildWhatsAppLink(guest?.Phone ?? string.Empty, message);
+    }
+
+    public async Task<ReceiptLinksResult> TrySendPaymentReceiptAsync(
+        RentInvoice invoice,
+        string? frontendBaseUrl = null,
+        CancellationToken cancellationToken = default)
+    {
+        var token = _tokenService.CreateInvoiceToken(invoice.Id, invoice.PgOwnerId);
+        var baseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
+        var receiptPdfUrl = $"{baseUrl}/invoices/{invoice.Id}/pdf?token={Uri.EscapeDataString(token)}";
+        var whatsappReceiptUrl = BuildWhatsappReceiptUrl(invoice, receiptPdfUrl);
+        var fileName = _pdfService.BuildSafeFileName(invoice);
+
+        NotificationDeliveryResult? delivery = null;
+        var guest = invoice.Stay?.GuestUser;
+        var waOpts = _whatsAppOptions.CurrentValue;
+
+        if (guest is not null && !string.IsNullOrWhiteSpace(guest.Phone) && !waOpts.IsWaLinkProvider)
+        {
+            try
+            {
+                var pdfBytes = _pdfService.GenerateReceiptPdf(invoice, receiptPdfUrl);
+                var propertyName = string.IsNullOrWhiteSpace(invoice.Property?.Name) ? "Paying Guest" : invoice.Property.Name.Trim();
+                var caption = $"Payment Receipt INV-{invoice.Id:000} · {propertyName} · INR {invoice.TotalAmount:N2} (PAID)";
+
+                delivery = await _whatsAppNotificationService.SendDocumentMessageAsync(
+                    guest.Phone,
+                    pdfBytes,
+                    fileName,
+                    caption,
+                    cancellationToken);
+
+                _db.CommunicationLogs.Add(new CommunicationLog
+                {
+                    PgOwnerId = invoice.PgOwnerId,
+                    PropertyId = invoice.PropertyId,
+                    GuestId = guest.Id,
+                    Type = CommunicationType.PaymentReceipt,
+                    Channel = CommunicationChannel.WhatsApp,
+                    MessageBody = delivery.Success
+                        ? $"Payment receipt PDF ({fileName}) sent via WhatsApp."
+                        : $"Payment receipt PDF failed ({delivery.ErrorMessage}). Share link: {receiptPdfUrl}",
+                    Status = delivery.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    SentAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Non-blocking failure sending WhatsApp PDF receipt for Invoice #{InvoiceId}.", invoice.Id);
+                delivery = new NotificationDeliveryResult(
+                    Success: false,
+                    Simulated: false,
+                    ExternalId: null,
+                    ErrorMessage: ex.Message,
+                    NormalizedPhone: guest.Phone,
+                    Provider: "MetaCloudApi");
+            }
+        }
+
+        return new ReceiptLinksResult(receiptPdfUrl, token, whatsappReceiptUrl, fileName, delivery);
+    }
+}

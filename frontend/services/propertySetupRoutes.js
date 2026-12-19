@@ -14,13 +14,38 @@ function normalizeStringArray(val) {
     return arr.map((s) => String(s || '').trim()).filter(Boolean);
 }
 
+function parseNullableNumber(val) {
+    if (val === undefined || val === null || String(val).trim() === '') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+}
+
+function parseNewPhotosJson(raw) {
+    if (!raw || String(raw).trim() === '') return [];
+    try {
+        const parsed = JSON.parse(String(raw));
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+            .filter((item) => item && typeof item.base64DataUrl === 'string' && item.base64DataUrl.trim())
+            .slice(0, 10)
+            .map((item) => ({
+                base64DataUrl: item.base64DataUrl.trim(),
+                fileName: item.fileName ? String(item.fileName).trim() : null
+            }));
+    } catch {
+        return [];
+    }
+}
+
 function buildPropertyPayload(body, extra = {}) {
     return {
         ...extra,
         name: body.name,
-        pgType: body.pgType || 'Co-living',
+        pgType: body.pgType || 'Boys',
         address: body.address,
         city: body.city || '',
+        latitude: parseNullableNumber(body.latitude),
+        longitude: parseNullableNumber(body.longitude),
         gstin: body.gstin || null,
         razorpayKeyId: body.razorpayKeyId || null,
         razorpayKeySecret: body.razorpayKeySecret || null,
@@ -31,7 +56,9 @@ function buildPropertyPayload(body, extra = {}) {
         houseRules: body.houseRules || null,
         propertyCode: body.propertyCode || null,
         amenityIds: normalizeIdArray(body.amenityIds),
-        customAmenities: normalizeStringArray(body.customAmenities)
+        customAmenities: normalizeStringArray(body.customAmenities),
+        keepImageIds: normalizeIdArray(body.keepImageIds),
+        newPhotos: parseNewPhotosJson(body.newPhotosJson)
     };
 }
 
@@ -56,7 +83,8 @@ function attachPropertySetupRoutes(router, { basePath, isAdmin = false }) {
                 properties: results[0].data || [],
                 amenities: results[1].data || [],
                 owners: isAdmin ? (results[2]?.data || []) : [],
-                selectedOwnerId: req.selectedOwnerId || null
+                selectedOwnerId: req.selectedOwnerId || null,
+                googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || ''
             });
         } catch (err) {
             if (handleApiUnauthorized(err, req, res)) return;
@@ -82,7 +110,8 @@ function attachPropertySetupRoutes(router, { basePath, isAdmin = false }) {
                 properties: propertiesRes.data || [],
                 amenities: amenitiesRes.data || [],
                 owners: [],
-                selectedOwnerId: req.selectedOwnerId || null
+                selectedOwnerId: req.selectedOwnerId || null,
+                googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || ''
             });
         } catch (err) {
             if (handleApiUnauthorized(err, req, res)) return;

@@ -13,6 +13,7 @@ public class Unit : ITenantEntity
     public bool HasBeds { get; set; } = true;
     public bool IsAc { get; set; } = false;
     public bool HasAttachedBathroom { get; set; } = false;
+    public bool HasCommonBathroom { get; set; } = false;
     public bool HasBalcony { get; set; } = false;
     public decimal? SecurityDeposit { get; set; }
 

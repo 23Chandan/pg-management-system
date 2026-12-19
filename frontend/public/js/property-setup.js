@@ -131,7 +131,340 @@
             });
         }
 
+        // --- Advanced Cashfree / Tax / House Rules toggle (self-contained vanilla JS) ---
+        const advToggleBtn = document.getElementById('advancedPropToggleBtn');
+        const advToggleIcon = document.getElementById('advancedPropToggleIcon');
+        const advFieldsEl = document.getElementById('advancedPropFields');
+        if (advToggleBtn && advFieldsEl) {
+            const setAdvExpandedUi = (expanded) => {
+                advFieldsEl.classList.toggle('d-none', !expanded);
+                advFieldsEl.hidden = !expanded;
+                advToggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                if (advToggleIcon) {
+                    advToggleIcon.style.transform = expanded ? 'rotate(180deg)' : 'rotate(0deg)';
+                }
+            };
+            // Ensure initial collapsed state matches aria-expanded
+            setAdvExpandedUi(advToggleBtn.getAttribute('aria-expanded') === 'true');
+            advToggleBtn.addEventListener('click', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                const isCurrentlyOpen = !advFieldsEl.classList.contains('d-none') && !advFieldsEl.hidden;
+                setAdvExpandedUi(!isCurrentlyOpen);
+            });
+        }
+
+        // --- Google Maps Places Autocomplete / OpenStreetMap Nominatim + Leaflet Fallback ---
+        const mapSearchInput = document.getElementById('propMapSearchInput');
+        const mapClearBtn = document.getElementById('propClearMapSearchBtn');
+        const mapSuggestionsEl = document.getElementById('propMapSuggestions');
+        const mapPreviewEl = document.getElementById('propMapPreview');
+        const addrInput = document.getElementById('propAddress');
+        const cityInput = document.getElementById('propCity');
+        const latInput = document.getElementById('propLatitude');
+        const lngInput = document.getElementById('propLongitude');
+        const gmapsKey = (propForm.getAttribute('data-google-maps-key') || '').trim();
+        let osmMap = null;
+        let osmMarker = null;
+        let googleMap = null;
+        let googleMarker = null;
+
+        const updateMapPreview = (lat, lng, label) => {
+            if (!mapPreviewEl || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+            mapPreviewEl.classList.remove('d-none');
+
+            if (gmapsKey && window.google && window.google.maps) {
+                const pos = { lat, lng };
+                if (!googleMap) {
+                    googleMap = new window.google.maps.Map(mapPreviewEl, { center: pos, zoom: 15, streetViewControl: false, mapTypeControl: false });
+                    googleMarker = new window.google.maps.Marker({ position: pos, map: googleMap, title: label || 'PG Location' });
+                } else {
+                    googleMap.setCenter(pos);
+                    googleMarker.setPosition(pos);
+                }
+                return;
+            }
+
+            if (window.L) {
+                if (!osmMap) {
+                    osmMap = window.L.map(mapPreviewEl).setView([lat, lng], 15);
+                    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom: 19,
+                        attribution: '&copy; OpenStreetMap'
+                    }).addTo(osmMap);
+                    osmMarker = window.L.marker([lat, lng]).addTo(osmMap);
+                } else {
+                    osmMap.setView([lat, lng], 15);
+                    if (osmMarker) osmMarker.setLatLng([lat, lng]);
+                }
+                setTimeout(() => osmMap && osmMap.invalidateSize(), 150);
+            }
+        };
+
+        const applyPickedLocation = ({ address, city, lat, lng }) => {
+            if (addrInput && address) addrInput.value = address.slice(0, 300);
+            if (cityInput && city) cityInput.value = city.slice(0, 100);
+            if (latInput && Number.isFinite(lat)) latInput.value = lat.toFixed(6);
+            if (lngInput && Number.isFinite(lng)) lngInput.value = lng.toFixed(6);
+            if (mapSuggestionsEl) {
+                mapSuggestionsEl.classList.add('d-none');
+                mapSuggestionsEl.innerHTML = '';
+            }
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                updateMapPreview(lat, lng, address);
+            }
+        };
+
+        if (mapClearBtn && mapSearchInput) {
+            mapClearBtn.addEventListener('click', () => {
+                mapSearchInput.value = '';
+                if (mapSuggestionsEl) {
+                    mapSuggestionsEl.classList.add('d-none');
+                    mapSuggestionsEl.innerHTML = '';
+                }
+            });
+        }
+
+        if (latInput && lngInput) {
+            const initLat = parseFloat(latInput.value);
+            const initLng = parseFloat(lngInput.value);
+            if (Number.isFinite(initLat) && Number.isFinite(initLng)) {
+                setTimeout(() => updateMapPreview(initLat, initLng, addrInput?.value || ''), 300);
+            }
+            const onManualCoordChange = () => {
+                const lt = parseFloat(latInput.value);
+                const lg = parseFloat(lngInput.value);
+                if (Number.isFinite(lt) && Number.isFinite(lg)) {
+                    updateMapPreview(lt, lg, addrInput?.value || '');
+                }
+            };
+            latInput.addEventListener('change', onManualCoordChange);
+            lngInput.addEventListener('change', onManualCoordChange);
+        }
+
+        if (mapSearchInput) {
+            const initGooglePlaces = () => {
+                if (!(window.google && window.google.maps && window.google.maps.places)) return false;
+                const autocomplete = new window.google.maps.places.Autocomplete(mapSearchInput, {
+                    fields: ['formatted_address', 'address_components', 'geometry', 'name']
+                });
+                autocomplete.addListener('place_changed', () => {
+                    const place = autocomplete.getPlace();
+                    if (!place || !place.geometry || !place.geometry.location) return;
+                    const comps = place.address_components || [];
+                    const cityComp = comps.find((c) => c.types.includes('locality'))
+                        || comps.find((c) => c.types.includes('administrative_area_level_2'))
+                        || comps.find((c) => c.types.includes('sublocality_level_1'));
+                    applyPickedLocation({
+                        address: place.formatted_address || place.name || '',
+                        city: cityComp ? cityComp.long_name : '',
+                        lat: place.geometry.location.lat(),
+                        lng: place.geometry.location.lng()
+                    });
+                });
+                return true;
+            };
+
+            if (gmapsKey) {
+                let tries = 0;
+                const poll = setInterval(() => {
+                    tries += 1;
+                    if (initGooglePlaces() || tries >= 25) clearInterval(poll);
+                }, 250);
+            } else if (mapSuggestionsEl) {
+                let debounceTimer = null;
+                mapSearchInput.addEventListener('input', () => {
+                    const q = mapSearchInput.value.trim();
+                    clearTimeout(debounceTimer);
+                    if (q.length < 3) {
+                        mapSuggestionsEl.classList.add('d-none');
+                        mapSuggestionsEl.innerHTML = '';
+                        return;
+                    }
+                    debounceTimer = setTimeout(async () => {
+                        try {
+                            const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&countrycodes=in&q=${encodeURIComponent(q)}`;
+                            const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+                            if (!resp.ok) return;
+                            const items = await resp.json();
+                            if (!Array.isArray(items) || items.length === 0) {
+                                mapSuggestionsEl.innerHTML = '<div class="list-group-item small text-muted">No matching addresses found.</div>';
+                                mapSuggestionsEl.classList.remove('d-none');
+                                return;
+                            }
+                            mapSuggestionsEl.innerHTML = '';
+                            items.forEach((item) => {
+                                const btn = document.createElement('button');
+                                btn.type = 'button';
+                                btn.className = 'list-group-item list-group-item-action small py-2 text-start';
+                                btn.textContent = item.display_name || '';
+                                btn.addEventListener('click', () => {
+                                    const addrObj = item.address || {};
+                                    const city = addrObj.city || addrObj.town || addrObj.village || addrObj.county || addrObj.state_district || '';
+                                    mapSearchInput.value = item.display_name || '';
+                                    applyPickedLocation({
+                                        address: item.display_name || '',
+                                        city,
+                                        lat: parseFloat(item.lat),
+                                        lng: parseFloat(item.lon)
+                                    });
+                                });
+                                mapSuggestionsEl.appendChild(btn);
+                            });
+                            mapSuggestionsEl.classList.remove('d-none');
+                        } catch {
+                            mapSuggestionsEl.classList.add('d-none');
+                        }
+                    }, 350);
+                });
+
+                document.addEventListener('click', (ev) => {
+                    if (!mapSearchInput.contains(ev.target) && !mapSuggestionsEl.contains(ev.target)) {
+                        mapSuggestionsEl.classList.add('d-none');
+                    }
+                });
+            }
+        }
+
+        // --- Property Photos Upload (Max 10 Images) ---
+        const photosInput = document.getElementById('propPhotosInput');
+        const photosGrid = document.getElementById('propPhotosPreviewGrid');
+        const photosBadge = document.getElementById('propPhotosCountBadge');
+        const photosError = document.getElementById('propPhotosError');
+        const newPhotosHidden = document.getElementById('propNewPhotosJson');
+        const MAX_PROP_PHOTOS = 10;
+        const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+        const ALLOWED_PHOTO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+        let queuedPhotos = []; // [{ base64DataUrl, fileName }]
+
+        const getExistingPhotoCount = () =>
+            photosGrid ? photosGrid.querySelectorAll('[data-existing-photo-card]').length : 0;
+
+        const syncPhotosUi = () => {
+            const total = getExistingPhotoCount() + queuedPhotos.length;
+            if (photosBadge) {
+                photosBadge.textContent = `${total} / ${MAX_PROP_PHOTOS}`;
+                photosBadge.classList.toggle('bg-warning-subtle', total >= MAX_PROP_PHOTOS);
+                photosBadge.classList.toggle('bg-secondary-subtle', total < MAX_PROP_PHOTOS);
+            }
+            if (newPhotosHidden) {
+                newPhotosHidden.value = queuedPhotos.length > 0 ? JSON.stringify(queuedPhotos) : '';
+            }
+        };
+
+        const renderNewPhotoCard = (photoObj, idx) => {
+            if (!photosGrid) return;
+            const col = document.createElement('div');
+            col.className = 'col-4 col-sm-3 col-md-2';
+            col.setAttribute('data-new-photo-idx', String(idx));
+
+            const box = document.createElement('div');
+            box.className = 'position-relative rounded-3 overflow-hidden border';
+            box.style.aspectRatio = '4/3';
+            box.style.background = 'var(--bg-subtle)';
+
+            const img = document.createElement('img');
+            img.src = photoObj.base64DataUrl;
+            img.alt = photoObj.fileName || 'New photo';
+            img.className = 'w-100 h-100';
+            img.style.objectFit = 'cover';
+
+            const rmBtn = document.createElement('button');
+            rmBtn.type = 'button';
+            rmBtn.className = 'btn btn-danger btn-sm position-absolute top-0 end-0 m-1 p-0 d-flex align-items-center justify-content-center';
+            rmBtn.style.width = '22px';
+            rmBtn.style.height = '22px';
+            rmBtn.style.lineHeight = '1';
+            rmBtn.setAttribute('aria-label', 'Remove photo');
+            rmBtn.innerHTML = '<i class="bi bi-x" style="font-size: 0.9rem;"></i>';
+            rmBtn.addEventListener('click', () => {
+                queuedPhotos = queuedPhotos.filter((p) => p !== photoObj);
+                col.remove();
+                syncPhotosUi();
+            });
+
+            box.appendChild(img);
+            box.appendChild(rmBtn);
+            if (getExistingPhotoCount() === 0 && idx === 0 && !photosGrid.querySelector('[data-cover-badge]')) {
+                const badge = document.createElement('span');
+                badge.className = 'badge bg-primary position-absolute bottom-0 start-0 m-1';
+                badge.style.fontSize = '0.62rem';
+                badge.setAttribute('data-cover-badge', '');
+                badge.textContent = 'Cover';
+                box.appendChild(badge);
+            }
+            col.appendChild(box);
+            photosGrid.appendChild(col);
+        };
+
+        if (photosGrid) {
+            photosGrid.addEventListener('click', (ev) => {
+                const btn = ev.target.closest('[data-remove-existing-photo]');
+                if (!btn) return;
+                const card = btn.closest('[data-existing-photo-card]');
+                if (card) {
+                    card.remove();
+                    showBoxError(photosError, '');
+                    syncPhotosUi();
+                }
+            });
+        }
+
+        const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+            reader.readAsDataURL(file);
+        });
+
+        if (photosInput && photosGrid) {
+            photosInput.addEventListener('change', async () => {
+                showBoxError(photosError, '');
+                const files = Array.from(photosInput.files || []);
+                photosInput.value = '';
+                if (files.length === 0) return;
+
+                const availableSlots = MAX_PROP_PHOTOS - (getExistingPhotoCount() + queuedPhotos.length);
+                if (availableSlots <= 0) {
+                    showBoxError(photosError, `Maximum ${MAX_PROP_PHOTOS} photos allowed per property. Remove a photo first.`);
+                    return;
+                }
+
+                const errors = [];
+                const toProcess = files.slice(0, availableSlots);
+                if (files.length > availableSlots) {
+                    errors.push(`Only the first ${availableSlots} photo(s) were added (max ${MAX_PROP_PHOTOS} total).`);
+                }
+
+                for (const file of toProcess) {
+                    if (!ALLOWED_PHOTO_TYPES.has(file.type)) {
+                        errors.push(`${file.name}: only PNG, JPEG, or WebP allowed.`);
+                        continue;
+                    }
+                    if (file.size > MAX_PHOTO_BYTES) {
+                        errors.push(`${file.name}: exceeds 5 MB limit.`);
+                        continue;
+                    }
+                    try {
+                        const dataUrl = await readFileAsDataUrl(file);
+                        const photoObj = { base64DataUrl: dataUrl, fileName: file.name };
+                        const idx = queuedPhotos.length;
+                        queuedPhotos.push(photoObj);
+                        renderNewPhotoCard(photoObj, idx);
+                    } catch {
+                        errors.push(`${file.name}: could not be read.`);
+                    }
+                }
+
+                syncPhotosUi();
+                if (errors.length > 0) {
+                    showBoxError(photosError, errors.join(' '));
+                }
+            });
+        }
+
         propForm.addEventListener('submit', (e) => {
+            syncPhotosUi();
             if (!propForm.checkValidity()) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -211,6 +544,7 @@
     const bedOverridesContainer = document.getElementById('bedOverridesContainer');
     const unitIsAcCheck = document.getElementById('unitIsAcCheck');
     const unitAttachedBathCheck = document.getElementById('unitAttachedBathCheck');
+    const unitCommonBathCheck = document.getElementById('unitCommonBathCheck');
     const unitHasBalconyCheck = document.getElementById('unitHasBalconyCheck');
     const saveUnitBtn = document.getElementById('saveUnitBtn');
     const duplicateUnitBtn = document.getElementById('duplicateUnitBtn');
@@ -249,8 +583,21 @@
     const bulkRentInput = document.getElementById('bulkRentInput');
     const bulkAcCheck = document.getElementById('bulkAcCheck');
     const bulkBathCheck = document.getElementById('bulkBathCheck');
+    const bulkCommonBathCheck = document.getElementById('bulkCommonBathCheck');
     const bulkBalconyCheck = document.getElementById('bulkBalconyCheck');
     const bulkAddSubmitBtn = document.getElementById('bulkAddSubmitBtn');
+
+    function bindMutuallyExclusiveBath(attachedEl, commonEl) {
+        if (!attachedEl || !commonEl) return;
+        attachedEl.addEventListener('change', () => {
+            if (attachedEl.checked) commonEl.checked = false;
+        });
+        commonEl.addEventListener('change', () => {
+            if (commonEl.checked) attachedEl.checked = false;
+        });
+    }
+    bindMutuallyExclusiveBath(unitAttachedBathCheck, unitCommonBathCheck);
+    bindMutuallyExclusiveBath(bulkBathCheck, bulkCommonBathCheck);
 
     const confirmDeleteModalEl = document.getElementById('confirmDeleteModal');
     const confirmDeleteModal = confirmDeleteModalEl && window.bootstrap ? new window.bootstrap.Modal(confirmDeleteModalEl) : null;
@@ -440,6 +787,11 @@
                 b.className = 'badge bg-secondary-subtle text-body border';
                 b.textContent = 'Attached Bath';
                 facRow.appendChild(b);
+            } else if (unit.hasCommonBathroom) {
+                const b = document.createElement('span');
+                b.className = 'badge bg-secondary-subtle text-body border';
+                b.textContent = 'Common Bath';
+                facRow.appendChild(b);
             }
             if (unit.hasBalcony) {
                 const b = document.createElement('span');
@@ -447,7 +799,7 @@
                 b.textContent = 'Balcony';
                 facRow.appendChild(b);
             }
-            if (!unit.isAc && !unit.hasAttachedBathroom && !unit.hasBalcony) {
+            if (!unit.isAc && !unit.hasAttachedBathroom && !unit.hasCommonBathroom && !unit.hasBalcony) {
                 const b = document.createElement('span');
                 b.className = 'badge bg-secondary-subtle text-muted border';
                 b.textContent = 'Standard';
@@ -686,6 +1038,9 @@
             unitDefaultRentInput.value = unit.minRent != null ? String(unit.minRent) : '9500';
             unitIsAcCheck.checked = !!unit.isAc;
             unitAttachedBathCheck.checked = !!unit.hasAttachedBathroom;
+            if (unitCommonBathCheck) {
+                unitCommonBathCheck.checked = !unit.hasAttachedBathroom && !!unit.hasCommonBathroom;
+            }
             unitHasBalconyCheck.checked = !!unit.hasBalcony;
 
             duplicateUnitBtn.classList.remove('d-none');
@@ -705,8 +1060,9 @@
             unitHasBedsCheck.checked = true;
             unitBedCountInput.value = type === 'Hall' ? '4' : '2';
             unitDefaultRentInput.value = '9500';
-            unitIsAcCheck.checked = false;
+            unitIsAcCheck.checked = true;
             unitAttachedBathCheck.checked = false;
+            if (unitCommonBathCheck) unitCommonBathCheck.checked = false;
             unitHasBalconyCheck.checked = false;
 
             duplicateUnitBtn.classList.add('d-none');
@@ -771,6 +1127,7 @@
             bedRentOverrides: Object.keys(overrides).length > 0 ? overrides : null,
             isAc: unitIsAcCheck.checked,
             hasAttachedBathroom: unitAttachedBathCheck.checked,
+            hasCommonBathroom: unitCommonBathCheck ? (!unitAttachedBathCheck.checked && unitCommonBathCheck.checked) : false,
             hasBalcony: unitHasBalconyCheck.checked
         };
 
@@ -1014,6 +1371,10 @@
         const base = floor.level > 0 ? floor.level * 100 : 100;
         bulkStartInput.value = String(base + 1);
         bulkEndInput.value = String(base + 6);
+        bulkAcCheck.checked = true;
+        bulkBathCheck.checked = false;
+        if (bulkCommonBathCheck) bulkCommonBathCheck.checked = false;
+        bulkBalconyCheck.checked = false;
         updateBulkPreview();
         if (bulkAddModal) bulkAddModal.show();
     });
@@ -1060,6 +1421,7 @@
                     defaultRent,
                     isAc: bulkAcCheck.checked,
                     hasAttachedBathroom: bulkBathCheck.checked,
+                    hasCommonBathroom: bulkCommonBathCheck ? (!bulkBathCheck.checked && bulkCommonBathCheck.checked) : false,
                     hasBalcony: bulkBalconyCheck.checked
                 })
             });

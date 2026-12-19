@@ -1,0 +1,165 @@
+<%- include('../partials/head') %>
+<%- include('../partials/navbar') %>
+
+<main class="container py-4 py-md-5" style="max-width: 1200px;">
+    <%- include('../partials/alerts') %>
+
+    <!-- Centered Hero Section -->
+    <section class="text-center mx-auto mb-4 mb-md-5" style="max-width: 780px;">
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-2 mb-3 fw-semibold">
+            <i class="bi bi-patch-check-fill me-1"></i>Verified PG &amp; Co-Living Directory
+        </span>
+        <h1 class="display-5 fw-bold mb-2">Find Your Next PG Stay</h1>
+        <p class="text-muted fs-6 mb-4">
+            Browse verified hostels and paying guest accommodations with live bed availability, transparent rents, and instant onboarding.
+        </p>
+
+        <!-- Centered Search & Filter Bar -->
+        <div class="panel-card p-3 shadow-sm text-start">
+            <form method="GET" action="/" class="row g-2 align-items-end">
+                <div class="col-12 col-md-5">
+                    <label class="form-label small fw-semibold mb-1">City / Area / PG Name</label>
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text"><i class="bi bi-search"></i></span>
+                        <input type="text" name="search" class="form-control" placeholder="e.g., Ahmedabad, Navrangpura, Sunrise PG" value="<%= filters?.search || '' %>" />
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small fw-semibold mb-1">PG Type</label>
+                    <select name="pgType" class="form-select form-select-sm">
+                        <option value="All" <%= !filters?.pgType || filters.pgType === 'All' ? 'selected' : '' %>>All</option>
+                        <option value="Boys" <%= filters?.pgType === 'Boys' ? 'selected' : '' %>>Boys</option>
+                        <option value="Girls" <%= filters?.pgType === 'Girls' ? 'selected' : '' %>>Girls</option>
+                        <option value="Co-living" <%= filters?.pgType === 'Co-living' ? 'selected' : '' %>>Co-living</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-semibold mb-1">Max Rent (&#8377;)</label>
+                    <input type="number" name="maxRent" class="form-control form-control-sm" min="0" step="500" placeholder="e.g. 12000" value="<%= filters?.maxRent || '' %>" />
+                </div>
+                <div class="col-12 col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">
+                        Search
+                    </button>
+                    <% if ((filters?.search) || (filters?.pgType && filters.pgType !== 'All') || filters?.maxRent) { %>
+                        <a href="/" class="btn btn-outline-secondary btn-sm" title="Reset filters">
+                            <i class="bi bi-x-lg"></i>
+                        </a>
+                    <% } %>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <!-- Registered PGs Grid -->
+    <section>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h5 class="fw-bold mb-0">
+                <i class="bi bi-buildings me-2 text-primary"></i>Available PG Properties
+                <span class="badge bg-secondary-subtle text-body-secondary ms-1"><%= (listings || []).length %></span>
+            </h5>
+            <% if ((filters?.search) || (filters?.pgType && filters.pgType !== 'All') || filters?.maxRent) { %>
+                <a href="/" class="small text-decoration-none">Clear all filters</a>
+            <% } %>
+        </div>
+
+        <div class="row g-4 justify-content-center">
+            <% if (!listings || listings.length === 0) { %>
+                <div class="col-12 col-md-8 col-lg-6">
+                    <div class="panel-card p-5 text-center text-muted">
+                        <i class="bi bi-buildings fs-1 d-block mb-2 opacity-50"></i>
+                        <h6 class="fw-bold mb-1">No PG properties match your search</h6>
+                        <p class="small mb-3">Try clearing your filters or searching a different city or area.</p>
+                        <a href="/" class="btn btn-outline-primary btn-sm">Show All PGs</a>
+                    </div>
+                </div>
+            <% } else { %>
+                <% listings.forEach((pg) => {
+                    const pgTypeLabel = pg.pgType || 'Co-living';
+                    const isPartner = !pg.listingType || pg.listingType === 'Partner';
+                    const amenities = Array.isArray(pg.amenities) ? pg.amenities : [];
+                    const visibleAmenities = amenities.slice(0, 4);
+                    const extraAmenitiesCount = Math.max(0, amenities.length - visibleAmenities.length);
+                    const detailUrl = pg.externalUrl || `/join/${encodeURIComponent(pg.propertyCode)}`;
+                %>
+                    <div class="col-12 col-md-6 col-lg-4">
+                        <div class="panel-card overflow-hidden h-100 d-flex flex-column">
+                            <!-- Cover Image or Placeholder -->
+                            <div class="position-relative border-bottom" style="height: 170px; background: linear-gradient(135deg, rgba(16,185,129,0.14), rgba(59,130,246,0.16));">
+                                <% if (pg.coverImageUrl) { %>
+                                    <img src="<%= pg.coverImageUrl %>" alt="<%= pg.name %>" class="w-100 h-100" style="object-fit: cover;" loading="lazy" />
+                                    <% if ((pg.imageCount || 0) > 1) { %>
+                                        <span class="position-absolute bottom-0 end-0 m-2 badge bg-dark bg-opacity-75 text-white">
+                                            <i class="bi bi-images me-1"></i><%= pg.imageCount %>
+                                        </span>
+                                    <% } %>
+                                <% } else { %>
+                                    <div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center text-muted">
+                                        <i class="bi bi-building fs-1 opacity-50"></i>
+                                        <span class="small opacity-75 mt-1"><%= pg.name %></span>
+                                    </div>
+                                <% } %>
+
+                                <!-- Top Badges -->
+                                <div class="position-absolute top-0 start-0 m-2 d-flex gap-1">
+                                    <span class="badge <%= isPartner ? 'bg-success' : 'bg-secondary' %> shadow-sm">
+                                        <i class="bi <%= isPartner ? 'bi-patch-check-fill' : 'bi-geo-alt' %> me-1"></i><%= isPartner ? 'Verified' : 'Listed' %>
+                                    </span>
+                                    <span class="badge bg-dark bg-opacity-75 text-white shadow-sm"><%= pgTypeLabel %></span>
+                                </div>
+                            </div>
+
+                            <!-- Card Body -->
+                            <div class="p-3 p-md-4 d-flex flex-column flex-grow-1 justify-content-between">
+                                <div>
+                                    <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                        <h5 class="fw-bold mb-0 text-truncate" title="<%= pg.name %>"><%= pg.name %></h5>
+                                    </div>
+                                    <div class="small text-muted mb-3">
+                                        <i class="bi bi-geo-alt me-1"></i><%= pg.address %><%= pg.city ? `, ${pg.city}` : '' %>
+                                    </div>
+
+                                    <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                                        <div>
+                                            <% if (pg.startingRent != null) { %>
+                                                <div class="fs-5 fw-bold text-primary mb-0">
+                                                    INR <%= Number(pg.startingRent).toLocaleString('en-IN') %><span class="small fw-normal text-muted">/mo</span>
+                                                </div>
+                                                <div class="text-muted" style="font-size: 0.72rem;">Starting rent</div>
+                                            <% } else { %>
+                                                <div class="small text-muted fw-semibold">Contact for pricing</div>
+                                            <% } %>
+                                        </div>
+                                        <span class="badge <%= pg.availableBeds > 0 ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary border' %> px-2 py-1">
+                                            <%= pg.availableBeds %> Bed<%= pg.availableBeds === 1 ? '' : 's' %> Free
+                                        </span>
+                                    </div>
+
+                                    <% if (visibleAmenities.length > 0) { %>
+                                        <div class="d-flex flex-wrap gap-1 mb-3">
+                                            <% visibleAmenities.forEach(a => { %>
+                                                <span class="badge bg-body-secondary text-body-secondary border fw-normal"><%= a %></span>
+                                            <% }) %>
+                                            <% if (extraAmenitiesCount > 0) { %>
+                                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-semibold">+<%= extraAmenitiesCount %> more</span>
+                                            <% } %>
+                                        </div>
+                                    <% } %>
+                                </div>
+
+                                <div class="pt-2 border-top d-flex justify-content-between align-items-center gap-2 mt-auto">
+                                    <span class="small text-muted font-monospace"><%= pg.propertyCode %></span>
+                                    <a href="<%= detailUrl %>" class="btn btn-primary btn-sm fw-semibold">
+                                        View Details <i class="bi bi-arrow-right ms-1"></i>
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                <% }) %>
+            <% } %>
+        </div>
+    </section>
+</main>
+
+<%- include('../partials/footer') %>

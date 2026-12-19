@@ -186,22 +186,28 @@
         <div>
             <label class="form-label small fw-semibold mb-2 d-block">Unit Facilities</label>
             <div class="row g-2">
-                <div class="col-4">
+                <div class="col-6">
                     <label class="pgms-amenity-check justify-content-center" for="unitIsAcCheck">
-                        <input class="form-check-input m-0" type="checkbox" id="unitIsAcCheck" />
+                        <input class="form-check-input m-0" type="checkbox" id="unitIsAcCheck" checked />
                         <span class="small fw-medium">AC</span>
                     </label>
                 </div>
-                <div class="col-4">
-                    <label class="pgms-amenity-check justify-content-center" for="unitAttachedBathCheck">
-                        <input class="form-check-input m-0" type="checkbox" id="unitAttachedBathCheck" />
-                        <span class="small fw-medium">Bath</span>
-                    </label>
-                </div>
-                <div class="col-4">
+                <div class="col-6">
                     <label class="pgms-amenity-check justify-content-center" for="unitHasBalconyCheck">
                         <input class="form-check-input m-0" type="checkbox" id="unitHasBalconyCheck" />
                         <span class="small fw-medium">Balcony</span>
+                    </label>
+                </div>
+                <div class="col-6">
+                    <label class="pgms-amenity-check justify-content-center" for="unitAttachedBathCheck">
+                        <input class="form-check-input m-0" type="checkbox" id="unitAttachedBathCheck" data-bath-group="unit" />
+                        <span class="small fw-medium">Attached Bathroom</span>
+                    </label>
+                </div>
+                <div class="col-6">
+                    <label class="pgms-amenity-check justify-content-center" for="unitCommonBathCheck">
+                        <input class="form-check-input m-0" type="checkbox" id="unitCommonBathCheck" data-bath-group="unit" />
+                        <span class="small fw-medium">Common Bathroom</span>
                     </label>
                 </div>
             </div>
@@ -324,22 +330,28 @@
                 </div>
 
                 <div class="row g-2">
-                    <div class="col-4">
+                    <div class="col-6">
                         <label class="pgms-amenity-check justify-content-center" for="bulkAcCheck">
-                            <input class="form-check-input m-0" type="checkbox" id="bulkAcCheck" />
+                            <input class="form-check-input m-0" type="checkbox" id="bulkAcCheck" checked />
                             <span class="small fw-medium">AC</span>
                         </label>
                     </div>
-                    <div class="col-4">
-                        <label class="pgms-amenity-check justify-content-center" for="bulkBathCheck">
-                            <input class="form-check-input m-0" type="checkbox" id="bulkBathCheck" />
-                            <span class="small fw-medium">Bath</span>
-                        </label>
-                    </div>
-                    <div class="col-4">
+                    <div class="col-6">
                         <label class="pgms-amenity-check justify-content-center" for="bulkBalconyCheck">
                             <input class="form-check-input m-0" type="checkbox" id="bulkBalconyCheck" />
                             <span class="small fw-medium">Balcony</span>
+                        </label>
+                    </div>
+                    <div class="col-6">
+                        <label class="pgms-amenity-check justify-content-center" for="bulkBathCheck">
+                            <input class="form-check-input m-0" type="checkbox" id="bulkBathCheck" data-bath-group="bulk" />
+                            <span class="small fw-medium">Attached Bathroom</span>
+                        </label>
+                    </div>
+                    <div class="col-6">
+                        <label class="pgms-amenity-check justify-content-center" for="bulkCommonBathCheck">
+                            <input class="form-check-input m-0" type="checkbox" id="bulkCommonBathCheck" data-bath-group="bulk" />
+                            <span class="small fw-medium">Common Bathroom</span>
                         </label>
                     </div>
                 </div>

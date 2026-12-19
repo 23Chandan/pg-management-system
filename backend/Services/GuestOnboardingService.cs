@@ -45,6 +45,11 @@ public interface IGuestOnboardingService
         string frontendBaseUrl,
         CancellationToken cancellationToken = default);
 
+    Task<OnboardingPaymentVerificationDto> VerifyOnboardingPaymentAsync(
+        string token,
+        string? orderIdOverride = null,
+        CancellationToken cancellationToken = default);
+
     Task<PublicOtpResponseDto> RequestPublicOtpAsync(
         string token,
         CancellationToken cancellationToken = default);
@@ -80,6 +85,7 @@ public class GuestOnboardingService : IGuestOnboardingService
     private readonly IWhatsAppNotificationService _whatsAppNotificationService;
     private readonly IPrivateFileStorageService _fileStorage;
     private readonly IPublicPaymentTokenService _publicPaymentTokenService;
+    private readonly IInvoiceReceiptService _invoiceReceiptService;
     private readonly IOnlinePaymentRecorder _paymentRecorder;
     private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
     private readonly IOptionsMonitor<OnboardingOptions> _onboardingOptions;
@@ -95,6 +101,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         IWhatsAppNotificationService whatsAppNotificationService,
         IPrivateFileStorageService fileStorage,
         IPublicPaymentTokenService publicPaymentTokenService,
+        IInvoiceReceiptService invoiceReceiptService,
         IOnlinePaymentRecorder paymentRecorder,
         IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
         IOptionsMonitor<OnboardingOptions> onboardingOptions,
@@ -109,6 +116,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         _whatsAppNotificationService = whatsAppNotificationService;
         _fileStorage = fileStorage;
         _publicPaymentTokenService = publicPaymentTokenService;
+        _invoiceReceiptService = invoiceReceiptService;
         _paymentRecorder = paymentRecorder;
         _whatsAppOptions = whatsAppOptions;
         _onboardingOptions = onboardingOptions;
@@ -538,10 +546,292 @@ public class GuestOnboardingService : IGuestOnboardingService
         }
 
         var resolvedBaseUrl = ResolveFrontendBaseUrl(frontendBaseUrl);
-        string? directPayPageUrl = invite.InitialInvoiceId.HasValue
-            ? $"{resolvedBaseUrl}/pay/{_publicPaymentTokenService.CreateInvoiceToken(invite.InitialInvoiceId.Value, invite.PgOwnerId)}"
-            : null;
-        return BuildPublicInviteDetailDto(invite, resolvedBaseUrl, directPayPageUrl);
+        string? directPayPageUrl = null;
+        string? receiptPdfUrl = null;
+        string? receiptToken = null;
+        string? whatsappReceiptUrl = null;
+
+        if (invite.InitialInvoiceId.HasValue)
+        {
+            receiptToken = _publicPaymentTokenService.CreateInvoiceToken(invite.InitialInvoiceId.Value, invite.PgOwnerId);
+            directPayPageUrl = $"{resolvedBaseUrl}/pay/{receiptToken}";
+            receiptPdfUrl = $"{resolvedBaseUrl}/invoices/{invite.InitialInvoiceId.Value}/pdf?token={Uri.EscapeDataString(receiptToken)}";
+            var amtText = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption).ToString("N2", System.Globalization.CultureInfo.InvariantCulture);
+            var waMsg =
+                $"Hello {invite.GuestName},\n\n" +
+                $"Thank you! Your payment of INR {amtText} for {invite.Property.Name} (Room {invite.Unit.Name} - Bed {invite.Bed.BedLabel}) is confirmed (Invoice INV-{invite.InitialInvoiceId.Value:000}).\n\n" +
+                $"Download your Payment Receipt PDF here:\n{receiptPdfUrl}";
+            whatsappReceiptUrl = WhatsAppLinkHelper.BuildWhatsAppLink(invite.WhatsAppNumber, waMsg);
+        }
+
+        return BuildPublicInviteDetailDto(invite, resolvedBaseUrl, directPayPageUrl, receiptPdfUrl, receiptToken, whatsappReceiptUrl);
+    }
+
+    public async Task<OnboardingPaymentVerificationDto> VerifyOnboardingPaymentAsync(
+        string token,
+        string? orderIdOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        var invite = await FindPublicInviteByTokenAsync(token, asNoTracking: false, cancellationToken)
+            ?? throw new KeyNotFoundException("Onboarding invite link is invalid.");
+
+        await ExpireInviteIfPastDueAsync(invite, cancellationToken);
+
+        if (invite.OnboardingStatus == GuestOnboardingStatus.Active)
+        {
+            return new OnboardingPaymentVerificationDto(
+                Status: "PAID",
+                OnboardingStatus: invite.OnboardingStatus.ToString(),
+                GatewayOrderId: invite.GatewayOrderId,
+                GatewayStatus: "PAID",
+                PaymentId: null,
+                AmountPaid: invite.PaymentReceivedAmount,
+                InvoiceStatus: "Paid",
+                Message: "Payment verified and stay is active.");
+        }
+
+        if (invite.OnboardingStatus is GuestOnboardingStatus.Expired or GuestOnboardingStatus.Cancelled)
+        {
+            return new OnboardingPaymentVerificationDto(
+                Status: invite.OnboardingStatus.ToString().ToUpperInvariant(),
+                OnboardingStatus: invite.OnboardingStatus.ToString(),
+                GatewayOrderId: invite.GatewayOrderId,
+                GatewayStatus: invite.OnboardingStatus.ToString().ToUpperInvariant(),
+                PaymentId: null,
+                AmountPaid: invite.PaymentReceivedAmount,
+                InvoiceStatus: null,
+                Message: $"Onboarding invite is {invite.OnboardingStatus.ToString().ToLowerInvariant()}.");
+        }
+
+        RentInvoice? invoice = null;
+        if (invite.InitialInvoiceId.HasValue)
+        {
+            invoice = await _db.RentInvoices
+                .IgnoreQueryFilters()
+                .Include(i => i.Property)
+                .Include(i => i.Stay)
+                    .ThenInclude(s => s.GuestUser)
+                .FirstOrDefaultAsync(i => i.Id == invite.InitialInvoiceId.Value, cancellationToken);
+        }
+
+        var referenceId = !string.IsNullOrWhiteSpace(orderIdOverride)
+            ? orderIdOverride.Trim()
+            : !string.IsNullOrWhiteSpace(invite.GatewayOrderId)
+                ? invite.GatewayOrderId.Trim()
+                : invoice?.GatewayOrderId?.Trim();
+
+        if (invoice is null && !string.IsNullOrWhiteSpace(referenceId))
+        {
+            invoice = await _db.RentInvoices
+                .IgnoreQueryFilters()
+                .Include(i => i.Property)
+                .Include(i => i.Stay)
+                    .ThenInclude(s => s.GuestUser)
+                .FirstOrDefaultAsync(i => i.GatewayOrderId == referenceId, cancellationToken);
+        }
+
+        if (invoice is null)
+        {
+            return new OnboardingPaymentVerificationDto(
+                Status: "PENDING",
+                OnboardingStatus: invite.OnboardingStatus.ToString(),
+                GatewayOrderId: referenceId,
+                GatewayStatus: null,
+                PaymentId: null,
+                AmountPaid: 0m,
+                InvoiceStatus: null,
+                Message: "Initial invoice has not been generated yet. Please complete the registration form.");
+        }
+
+        if (invoice.Status == InvoiceStatus.Paid)
+        {
+            // Idempotently ensure invite, stay, and bed are active if invoice was already paid via another path
+            if (invite.GuestStay is not null)
+            {
+                invite.GuestStay.StayStatus = GuestStayStatus.Active;
+                invite.GuestStay.IsActive = true;
+            }
+            invite.Bed.Status = BedStatus.Occupied;
+            invite.OnboardingStatus = GuestOnboardingStatus.Active;
+            invite.PaidAtUtc ??= DateTime.UtcNow;
+            invite.CompletedAt ??= DateTime.UtcNow;
+            if (invite.PaymentReceivedAmount <= 0m)
+            {
+                invite.PaymentReceivedAmount = invoice.AmountPaid;
+            }
+            await _db.SaveChangesAsync(cancellationToken);
+
+            return new OnboardingPaymentVerificationDto(
+                Status: "PAID",
+                OnboardingStatus: invite.OnboardingStatus.ToString(),
+                GatewayOrderId: referenceId,
+                GatewayStatus: "PAID",
+                PaymentId: null,
+                AmountPaid: invoice.AmountPaid,
+                InvoiceStatus: invoice.Status.ToString(),
+                Message: "Payment confirmed and stay activated.");
+        }
+
+        if (string.IsNullOrWhiteSpace(referenceId))
+        {
+            return new OnboardingPaymentVerificationDto(
+                Status: "PENDING",
+                OnboardingStatus: invite.OnboardingStatus.ToString(),
+                GatewayOrderId: null,
+                GatewayStatus: "NOT_CREATED",
+                PaymentId: null,
+                AmountPaid: invoice.AmountPaid,
+                InvoiceStatus: invoice.Status.ToString(),
+                Message: "No Cashfree order or payment link reference is attached to this onboarding invite yet.");
+        }
+
+        if (!_cashfreeService.IsConfiguredForProperty(invite.Property))
+        {
+            return new OnboardingPaymentVerificationDto(
+                Status: "PENDING",
+                OnboardingStatus: invite.OnboardingStatus.ToString(),
+                GatewayOrderId: referenceId,
+                GatewayStatus: "UNCONFIGURED",
+                PaymentId: null,
+                AmountPaid: invoice.AmountPaid,
+                InvoiceStatus: invoice.Status.ToString(),
+                Message: "Cashfree credentials are not configured for this property.",
+                Error: "Cashfree AppId / SecretKey missing.");
+        }
+
+        _logger.LogInformation(
+            "Actively verifying Cashfree payment for Invite #{InviteId}, Invoice #{InvoiceId}, ref={ReferenceId}",
+            invite.Id, invoice.Id, referenceId);
+
+        try
+        {
+            bool isPaid;
+            string gatewayStatus;
+            string? paymentId;
+            decimal amountPaid;
+            var paymentMode = PaymentMode.Cashfree;
+
+            var looksLikeOrderId = referenceId.StartsWith("INV_", StringComparison.OrdinalIgnoreCase) ||
+                                   referenceId.StartsWith("cf_", StringComparison.OrdinalIgnoreCase);
+
+            if (looksLikeOrderId)
+            {
+                var orderRes = await _cashfreeService.VerifyOrderAsync(referenceId, invite.Property, cancellationToken);
+                isPaid = orderRes.IsPaid;
+                gatewayStatus = orderRes.OrderStatus;
+                paymentId = orderRes.PaymentId;
+                amountPaid = orderRes.AmountPaid;
+                paymentMode = CashfreeService.MapPaymentMode(orderRes.PaymentGroup);
+            }
+            else
+            {
+                try
+                {
+                    var linkRes = await _cashfreeService.VerifyPaymentLinkAsync(referenceId, invite.Property, cancellationToken);
+                    isPaid = linkRes.IsPaid;
+                    gatewayStatus = linkRes.LinkStatus;
+                    paymentId = linkRes.TransactionId;
+                    amountPaid = linkRes.AmountPaid;
+                }
+                catch (InvalidOperationException linkEx) when (linkEx.Message.Contains("(404)", StringComparison.Ordinal))
+                {
+                    _logger.LogInformation(
+                        "Cashfree link lookup returned 404 for {ReferenceId}; retrying as order ID.", referenceId);
+                    var orderRes = await _cashfreeService.VerifyOrderAsync(referenceId, invite.Property, cancellationToken);
+                    isPaid = orderRes.IsPaid;
+                    gatewayStatus = orderRes.OrderStatus;
+                    paymentId = orderRes.PaymentId;
+                    amountPaid = orderRes.AmountPaid;
+                    paymentMode = CashfreeService.MapPaymentMode(orderRes.PaymentGroup);
+                }
+            }
+
+            if (!isPaid)
+            {
+                var normalized = (gatewayStatus ?? "PENDING").Trim().ToUpperInvariant();
+                var isTerminalFailure = normalized is "EXPIRED" or "CANCELLED" or "TERMINATED" or "FAILED";
+                return new OnboardingPaymentVerificationDto(
+                    Status: isTerminalFailure ? "FAILED" : "PENDING",
+                    OnboardingStatus: invite.OnboardingStatus.ToString(),
+                    GatewayOrderId: referenceId,
+                    GatewayStatus: normalized,
+                    PaymentId: null,
+                    AmountPaid: amountPaid,
+                    InvoiceStatus: invoice.Status.ToString(),
+                    Message: isTerminalFailure
+                        ? $"Cashfree status: {normalized}. Please try paying again."
+                        : $"Order status: {normalized} — waiting for bank confirmation.");
+            }
+
+            var expectedBalance = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
+            var amountToRecord = amountPaid > 0m ? amountPaid : expectedBalance;
+            var resolvedPaymentId = !string.IsNullOrWhiteSpace(paymentId) ? paymentId : $"cf_verify_{referenceId}";
+
+            var activation = await ActivateFromCashfreeWebhookAsync(
+                invoice,
+                referenceId,
+                resolvedPaymentId,
+                amountToRecord,
+                paymentMode,
+                cancellationToken);
+
+            if (!activation.Success)
+            {
+                var isAmountMismatch = string.Equals(activation.Status, "amount_mismatch", StringComparison.OrdinalIgnoreCase);
+                var mismatchMsg = isAmountMismatch
+                    ? $"Paid ₹{amountToRecord:N2}, but invoice expects ₹{expectedBalance:N2}. Please review invoice charges."
+                    : (activation.ErrorMessage ?? "Payment received but could not activate stay.");
+
+                if (isAmountMismatch)
+                {
+                    _logger.LogWarning(
+                        "Cashfree amount mismatch on Invite #{InviteId} (Invoice #{InvoiceId}, ref={ReferenceId}): Cashfree paid={Paid}, Invite payable={InvitePayable}, Invoice balance={InvoiceBalance}.",
+                        invite.Id, invoice.Id, referenceId, amountToRecord,
+                        ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption),
+                        expectedBalance);
+                }
+
+                return new OnboardingPaymentVerificationDto(
+                    Status: isAmountMismatch ? "AMOUNT_MISMATCH" : "PENDING",
+                    OnboardingStatus: invite.OnboardingStatus.ToString(),
+                    GatewayOrderId: referenceId,
+                    GatewayStatus: isAmountMismatch ? "AMOUNT_MISMATCH" : gatewayStatus,
+                    PaymentId: resolvedPaymentId,
+                    AmountPaid: amountToRecord,
+                    InvoiceStatus: activation.InvoiceStatus.ToString(),
+                    Message: mismatchMsg,
+                    Error: activation.ErrorMessage);
+            }
+
+            return new OnboardingPaymentVerificationDto(
+                Status: "PAID",
+                OnboardingStatus: GuestOnboardingStatus.Active.ToString(),
+                GatewayOrderId: referenceId,
+                GatewayStatus: "PAID",
+                PaymentId: activation.PaymentId,
+                AmountPaid: activation.Amount,
+                InvoiceStatus: activation.InvoiceStatus.ToString(),
+                Message: activation.RefundFlagged
+                    ? "Payment received after invite expiry; flagged for owner refund."
+                    : "Payment verified and stay activated!");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex,
+                "Cashfree active verification failed for Invite #{InviteId}, ref={ReferenceId}",
+                invite.Id, referenceId);
+
+            return new OnboardingPaymentVerificationDto(
+                Status: "PENDING",
+                OnboardingStatus: invite.OnboardingStatus.ToString(),
+                GatewayOrderId: referenceId,
+                GatewayStatus: "ERROR",
+                PaymentId: null,
+                AmountPaid: invoice.AmountPaid,
+                InvoiceStatus: invoice.Status.ToString(),
+                Message: "Unable to verify payment status with Cashfree right now.",
+                Error: ex.Message);
+        }
     }
 
     public async Task<PublicOtpResponseDto> RequestPublicOtpAsync(
@@ -648,11 +938,6 @@ public class GuestOnboardingService : IGuestOnboardingService
         string frontendBaseUrl,
         CancellationToken cancellationToken = default)
     {
-        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedMobile))
-        {
-            throw new InvalidOperationException("Enter a valid 10-digit Indian mobile number (starting with 6-9).");
-        }
-
         if (!request.AcceptedHouseRules)
         {
             throw new InvalidOperationException("You must accept the PG house rules before continuing.");
@@ -687,14 +972,20 @@ public class GuestOnboardingService : IGuestOnboardingService
             throw new InvalidOperationException("This onboarding invite was cancelled by PG management.");
         }
 
-        if (!invite.OtpVerifiedAtUtc.HasValue)
+        var normalizedMobile = invite.WhatsAppNumber;
+        if (!string.IsNullOrWhiteSpace(request.Phone) && !request.Phone.Contains('*'))
         {
-            throw new InvalidOperationException("Please verify your WhatsApp number via OTP before submitting.");
-        }
+            if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var submittedMobile))
+            {
+                throw new InvalidOperationException("Enter a valid 10-digit Indian mobile number (starting with 6-9).");
+            }
 
-        if (!string.Equals(normalizedMobile, invite.WhatsAppNumber, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("Mobile number must match the verified WhatsApp number on this onboarding invite.");
+            if (!string.Equals(submittedMobile, invite.WhatsAppNumber, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Mobile number must match the WhatsApp number on this onboarding invite.");
+            }
+
+            normalizedMobile = submittedMobile;
         }
 
         if (invite.Bed.Status is not (BedStatus.Reserved or BedStatus.Vacant))
@@ -767,9 +1058,20 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         var billingMonth = _rentService.FormatBillingMonth(invite.CheckInDate.Year, invite.CheckInDate.Month);
         var otherCharges = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit ? deposit : 0m;
-        var totalAmount = _rentService.CalculateInvoiceTotal(agreedRent, 0m, otherCharges, 0m, 0m);
+        var totalAmount = ComputeInitialPayable(agreedRent, deposit, invite.InitialPaymentOption);
+        var computedCheck = _rentService.CalculateInvoiceTotal(agreedRent, 0m, otherCharges, 0m, 0m);
+        if (Math.Abs(totalAmount - computedCheck) > 0.01m)
+        {
+            throw new InvalidOperationException(
+                $"Onboarding billing mismatch: expected INR {totalAmount:F2} from invite, computed INR {computedCheck:F2}.");
+        }
         var today = _rentService.GetBillingToday();
         var dueDate = invite.CheckInDate.AddDays(3);
+        if (dueDate < today)
+        {
+            // Prevent backdated onboarding check-in dates from accruing late fees before activation
+            dueDate = today.AddDays(3);
+        }
 
         RentInvoice invoice;
         if (invite.InitialInvoiceId.HasValue)
@@ -818,7 +1120,7 @@ public class GuestOnboardingService : IGuestOnboardingService
                     ? $"Initial Rent + Deposit ({invite.Property.Name}, Bed {invite.Bed.BedLabel})"
                     : $"Initial Rent ({invite.Property.Name}, Bed {invite.Bed.BedLabel})";
 
-                var returnUrl = $"{baseUrl}/onboard/{Uri.EscapeDataString(token)}?payment=returned";
+                var returnUrl = $"{baseUrl}/onboard/{Uri.EscapeDataString(token)}?payment=returned&order_id={Uri.EscapeDataString(linkId)}";
                 var createdLink = await _cashfreeService.CreatePaymentLinkAsync(
                     invite.Property,
                     linkId,
@@ -987,6 +1289,18 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        if (!refundFlagged && invoice.Status == InvoiceStatus.Paid)
+        {
+            try
+            {
+                await _invoiceReceiptService.TrySendPaymentReceiptAsync(invoice, cancellationToken: cancellationToken);
+            }
+            catch (Exception pdfEx)
+            {
+                _logger.LogWarning(pdfEx, "Non-blocking receipt PDF dispatch failed for Invoice #{InvoiceId}.", invoice.Id);
+            }
+        }
 
         return new WebhookActivationResult(
             true,
@@ -1490,7 +1804,10 @@ public class GuestOnboardingService : IGuestOnboardingService
     public static PublicOnboardingInviteDetailDto BuildPublicInviteDetailDto(
         GuestOnboardingInvite invite,
         string resolvedBaseUrl,
-        string? directPayPageUrl = null)
+        string? directPayPageUrl = null,
+        string? receiptPdfUrl = null,
+        string? receiptToken = null,
+        string? whatsappReceiptUrl = null)
     {
         var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
         var guestPhone = invite.GuestStay?.GuestUser?.Phone ?? invite.WhatsAppNumber;
@@ -1529,7 +1846,11 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.Unit.Floor?.Label,
             invite.Unit.HasBalcony,
             invite.RefundRequired,
-            invite.RefundReason);
+            invite.RefundReason,
+            invite.GatewayOrderId,
+            receiptPdfUrl,
+            receiptToken,
+            whatsappReceiptUrl);
     }
 
     public static GuestOnboardingInviteDto ToInviteDto(
@@ -1605,7 +1926,7 @@ public class GuestOnboardingService : IGuestOnboardingService
             return candidate.Trim().TrimEnd('/');
         }
 
-        var configured = (_configuration["FRONTEND_URL"] ?? string.Empty)
+        var configured = (_configuration["App:FrontendUrl"] ?? _configuration["FRONTEND_URL"] ?? string.Empty)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .FirstOrDefault();
 

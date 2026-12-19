@@ -12,6 +12,7 @@ public class WhatsAppOptions
     public string DefaultCountryCode { get; set; } = "91";
     public string WelcomeTemplateName { get; set; } = "pg_guest_welcome_onboarding";
     public string RentReminderTemplateName { get; set; } = "pg_rent_payment_reminder";
+    public WhatsAppTemplateNames Templates { get; set; } = new();
     public string TemplateLanguage { get; set; } = "en";
     public bool WelcomeTemplateIncludePortalButton { get; set; } = true;
     public bool PaymentReminderTemplateIncludePortalButton { get; set; } = true;
@@ -42,10 +43,17 @@ public class SmtpOptions
     public bool SimulateWhenDisabled { get; set; } = true;
 }
 
+public class WhatsAppTemplateNames
+{
+    public string WelcomeOnboarding { get; set; } = "pg_guest_welcome_onboarding";
+    public string RentPaymentReminder { get; set; } = "pg_rent_payment_reminder";
+    public string RentRuleNotice { get; set; } = "pg_rent_rule_notice";
+}
+
 public class NotificationWorkerOptions
 {
     public const string SectionName = "Notifications";
 
     public int CheckIntervalMinutes { get; set; } = 60;
-    public int ReminderDaysBeforeDue { get; set; } = 3;
+    public int ReminderDaysBeforeDue { get; set; } = 2;
 }

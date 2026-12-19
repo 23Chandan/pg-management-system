@@ -26,21 +26,27 @@ public class CommunicationService : ICommunicationService
 {
     private readonly AppDbContext _db;
     private readonly IWhatsAppService _whatsAppService;
+    private readonly IWhatsAppNotificationService _whatsAppNotificationService;
     private readonly IEmailService _emailService;
     private readonly IRentCalculationService _rentService;
+    private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
     private readonly NotificationWorkerOptions _workerOptions;
 
     public CommunicationService(
         AppDbContext db,
         IWhatsAppService whatsAppService,
+        IWhatsAppNotificationService whatsAppNotificationService,
         IEmailService emailService,
         IRentCalculationService rentService,
+        IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
         IOptions<NotificationWorkerOptions> workerOptions)
     {
         _db = db;
         _whatsAppService = whatsAppService;
+        _whatsAppNotificationService = whatsAppNotificationService;
         _emailService = emailService;
         _rentService = rentService;
+        _whatsAppOptions = whatsAppOptions;
         _workerOptions = workerOptions.Value;
     }
 
@@ -77,6 +83,7 @@ public class CommunicationService : ICommunicationService
             .Where(i =>
                 i.Status != InvoiceStatus.Paid &&
                 i.AmountPaid < i.TotalAmount &&
+                i.Stay.StayStatus != GuestStayStatus.PendingVerification &&
                 (i.DueDate == upcomingDueDate || i.DueDate < today));
 
         if (ownerId.HasValue)
@@ -138,8 +145,35 @@ public class CommunicationService : ICommunicationService
                     continue;
                 }
 
-                var result = await DispatchAsync(channel, guest.Phone, guest.Email, subject, body, cancellationToken);
+                NotificationDeliveryResult result;
+                if (channel == CommunicationChannel.WhatsApp && !_whatsAppOptions.CurrentValue.IsWaLinkProvider)
+                {
+                    var waOpts = _whatsAppOptions.CurrentValue;
+                    var buttonSlug = waOpts.PaymentReminderTemplateIncludePortalButton
+                        ? invoice.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        : null;
+
+                    result = await _whatsAppNotificationService.SendRentPaymentReminderAsync(
+                        guest.Phone,
+                        guest.FullName,
+                        invoice.Property.Name,
+                        balanceDue,
+                        invoice.BillingMonth,
+                        invoice.DueDate,
+                        buttonSlug,
+                        cancellationToken);
+                }
+                else
+                {
+                    result = await DispatchAsync(channel, guest.Phone, guest.Email, subject, body, cancellationToken);
+                }
+
                 var status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed;
+
+                if (channel == CommunicationChannel.WhatsApp && result.Success)
+                {
+                    invoice.LastReminderSentAt = DateTime.UtcNow;
+                }
 
                 _db.CommunicationLogs.Add(new CommunicationLog
                 {

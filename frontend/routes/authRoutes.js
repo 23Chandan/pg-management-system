@@ -17,11 +17,38 @@ const router = express.Router();
 const loginLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000, redirectTo: '/login' });
 const guestOtpLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000 });
 
-router.get('/', noCacheProtectedRoutes, (req, res) => {
+router.get('/', noCacheProtectedRoutes, async (req, res) => {
     if (req.user) {
         return res.redirect(getDashboardPathForRole(req.user.role));
     }
-    return res.redirect('/login');
+
+    const search = String(req.query.search || '').trim();
+    const pgType = String(req.query.pgType || 'All').trim();
+    const maxRentRaw = String(req.query.maxRent || '').trim();
+    const maxRent = maxRentRaw && Number(maxRentRaw) > 0 ? Number(maxRentRaw) : null;
+
+    try {
+        const api = createApiClient();
+        const { data } = await api.get('/api/public/pgs', {
+            params: {
+                ...(search ? { search } : {}),
+                ...(pgType && pgType !== 'All' ? { pgType } : {}),
+                ...(maxRent ? { maxRent } : {})
+            }
+        });
+
+        return res.render('public/landing', {
+            title: 'Find Your Next PG Stay',
+            listings: Array.isArray(data) ? data : [],
+            filters: { search, pgType, maxRent: maxRentRaw }
+        });
+    } catch (err) {
+        return res.render('public/landing', {
+            title: 'Find Your Next PG Stay',
+            listings: [],
+            filters: { search, pgType, maxRent: maxRentRaw }
+        });
+    }
 });
 
 router.get('/login', noCacheProtectedRoutes, (req, res) => {

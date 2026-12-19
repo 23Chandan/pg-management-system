@@ -19,6 +19,7 @@ public interface IPropertySetupService
 {
     Task<List<AmenityDto>> GetAmenityCatalogAsync(int? ownerId = null, CancellationToken ct = default);
     Task SyncPropertyAmenitiesAsync(PgProperty property, List<int>? amenityIds, List<string>? customAmenities, CancellationToken ct = default);
+    Task<ServiceResult<bool>> SyncPropertyImagesAsync(PgProperty property, List<int>? keepImageIds, List<PropertyPhotoUploadDto>? newPhotos, bool isCreate, CancellationToken ct = default);
     Task<ServiceResult<PropertyLayoutDto>> GetPropertyLayoutAsync(int propertyId, CancellationToken ct = default);
     Task<ServiceResult<FloorDto>> CreateFloorAsync(int propertyId, CreateFloorRequest request, CancellationToken ct = default);
     Task<ServiceResult<FloorDto>> UpdateFloorAsync(int floorId, UpdateFloorRequest request, CancellationToken ct = default);
@@ -150,6 +151,140 @@ public class PropertySetupService : IPropertySetupService
         await _db.SaveChangesAsync(ct);
     }
 
+    public async Task<ServiceResult<bool>> SyncPropertyImagesAsync(
+        PgProperty property,
+        List<int>? keepImageIds,
+        List<PropertyPhotoUploadDto>? newPhotos,
+        bool isCreate,
+        CancellationToken ct = default)
+    {
+        const int maxImages = 10;
+        const int maxBytesPerImage = 5 * 1024 * 1024;
+        var allowedTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "image/jpeg",
+            "image/jpg",
+            "image/png",
+            "image/webp"
+        };
+
+        var existingImages = isCreate
+            ? new List<PropertyImage>()
+            : await _db.PropertyImages
+                .IgnoreQueryFilters()
+                .Where(pi => pi.PropertyId == property.Id)
+                .OrderBy(pi => pi.SortOrder)
+                .ThenBy(pi => pi.Id)
+                .ToListAsync(ct);
+
+        List<PropertyImage> keptImages;
+        if (!isCreate && keepImageIds is not null)
+        {
+            var keepSet = keepImageIds.ToHashSet();
+            var toRemove = existingImages.Where(pi => !keepSet.Contains(pi.Id)).ToList();
+            if (toRemove.Count > 0)
+            {
+                _db.PropertyImages.RemoveRange(toRemove);
+            }
+            keptImages = existingImages.Where(pi => keepSet.Contains(pi.Id)).ToList();
+        }
+        else
+        {
+            keptImages = existingImages;
+        }
+
+        var uploads = newPhotos?.Where(p => !string.IsNullOrWhiteSpace(p.Base64DataUrl)).ToList()
+            ?? new List<PropertyPhotoUploadDto>();
+
+        if (keptImages.Count + uploads.Count > maxImages)
+        {
+            return ServiceResult<bool>.Fail(
+                StatusCodes.Status400BadRequest,
+                $"You can upload a maximum of {maxImages} photos per property.");
+        }
+
+        var addedImages = new List<PropertyImage>();
+        foreach (var upload in uploads)
+        {
+            var raw = upload.Base64DataUrl.Trim();
+            string contentType = "image/jpeg";
+            string base64Part = raw;
+
+            if (raw.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                var commaIdx = raw.IndexOf(',');
+                if (commaIdx <= 5)
+                {
+                    return ServiceResult<bool>.Fail(StatusCodes.Status400BadRequest, "Invalid image data format.");
+                }
+                var header = raw[5..commaIdx];
+                var semiIdx = header.IndexOf(';');
+                contentType = semiIdx > 0 ? header[..semiIdx].Trim() : header.Trim();
+                base64Part = raw[(commaIdx + 1)..].Trim();
+            }
+
+            if (string.Equals(contentType, "image/jpg", StringComparison.OrdinalIgnoreCase))
+            {
+                contentType = "image/jpeg";
+            }
+
+            if (!allowedTypes.Contains(contentType))
+            {
+                return ServiceResult<bool>.Fail(
+                    StatusCodes.Status400BadRequest,
+                    "Only PNG, JPEG, and WebP property images are allowed.");
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(base64Part);
+            }
+            catch (FormatException)
+            {
+                return ServiceResult<bool>.Fail(StatusCodes.Status400BadRequest, "Uploaded image contains invalid base64 data.");
+            }
+
+            if (bytes.Length == 0 || bytes.Length > maxBytesPerImage)
+            {
+                return ServiceResult<bool>.Fail(StatusCodes.Status400BadRequest, "Each property image must be 5 MB or smaller.");
+            }
+
+            var safeFileName = string.IsNullOrWhiteSpace(upload.FileName)
+                ? null
+                : Path.GetFileName(upload.FileName.Trim());
+            if (safeFileName is { Length: > 200 })
+            {
+                safeFileName = safeFileName[^200..];
+            }
+
+            addedImages.Add(new PropertyImage
+            {
+                PgOwnerId = property.OwnerId,
+                PropertyId = property.Id,
+                ImageData = bytes,
+                ContentType = contentType,
+                FileName = safeFileName,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        if (addedImages.Count > 0)
+        {
+            _db.PropertyImages.AddRange(addedImages);
+        }
+
+        var orderedAll = keptImages.Concat(addedImages).ToList();
+        for (var i = 0; i < orderedAll.Count; i++)
+        {
+            orderedAll[i].SortOrder = i;
+            orderedAll[i].IsCover = i == 0;
+        }
+
+        await _db.SaveChangesAsync(ct);
+        return ServiceResult<bool>.Ok(true);
+    }
+
     public async Task<ServiceResult<PropertyLayoutDto>> GetPropertyLayoutAsync(int propertyId, CancellationToken ct = default)
     {
         var property = await _db.PgProperties
@@ -157,6 +292,7 @@ public class PropertySetupService : IPropertySetupService
             .Include(p => p.Owner)
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
+            .Include(p => p.Images)
             .Include(p => p.Floors.OrderBy(f => f.Level))
                 .ThenInclude(f => f.Units)
                     .ThenInclude(u => u.Beds)
@@ -317,6 +453,7 @@ public class PropertySetupService : IPropertySetupService
                 HasBeds = srcUnit.HasBeds,
                 IsAc = srcUnit.IsAc,
                 HasAttachedBathroom = srcUnit.HasAttachedBathroom,
+                HasCommonBathroom = !srcUnit.HasAttachedBathroom && srcUnit.HasCommonBathroom,
                 HasBalcony = srcUnit.HasBalcony,
                 SecurityDeposit = srcUnit.SecurityDeposit
             };
@@ -471,6 +608,7 @@ public class PropertySetupService : IPropertySetupService
             HasBeds = request.HasBeds,
             IsAc = request.IsAc,
             HasAttachedBathroom = request.HasAttachedBathroom,
+            HasCommonBathroom = !request.HasAttachedBathroom && request.HasCommonBathroom,
             HasBalcony = request.HasBalcony,
             SecurityDeposit = request.SecurityDeposit
         };
@@ -584,6 +722,7 @@ public class PropertySetupService : IPropertySetupService
                 HasBeds = request.HasBeds,
                 IsAc = request.IsAc,
                 HasAttachedBathroom = request.HasAttachedBathroom,
+            HasCommonBathroom = !request.HasAttachedBathroom && request.HasCommonBathroom,
                 HasBalcony = request.HasBalcony,
                 SecurityDeposit = request.SecurityDeposit
             };
@@ -706,6 +845,7 @@ public class PropertySetupService : IPropertySetupService
         unit.HasBeds = request.HasBeds;
         unit.IsAc = request.IsAc;
         unit.HasAttachedBathroom = request.HasAttachedBathroom;
+        unit.HasCommonBathroom = !request.HasAttachedBathroom && request.HasCommonBathroom;
         unit.HasBalcony = request.HasBalcony;
         if (request.SecurityDeposit.HasValue)
         {
@@ -844,6 +984,7 @@ public class PropertySetupService : IPropertySetupService
             HasBeds = source.HasBeds,
             IsAc = source.IsAc,
             HasAttachedBathroom = source.HasAttachedBathroom,
+            HasCommonBathroom = !source.HasAttachedBathroom && source.HasCommonBathroom,
             HasBalcony = source.HasBalcony,
             SecurityDeposit = source.SecurityDeposit
         };
@@ -1006,6 +1147,18 @@ public class PropertySetupService : IPropertySetupService
             .ThenBy(a => a.Name)
             .ToList();
 
+        var orderedImages = p.Images
+            .OrderBy(i => i.SortOrder)
+            .ThenBy(i => i.Id)
+            .Select(i => new PropertyImageDto(
+                i.Id,
+                $"/property-images/{i.Id}",
+                i.IsCover,
+                i.SortOrder,
+                i.FileName))
+            .ToList();
+        var coverUrl = orderedImages.FirstOrDefault(i => i.IsCover)?.Url ?? orderedImages.FirstOrDefault()?.Url;
+
         return new PropertySummaryDto(
             p.Id,
             p.OwnerId,
@@ -1029,7 +1182,12 @@ public class PropertySetupService : IPropertySetupService
             p.Units.Count(u => u.Type == UnitType.Hall),
             amenities,
             !string.IsNullOrWhiteSpace(p.CashfreeAppId) && !string.IsNullOrWhiteSpace(p.CashfreeSecretKey),
-            p.HouseRules);
+            p.HouseRules,
+            p.Latitude,
+            p.Longitude,
+            coverUrl,
+            orderedImages.Count,
+            orderedImages);
     }
 
     public static FloorDto ToFloorDto(Floor floor)
@@ -1082,6 +1240,7 @@ public class PropertySetupService : IPropertySetupService
             unit.IsAc,
             unit.HasAttachedBathroom,
             unit.HasBalcony,
-            bedDtos);
+            bedDtos,
+            unit.HasCommonBathroom);
     }
 }

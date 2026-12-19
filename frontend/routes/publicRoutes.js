@@ -20,6 +20,49 @@ const joinOtpLimiter = createAuthOtpLimiter({
 });
 const onboardOtpLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000 });
 
+router.get('/invoices/:id/pdf', async (req, res) => {
+    const invoiceId = Number(req.params.id);
+    if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
+        return res.status(404).send('Invoice not found.');
+    }
+    const token = String(req.query.token || '').trim();
+    const authToken = req.cookies?.pgms_token || req.authToken || '';
+    try {
+        const api = createApiClient(authToken || undefined);
+        const response = await api.get(`/api/invoices/${invoiceId}/pdf`, {
+            params: token ? { token } : {},
+            responseType: 'arraybuffer'
+        });
+        res.set('Content-Type', 'application/pdf');
+        if (response.headers['content-disposition']) {
+            res.set('Content-Disposition', response.headers['content-disposition']);
+        } else {
+            res.set('Content-Disposition', `inline; filename="Receipt-INV-${invoiceId}.pdf"`);
+        }
+        return res.send(Buffer.from(response.data));
+    } catch (err) {
+        return res.status(err.response?.status || 404).send(extractApiError(err, 'Unable to load payment receipt PDF.'));
+    }
+});
+
+router.get('/property-images/:imageId', async (req, res) => {
+    const imageId = Number(req.params.imageId);
+    if (!Number.isInteger(imageId) || imageId <= 0) {
+        return res.status(404).end();
+    }
+    try {
+        const api = createApiClient();
+        const response = await api.get(`/api/public/property-images/${imageId}`, {
+            responseType: 'arraybuffer'
+        });
+        res.set('Content-Type', response.headers['content-type'] || 'image/jpeg');
+        res.set('Cache-Control', 'public, max-age=86400');
+        return res.send(Buffer.from(response.data));
+    } catch {
+        return res.status(404).end();
+    }
+});
+
 router.get('/find-pg', async (req, res) => {
     const city = String(req.query.city || '').trim();
     const sharing = String(req.query.sharing || '').trim();
@@ -193,16 +236,57 @@ router.post('/join/:propertyCode/resend-otp', joinOtpLimiter, async (req, res) =
 });
 
 // Two-Mode Guest Self-Onboarding by Token (/onboard/:token and /register/:token)
+router.get(['/onboard/:token/status', '/register/:token/status'], async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    const orderId = String(req.query.order_id || req.query.orderId || req.query.link_id || req.query.linkId || '').trim();
+    const api = createApiClient();
+    try {
+        const { data } = await api.get(`/api/public/onboard/${encodeURIComponent(token)}/status`, {
+            params: orderId ? { order_id: orderId } : {}
+        });
+        return res.json(data);
+    } catch (err) {
+        const status = err.response?.status || 500;
+        return res.status(status).json({
+            status: 'PENDING',
+            gatewayStatus: 'ERROR',
+            message: 'Unable to verify payment status with Cashfree right now.',
+            error: extractApiError(err, 'Verification request failed.')
+        });
+    }
+});
+
 router.get(['/onboard/:token', '/register/:token'], async (req, res) => {
     const token = String(req.params.token || '').trim();
     const submitted = req.query.submitted === 'true' || req.query.completed === 'true';
     const paymentReturned = req.query.payment === 'returned';
+    const orderId = String(req.query.order_id || req.query.orderId || req.query.link_id || req.query.linkId || '').trim();
     const payUrl = req.query.payUrl ? String(req.query.payUrl) : '';
     const invoiceId = req.query.invoiceId ? String(req.query.invoiceId) : '';
     const frontendBaseUrl = resolveFrontendBaseUrl(req);
     const api = createApiClient();
 
+    let initialVerification = null;
     try {
+        // Because webhooks cannot reach localhost, actively verify with Cashfree on return
+        if (paymentReturned) {
+            try {
+                const { data: verifyData } = await api.post(
+                    `/api/public/onboard/${encodeURIComponent(token)}/verify-payment`,
+                    null,
+                    { params: orderId ? { order_id: orderId } : {} }
+                );
+                initialVerification = verifyData;
+            } catch (vErr) {
+                initialVerification = {
+                    status: 'PENDING',
+                    gatewayStatus: 'ERROR',
+                    message: 'Unable to verify payment status with Cashfree right now.',
+                    error: extractApiError(vErr, 'Cashfree verification call failed.')
+                };
+            }
+        }
+
         const { data } = await api.get(`/api/public/onboard/${encodeURIComponent(token)}`, {
             params: { frontendBaseUrl }
         });
@@ -215,6 +299,8 @@ router.get(['/onboard/:token', '/register/:token'], async (req, res) => {
             invite: data,
             submitted,
             paymentReturned,
+            orderId: orderId || data.gatewayOrderId || '',
+            initialVerification,
             payUrl: data.checkoutPaymentUrl || payUrl || directPayUrl,
             directPayUrl,
             invoiceId: resolvedInvoiceId,
@@ -227,6 +313,8 @@ router.get(['/onboard/:token', '/register/:token'], async (req, res) => {
             invite: null,
             submitted: false,
             paymentReturned: false,
+            orderId: '',
+            initialVerification: null,
             payUrl: '',
             directPayUrl: '',
             invoiceId: '',

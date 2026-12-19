@@ -25,6 +25,7 @@ public class AppDbContext : DbContext
     public DbSet<PgProperty> PgProperties => Set<PgProperty>();
     public DbSet<Amenity> Amenities => Set<Amenity>();
     public DbSet<PropertyAmenity> PropertyAmenities => Set<PropertyAmenity>();
+    public DbSet<PropertyImage> PropertyImages => Set<PropertyImage>();
     public DbSet<Floor> Floors => Set<Floor>();
     public DbSet<Unit> Units => Set<Unit>();
     public DbSet<ManagerAssignment> ManagerAssignments => Set<ManagerAssignment>();
@@ -43,6 +44,7 @@ public class AppDbContext : DbContext
     public DbSet<FoodMenu> FoodMenus => Set<FoodMenu>();
     public DbSet<PropertyNotice> PropertyNotices => Set<PropertyNotice>();
     public DbSet<GuestOnboardingInvite> GuestOnboardingInvites => Set<GuestOnboardingInvite>();
+    public DbSet<BillingRule> BillingRules => Set<BillingRule>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,6 +54,7 @@ public class AppDbContext : DbContext
         ConfigurePgProperty(modelBuilder);
         ConfigureAmenity(modelBuilder);
         ConfigurePropertyAmenity(modelBuilder);
+        ConfigurePropertyImage(modelBuilder);
         ConfigureFloor(modelBuilder);
         ConfigureUnit(modelBuilder);
         ConfigureManagerAssignment(modelBuilder);
@@ -70,6 +73,7 @@ public class AppDbContext : DbContext
         ConfigureFoodMenu(modelBuilder);
         ConfigurePropertyNotice(modelBuilder);
         ConfigureGuestOnboardingInvite(modelBuilder);
+        ConfigureBillingRule(modelBuilder);
 
         ApplyTenantQueryFilters(modelBuilder);
     }
@@ -84,6 +88,7 @@ public class AppDbContext : DbContext
 
         ConfigureTenantFilter<ManagerAssignment>(modelBuilder);
         ConfigureTenantFilter<PropertyAmenity>(modelBuilder);
+        ConfigureTenantFilter<PropertyImage>(modelBuilder);
         ConfigureTenantFilter<Floor>(modelBuilder);
         ConfigureTenantFilter<Unit>(modelBuilder);
         ConfigureTenantFilter<Bed>(modelBuilder);
@@ -100,6 +105,7 @@ public class AppDbContext : DbContext
         ConfigureTenantFilter<FoodMenu>(modelBuilder);
         ConfigureTenantFilter<PropertyNotice>(modelBuilder);
         ConfigureTenantFilter<GuestOnboardingInvite>(modelBuilder);
+        ConfigureTenantFilter<BillingRule>(modelBuilder);
 
         modelBuilder.Entity<Staff>().HasQueryFilter(e =>
             !e.IsDeleted &&
@@ -264,6 +270,30 @@ public class AppDbContext : DbContext
                 .WithMany(a => a.PropertyAmenities)
                 .HasForeignKey(pa => pa.AmenityId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigurePropertyImage(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<PropertyImage>(entity =>
+        {
+            entity.ToTable("PropertyImages");
+            entity.HasKey(pi => pi.Id);
+            entity.Property(pi => pi.ImageData).IsRequired();
+            entity.Property(pi => pi.ContentType).HasMaxLength(100).IsRequired();
+            entity.Property(pi => pi.FileName).HasMaxLength(200);
+            entity.HasIndex(pi => new { pi.PropertyId, pi.SortOrder });
+            entity.HasIndex(pi => new { pi.PgOwnerId, pi.PropertyId });
+
+            entity.HasOne(pi => pi.PgOwner)
+                .WithMany()
+                .HasForeignKey(pi => pi.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(pi => pi.Property)
+                .WithMany(p => p.Images)
+                .HasForeignKey(pi => pi.PropertyId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 
@@ -858,6 +888,39 @@ public class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(i => i.InitialInvoiceId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureBillingRule(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<BillingRule>(entity =>
+        {
+            entity.ToTable("BillingRules");
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.RuleType).HasMaxLength(30).IsRequired();
+            entity.Property(r => r.RentDeltaAmount).HasPrecision(12, 2);
+            entity.Property(r => r.EffectiveMonth).HasMaxLength(7);
+            entity.Property(r => r.LateFeeType).HasMaxLength(20);
+            entity.Property(r => r.LateFeeAmount).HasPrecision(12, 2);
+            entity.Property(r => r.MaxLateFeeCap).HasPrecision(12, 2);
+            entity.Property(r => r.Note).HasMaxLength(500);
+
+            entity.HasIndex(r => new { r.PropertyId, r.RoomId, r.RuleType, r.IsActive });
+
+            entity.HasOne(r => r.PgOwner)
+                .WithMany()
+                .HasForeignKey(r => r.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.Property)
+                .WithMany()
+                .HasForeignKey(r => r.PropertyId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.Room)
+                .WithMany()
+                .HasForeignKey(r => r.RoomId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 

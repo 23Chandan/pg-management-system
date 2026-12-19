@@ -130,7 +130,22 @@ public record PublicOnboardingInviteDetailDto(
     string? FloorLabel = null,
     bool HasBalcony = false,
     bool RefundRequired = false,
-    string? RefundReason = null);
+    string? RefundReason = null,
+    string? GatewayOrderId = null,
+    string? ReceiptPdfUrl = null,
+    string? ReceiptToken = null,
+    string? WhatsappReceiptUrl = null);
+
+public record OnboardingPaymentVerificationDto(
+    string Status,
+    string OnboardingStatus,
+    string? GatewayOrderId,
+    string? GatewayStatus,
+    string? PaymentId,
+    decimal AmountPaid,
+    string? InvoiceStatus,
+    string? Message,
+    string? Error = null);
 
 public record PublicOtpVerifyRequest(
     [Required, MaxLength(10)] string Otp);

@@ -34,6 +34,22 @@
                     <span class="fw-semibold">INR <%= Number(invite.agreedMonthlyRent || 0).toLocaleString('en-IN') %></span>
                 </div>
             </div>
+            <% if (invite.initialInvoiceId && invite.receiptToken) { %>
+                <div class="d-grid gap-2 mb-3">
+                    <a href="/invoices/<%= invite.initialInvoiceId %>/pdf?token=<%= encodeURIComponent(invite.receiptToken) %>"
+                       target="_blank" rel="noopener noreferrer"
+                       class="btn btn-success w-100 py-2 fw-semibold">
+                        <i class="bi bi-file-earmark-pdf me-2"></i>Download Receipt PDF
+                    </a>
+                    <% if (invite.whatsappReceiptUrl) { %>
+                        <a href="<%= invite.whatsappReceiptUrl %>"
+                           target="_blank" rel="noopener noreferrer"
+                           class="btn btn-outline-success w-100 py-2 fw-semibold">
+                            <i class="bi bi-whatsapp me-2"></i>Send Receipt on WhatsApp
+                        </a>
+                    <% } %>
+                </div>
+            <% } %>
             <a href="/login#guest-otp" class="btn btn-primary w-100 py-2 fw-semibold">
                 <i class="bi bi-phone me-2"></i>Sign In to Guest Portal with Mobile OTP
             </a>
@@ -100,19 +116,42 @@
         </div>
 
         <% if (invite.onboardingStatus === 'Paid' || (invite.onboardingStatus === 'DetailsSubmitted' && (submitted || paymentReturned))) { %>
-            <div class="pro-card p-4 text-center" id="paymentWaitCard" data-poll-status="<%= invite.onboardingStatus %>">
+            <%
+                const initialMsg = (typeof initialVerification !== 'undefined' && initialVerification && (initialVerification.error || initialVerification.message))
+                    ? (initialVerification.error ? `${initialVerification.message} (${initialVerification.error})` : initialVerification.message)
+                    : 'Waiting for verified payment confirmation from Cashfree to activate your bed.';
+                const initialGatewayStatus = (typeof initialVerification !== 'undefined' && initialVerification && initialVerification.gatewayStatus)
+                    ? initialVerification.gatewayStatus
+                    : '';
+                const resolvedOrderId = (typeof orderId !== 'undefined' && orderId)
+                    ? orderId
+                    : (invite.gatewayOrderId || '');
+            %>
+            <div class="pro-card p-4 text-center"
+                 id="paymentWaitCard"
+                 data-token="<%= token %>"
+                 data-order-id="<%= resolvedOrderId %>"
+                 data-poll-status="<%= invite.onboardingStatus %>"
+                 data-auto-poll="<%= (invite.onboardingStatus === 'Paid' || paymentReturned) ? 'true' : 'false' %>">
                 <% if (invite.onboardingStatus === 'Paid' || paymentReturned) { %>
-                    <div class="spinner-border text-primary mb-3" role="status"></div>
-                    <h5 class="fw-bold mb-2">Verifying Cashfree Payment</h5>
-                    <p class="small text-muted mb-3">
-                        Waiting for verified payment confirmation from Cashfree to activate your bed. This page refreshes automatically.
-                    </p>
+                    <div id="paymentVerifySpinner" class="spinner-border text-primary mb-3" role="status"></div>
+                    <div id="paymentVerifyIcon" class="pgms-mode-icon mx-auto mb-3 text-warning d-none"><i class="bi bi-clock-history fs-3"></i></div>
+                    <h5 class="fw-bold mb-2" id="paymentVerifyTitle">Verifying Cashfree Payment</h5>
+                    <p class="small text-muted mb-2" id="paymentVerifyMessage"><%= initialMsg %></p>
+                    <div class="small mb-3 <%= initialGatewayStatus ? '' : 'd-none' %>" id="paymentVerifyMeta">
+                        <span class="badge bg-secondary-subtle text-body-secondary border" id="paymentGatewayStatusBadge">
+                            <%= initialGatewayStatus ? `Status: ${initialGatewayStatus}` : '' %>
+                        </span>
+                    </div>
                 <% } else { %>
                     <div class="pgms-mode-icon mx-auto mb-3 text-success"><i class="bi bi-credit-card-2-front fs-3"></i></div>
-                    <h5 class="fw-bold mb-2">KYC Details Saved — Complete Payment to Activate</h5>
-                    <p class="small text-muted mb-3">
+                    <h5 class="fw-bold mb-2" id="paymentVerifyTitle">KYC Details Saved — Complete Payment to Activate</h5>
+                    <p class="small text-muted mb-2" id="paymentVerifyMessage">
                         Your stay becomes active automatically as soon as your Cashfree payment is confirmed.
                     </p>
+                    <div class="small mb-3 d-none" id="paymentVerifyMeta">
+                        <span class="badge bg-secondary-subtle text-body-secondary border" id="paymentGatewayStatusBadge"></span>
+                    </div>
                 <% } %>
 
                 <div class="d-grid gap-2">
@@ -121,62 +160,135 @@
                             <i class="bi bi-shield-check me-2"></i>Pay INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %> via Cashfree
                         </a>
                     <% } %>
-                    <a href="/onboard/<%= encodeURIComponent(token) %><%= paymentReturned ? '?payment=returned' : '' %>" class="btn btn-outline-secondary btn-sm">
+                    <button type="button" id="btnRefreshPaymentStatus" class="btn btn-outline-secondary btn-sm">
                         <i class="bi bi-arrow-clockwise me-1"></i>Refresh Status
-                    </a>
+                    </button>
                 </div>
             </div>
 
-            <% if (invite.onboardingStatus === 'Paid' || paymentReturned) { %>
-                <script>
-                    setTimeout(() => { window.location.reload(); }, 3500);
-                </script>
-            <% } %>
+            <script>
+                (() => {
+                    const card = document.getElementById('paymentWaitCard');
+                    if (!card) return;
+
+                    const token = card.dataset.token || '';
+                    const orderId = card.dataset.orderId || '';
+                    const autoPoll = card.dataset.autoPoll === 'true';
+
+                    const spinner = document.getElementById('paymentVerifySpinner');
+                    const icon = document.getElementById('paymentVerifyIcon');
+                    const title = document.getElementById('paymentVerifyTitle');
+                    const message = document.getElementById('paymentVerifyMessage');
+                    const meta = document.getElementById('paymentVerifyMeta');
+                    const badge = document.getElementById('paymentGatewayStatusBadge');
+                    const refreshBtn = document.getElementById('btnRefreshPaymentStatus');
+
+                    const MAX_ATTEMPTS = 15; // ~60s at 4s interval
+                    const POLL_INTERVAL_MS = 4000;
+                    let attempts = 0;
+                    let pollTimer = null;
+                    let inFlight = false;
+
+                    const stopSpinner = (isFailure) => {
+                        if (spinner) spinner.classList.add('d-none');
+                        if (icon) {
+                            icon.classList.remove('d-none');
+                            icon.classList.toggle('text-danger', !!isFailure);
+                            icon.classList.toggle('text-warning', !isFailure);
+                        }
+                    };
+
+                    const renderStatus = (data) => {
+                        const statusText = data.gatewayStatus || data.status || 'PENDING';
+                        if (badge) badge.textContent = `Status: ${statusText}`;
+                        if (meta) meta.classList.remove('d-none');
+
+                        const displayMsg = data.error
+                            ? `${data.message || 'Cashfree verification error.'} (${data.error})`
+                            : (data.message || `Order status: ${statusText}`);
+                        if (message) message.textContent = displayMsg;
+                    };
+
+                    const verifyNow = async (isManual) => {
+                        if (inFlight) return;
+                        inFlight = true;
+                        if (refreshBtn) {
+                            refreshBtn.disabled = true;
+                            refreshBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Checking...';
+                        }
+
+                        try {
+                            const qs = orderId ? `?order_id=${encodeURIComponent(orderId)}` : '';
+                            const res = await fetch(`/onboard/${encodeURIComponent(token)}/status${qs}`, {
+                                headers: { 'Accept': 'application/json' },
+                                cache: 'no-store'
+                            });
+                            const data = await res.json();
+                            renderStatus(data);
+
+                            if (data.status === 'PAID' || data.onboardingStatus === 'Active') {
+                                if (pollTimer) clearTimeout(pollTimer);
+                                window.location.href = `/onboard/${encodeURIComponent(token)}`;
+                                return;
+                            }
+
+                            if (data.status === 'FAILED' || data.status === 'EXPIRED' || data.status === 'CANCELLED' || data.status === 'AMOUNT_MISMATCH') {
+                                if (pollTimer) clearTimeout(pollTimer);
+                                stopSpinner(true);
+                                if (title) {
+                                    title.textContent = data.status === 'AMOUNT_MISMATCH'
+                                        ? 'Payment Amount Mismatch'
+                                        : `Payment ${data.gatewayStatus || data.status}`;
+                                }
+                                return;
+                            }
+
+                            if (autoPoll && !isManual && attempts < MAX_ATTEMPTS) {
+                                pollTimer = setTimeout(() => {
+                                    attempts += 1;
+                                    verifyNow(false);
+                                }, POLL_INTERVAL_MS);
+                            } else if (autoPoll && attempts >= MAX_ATTEMPTS) {
+                                stopSpinner(false);
+                                if (title) title.textContent = 'Still Waiting for Confirmation';
+                            }
+                        } catch (err) {
+                            stopSpinner(true);
+                            if (title) title.textContent = 'Verification Check Failed';
+                            if (message) message.textContent = 'Could not reach the server to verify Cashfree payment status. Click Refresh Status to retry.';
+                        } finally {
+                            inFlight = false;
+                            if (refreshBtn) {
+                                refreshBtn.disabled = false;
+                                refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>Refresh Status';
+                            }
+                        }
+                    };
+
+                    refreshBtn?.addEventListener('click', () => {
+                        if (pollTimer) clearTimeout(pollTimer);
+                        attempts = 0;
+                        verifyNow(true);
+                    });
+
+                    if (autoPoll) {
+                        const step = () => {
+                            attempts += 1;
+                            verifyNow(false);
+                        };
+                        pollTimer = setTimeout(step, 500);
+                    }
+                })();
+            </script>
         <% } else { %>
-            <!-- Step 1: WhatsApp Mobile OTP Verification -->
-            <div class="pro-card p-3 p-md-4 mb-3" id="soOtpCard">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <div>
-                        <div class="kpi-label mb-0">Step 1 · Verify WhatsApp Number</div>
-                        <h6 class="fw-bold mb-0">Confirm access via 6-digit OTP</h6>
-                    </div>
-                    <span id="soOtpVerifiedBadge" class="status-pill <%= invite.otpVerified ? 'pill-Available' : 'pill-Reserved' %>">
-                        <%= invite.otpVerified ? 'Verified' : 'OTP Required' %>
-                    </span>
-                </div>
-
-                <% if (!invite.otpVerified) { %>
-                    <p class="small text-muted mb-3">
-                        Send a one-time password to your registered WhatsApp/mobile number (<strong><%= invite.whatsAppNumber %></strong>) to unlock KYC and payment.
-                    </p>
-                    <div class="d-flex flex-wrap gap-2 mb-3">
-                        <button type="button" class="btn btn-success fw-semibold" id="btnSoSendOtp">
-                            <i class="bi bi-whatsapp me-1"></i>Send OTP
-                        </button>
-                    </div>
-                    <div id="soOtpMessage" class="alert small py-2 px-3 d-none mb-3"></div>
-                    <div class="row g-2 align-items-center" id="soOtpInputRow">
-                        <div class="col-7 col-sm-6">
-                            <input type="text" id="soOtpCodeInput" class="form-control pgms-otp-box" maxlength="6" inputmode="numeric" placeholder="6-digit OTP" />
-                        </div>
-                        <div class="col-5 col-sm-6">
-                            <button type="button" class="btn btn-primary w-100 fw-semibold py-2" id="btnSoVerifyOtp">Verify OTP</button>
-                        </div>
-                    </div>
-                <% } else { %>
-                    <div class="small text-success mb-0">
-                        <i class="bi bi-check-circle-fill me-1"></i>WhatsApp number verified. Complete your KYC below.
-                    </div>
-                <% } %>
-            </div>
-
-            <!-- Step 2: Confirm Details, KYC, Private ID Upload, House Rules -->
-            <div class="pro-card p-3 p-md-4 <%= invite.otpVerified ? '' : 'd-none' %>" id="soDetailsCard">
-                <div class="kpi-label mb-0">Step 2 · Guest KYC &amp; House Rules</div>
-                <h6 class="fw-bold mb-3">Review room assignment, upload ID &amp; pay securely</h6>
+            <!-- Guest Registration & KYC Form (OTP gate removed — token link authenticates the invite) -->
+            <div class="pro-card p-3 p-md-4" id="soDetailsCard">
+                <div class="kpi-label mb-0">Guest Registration &amp; KYC</div>
+                <h6 class="fw-bold mb-3">Review room assignment, upload ID &amp; proceed to payment</h6>
 
                 <form method="POST" action="/onboard/<%= encodeURIComponent(token) %>" id="publicSelfOnboardForm" class="row g-3" novalidate>
                     <input type="hidden" name="idProofBase64" id="soIdBase64Input" value="" />
+                    <input type="hidden" name="phone" value="<%= invite.whatsAppNumber %>" />
 
                     <div class="col-12">
                         <label class="p-3 rounded-3 d-flex align-items-start gap-2 border" style="background: var(--bg-subtle); cursor: pointer;">
@@ -193,8 +305,12 @@
                         <input type="text" name="fullName" class="form-control" maxlength="150" value="<%= invite.guestName %>" required />
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label small fw-semibold">WhatsApp Number <span class="text-danger">*</span></label>
-                        <input type="tel" name="phone" class="form-control" maxlength="16" value="" placeholder="Confirm 10-digit number (ending in <%= (invite.whatsAppNumber || '').slice(-4) %>)" required />
+                        <label class="form-label small fw-semibold">WhatsApp Number</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-whatsapp text-success"></i></span>
+                            <input type="text" class="form-control font-monospace" value="<%= invite.whatsAppNumber %>" readonly aria-readonly="true" />
+                        </div>
+                        <div class="form-text small">Pre-filled and locked from your onboarding invite.</div>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Email Address <span class="text-danger">*</span></label>
@@ -271,7 +387,7 @@
 
                     <div class="col-12">
                         <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
-                            <i class="bi bi-lock-fill me-2"></i>Submit KYC &amp; Proceed to Cashfree Payment (INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %>)
+                            <i class="bi bi-arrow-right-circle me-2"></i>Submit &amp; Proceed to Payment (INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %>)
                         </button>
                     </div>
                 </form>
@@ -283,75 +399,6 @@
 <% if (invite && !['Active', 'Expired', 'Cancelled', 'Paid'].includes(invite.onboardingStatus)) { %>
 <script>
 (() => {
-    const token = <%- JSON.stringify(token) %>;
-    const sendBtn = document.getElementById('btnSoSendOtp');
-    const verifyBtn = document.getElementById('btnSoVerifyOtp');
-    const otpInput = document.getElementById('soOtpCodeInput');
-    const otpMsg = document.getElementById('soOtpMessage');
-    const otpBadge = document.getElementById('soOtpVerifiedBadge');
-    const detailsCard = document.getElementById('soDetailsCard');
-
-    const showOtpMsg = (text, ok) => {
-        if (!otpMsg) return;
-        otpMsg.className = `alert ${ok ? 'alert-success' : 'alert-danger'} small py-2 px-3 mb-3`;
-        otpMsg.textContent = text;
-        otpMsg.classList.remove('d-none');
-    };
-
-    sendBtn?.addEventListener('click', async () => {
-        sendBtn.disabled = true;
-        sendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
-        try {
-            const resp = await fetch(`/onboard/${encodeURIComponent(token)}/otp/request`, { method: 'POST' });
-            const data = await resp.json();
-            let text = data.message || 'OTP sent!';
-            if (data.devOtpPreview) {
-                text += ` (Dev OTP: ${data.devOtpPreview})`;
-            }
-            showOtpMsg(text, resp.ok && data.success !== false);
-        } catch {
-            showOtpMsg('Network error sending OTP.', false);
-        } finally {
-            sendBtn.disabled = false;
-            sendBtn.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Resend OTP';
-        }
-    });
-
-    verifyBtn?.addEventListener('click', async () => {
-        const otp = (otpInput?.value || '').trim();
-        if (!/^\d{6}$/.test(otp)) {
-            showOtpMsg('Enter the 6-digit numeric OTP.', false);
-            otpInput?.focus();
-            return;
-        }
-        verifyBtn.disabled = true;
-        verifyBtn.textContent = 'Verifying...';
-        try {
-            const resp = await fetch(`/onboard/${encodeURIComponent(token)}/otp/verify`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ otp })
-            });
-            const data = await resp.json();
-            if (resp.ok && data.verified) {
-                showOtpMsg(data.message || 'OTP verified!', true);
-                if (otpBadge) {
-                    otpBadge.className = 'status-pill pill-Available';
-                    otpBadge.textContent = 'Verified';
-                }
-                detailsCard?.classList.remove('d-none');
-                detailsCard?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            } else {
-                showOtpMsg(data.message || 'Invalid OTP.', false);
-            }
-        } catch {
-            showOtpMsg('Network error verifying OTP.', false);
-        } finally {
-            verifyBtn.disabled = false;
-            verifyBtn.textContent = 'Verify OTP';
-        }
-    });
-
     const idLast4 = document.getElementById('soIdLast4Input');
     idLast4?.addEventListener('input', () => {
         const clean = idLast4.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4);

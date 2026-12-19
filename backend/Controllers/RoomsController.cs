@@ -129,7 +129,8 @@ public class RoomsController : ControllerBase
                 unit.HasBeds,
                 unit.HasBalcony,
                 minRent,
-                maxRent));
+                maxRent,
+                unit.HasCommonBathroom));
         }
 
         var totalBeds = unitDtos.Sum(r => r.TotalBeds);

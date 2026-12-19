@@ -664,6 +664,45 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', async () => {
             const endpoint = btn.getAttribute('data-endpoint');
             const invoiceId = btn.getAttribute('data-invoice-id');
+            const waPhone = btn.getAttribute('data-wa-phone');
+            const waTextPrefix = btn.getAttribute('data-wa-text-prefix');
+            const payPath = btn.getAttribute('data-pay-path');
+            const markRemindedEndpoint = btn.getAttribute('data-mark-reminded-endpoint');
+
+            // One-click wa.me flow + DB timestamp mark-reminded
+            if (waPhone && waTextPrefix && markRemindedEndpoint) {
+                const payUrl = payPath ? `${window.location.origin}${payPath}` : window.location.origin;
+                const fullMsg = `${waTextPrefix}${payUrl}`;
+                const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(fullMsg)}`;
+                window.open(waUrl, '_blank', 'noopener,noreferrer');
+
+                const origHtml = btn.innerHTML;
+                btn.disabled = true;
+                try {
+                    const resp = await fetch(markRemindedEndpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+                    });
+                    if (resp.status === 401) {
+                        window.location.href = '/login?msg=session_expired';
+                        return;
+                    }
+                    const data = await resp.json();
+                    if (resp.ok) {
+                        updateInvoiceRemindedBadges(invoiceId, data.lastReminderSentAt || new Date().toISOString());
+                        showToast(`WhatsApp reminder opened for ${waPhone}.`, 'success');
+                    } else {
+                        showToast(data.message || 'WhatsApp opened, but failed to log reminder timestamp.', 'warning');
+                    }
+                } catch {
+                    showToast('WhatsApp opened, but network error logged reminder timestamp.', 'warning');
+                } finally {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                }
+                return;
+            }
+
             if (!endpoint) return;
 
             const origHtml = btn.innerHTML;

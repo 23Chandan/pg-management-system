@@ -9,6 +9,17 @@ public record AmenityDto(
     string Category,
     bool IsPredefined);
 
+public record PropertyImageDto(
+    int Id,
+    string Url,
+    bool IsCover,
+    int SortOrder,
+    string? FileName = null);
+
+public record PropertyPhotoUploadDto(
+    string Base64DataUrl,
+    string? FileName = null);
+
 public record CreatePropertyRequest(
     [Required, MaxLength(150)] string Name,
     [Required, MaxLength(300)] string Address,
@@ -25,7 +36,10 @@ public record CreatePropertyRequest(
     [MaxLength(200)] string? CashfreeSecretKey = null,
     [MaxLength(200)] string? CashfreeWebhookSecret = null,
     [MaxLength(4000)] string? HouseRules = null,
-    [MaxLength(200)] string? RazorpayWebhookSecret = null);
+    [MaxLength(200)] string? RazorpayWebhookSecret = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    List<PropertyPhotoUploadDto>? NewPhotos = null);
 
 public record UpdatePropertyRequest(
     [Required, MaxLength(150)] string Name,
@@ -42,7 +56,11 @@ public record UpdatePropertyRequest(
     [MaxLength(200)] string? CashfreeSecretKey = null,
     [MaxLength(200)] string? CashfreeWebhookSecret = null,
     [MaxLength(4000)] string? HouseRules = null,
-    [MaxLength(200)] string? RazorpayWebhookSecret = null);
+    [MaxLength(200)] string? RazorpayWebhookSecret = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    List<PropertyPhotoUploadDto>? NewPhotos = null,
+    List<int>? KeepImageIds = null);
 
 public record PropertySummaryDto(
     int Id,
@@ -67,4 +85,9 @@ public record PropertySummaryDto(
     int HallCount = 0,
     List<AmenityDto>? Amenities = null,
     bool HasCashfreeConfigured = false,
-    string? HouseRules = null);
+    string? HouseRules = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoverImageUrl = null,
+    int ImageCount = 0,
+    List<PropertyImageDto>? Images = null);

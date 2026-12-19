@@ -1,0 +1,316 @@
+<%
+    const safeBillingRules = (typeof billingRules !== 'undefined' && Array.isArray(billingRules)) ? billingRules : [];
+    const safeProperties = (typeof properties !== 'undefined' && Array.isArray(properties)) ? properties : [];
+    const safeRoomsList = (typeof occupancy !== 'undefined' && occupancy && Array.isArray(occupancy.rooms)) ? occupancy.rooms : [];
+    const defaultPropId = (typeof filters !== 'undefined' && filters && filters.propertyId)
+        ? Number(filters.propertyId)
+        : (safeProperties.length > 0 ? safeProperties[0].id : '');
+    const nextMonthStr = (() => {
+        const d = new Date();
+        d.setMonth(d.getMonth() + 1);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    })();
+%>
+
+<% if (safeBillingRules.length > 0) { %>
+<div class="panel-card mb-4 overflow-hidden">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h6 class="fw-bold mb-0"><i class="bi bi-sliders2 me-2 text-primary"></i>Active Rent &amp; Late Fee Rules (<%= safeBillingRules.filter(r => r.isActive).length %> active)</h6>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#configureBillingRulesModal">
+            <i class="bi bi-plus-lg me-1"></i>Add Rule
+        </button>
+    </div>
+    <div class="p-3 d-flex flex-column gap-2">
+        <% safeBillingRules.forEach(rule => {
+            const isRentInc = rule.ruleType === 'RentIncrease';
+            const scopeLabel = rule.roomId ? `Room ${rule.roomLabel || rule.roomId}` : 'Entire PG';
+        %>
+            <div class="border rounded-3 p-3 d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 <%= rule.isActive ? '' : 'opacity-50' %>"
+                 style="background: var(--bg-subtle);">
+                <div class="min-w-0">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                        <span class="badge <%= rule.roomId ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-primary-subtle text-primary border border-primary-subtle' %>">
+                            <%= scopeLabel %>
+                        </span>
+                        <span class="badge <%= isRentInc ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-danger-subtle text-danger-emphasis border border-danger-subtle' %>">
+                            <%= isRentInc ? 'Rent Increase' : 'Late Fee Policy' %>
+                        </span>
+                        <% if (!rule.isActive) { %>
+                            <span class="badge bg-secondary">Paused</span>
+                        <% } %>
+                        <span class="small text-muted"><%= rule.propertyName %></span>
+                    </div>
+                    <div class="fw-bold small">
+                        <% if (isRentInc) { %>
+                            +INR <%= Number(rule.rentDeltaAmount || 0).toLocaleString('en-IN') %> / month
+                            <span class="text-muted fw-normal">· Effective from <%= rule.effectiveMonth %></span>
+                        <% } else { %>
+                            <%= rule.lateFeeType === 'PerDay' ? `INR ${Number(rule.lateFeeAmount || 0).toLocaleString('en-IN')} / day` : `Flat INR ${Number(rule.lateFeeAmount || 0).toLocaleString('en-IN')}` %>
+                            <span class="text-muted fw-normal">· Grace: <%= rule.graceDays %> day(s)<%= rule.maxLateFeeCap ? ` · Cap: INR ${Number(rule.maxLateFeeCap).toLocaleString('en-IN')}` : '' %></span>
+                        <% } %>
+                    </div>
+                    <% if (rule.note) { %>
+                        <div class="small text-muted mt-1"><%= rule.note %></div>
+                    <% } %>
+                    <% if (rule.lastNotifiedAtUtc) { %>
+                        <div class="small text-success mt-1" data-rule-notified-label="<%= rule.id %>">
+                            <i class="bi bi-check2-all me-1"></i>Notified <%= new Date(rule.lastNotifiedAtUtc).toLocaleString('en-IN') %>
+                        </div>
+                    <% } else { %>
+                        <div class="small text-muted mt-1 d-none" data-rule-notified-label="<%= rule.id %>"></div>
+                    <% } %>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2 w-100 w-md-auto justify-content-md-end">
+                    <button type="button"
+                        class="btn btn-success btn-sm fw-semibold flex-grow-1 flex-md-grow-0"
+                        data-notify-rule-btn
+                        data-rule-id="<%= rule.id %>"
+                        data-endpoint="/ops/billing-rules/<%= rule.id %>/notify-guests">
+                        <i class="bi bi-whatsapp me-1"></i>Notify Affected Guests on WhatsApp
+                    </button>
+                    <form method="POST" action="/ops/billing-rules/<%= rule.id %>/toggle" class="m-0">
+                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                        <button type="submit" class="btn btn-outline-secondary btn-sm" title="<%= rule.isActive ? 'Pause rule' : 'Activate rule' %>">
+                            <i class="bi bi-<%= rule.isActive ? 'pause' : 'play' %>"></i>
+                        </button>
+                    </form>
+                    <form method="POST" action="/ops/billing-rules/<%= rule.id %>/delete" class="m-0" onsubmit="return confirm('Delete this billing rule?');">
+                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                        <button type="submit" class="btn btn-outline-danger btn-sm" title="Delete rule">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        <% }) %>
+    </div>
+</div>
+<% } %>
+
+<!-- Configure Billing Rules Modal -->
+<div class="modal fade" id="configureBillingRulesModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-sliders me-2 text-primary"></i>Configure Rent &amp; Late Fee Rules</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <ul class="nav nav-pills nav-fill mb-3" id="billingRuleTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active fw-semibold" id="tab-rent-inc" data-bs-toggle="pill" data-bs-target="#pane-rent-inc" type="button" role="tab">
+                            <i class="bi bi-graph-up-arrow me-1"></i>Next-Month Rent Increase
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-semibold" id="tab-late-fee" data-bs-toggle="pill" data-bs-target="#pane-late-fee" type="button" role="tab">
+                            <i class="bi bi-clock-history me-1"></i>Late Fee Policy
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="tab-content">
+                    <!-- Tab 1: Rent Increase -->
+                    <div class="tab-pane fade show active" id="pane-rent-inc" role="tabpanel">
+                        <form method="POST" action="/ops/billing-rules" class="row g-3">
+                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                            <input type="hidden" name="ruleType" value="RentIncrease" />
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">PG Property</label>
+                                <select name="propertyId" class="form-select" required data-rule-prop-select>
+                                    <% safeProperties.forEach(p => { %>
+                                        <option value="<%= p.id %>" <%= Number(p.id) === Number(defaultPropId) ? 'selected' : '' %>><%= p.name %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Scope</label>
+                                <select name="roomId" class="form-select">
+                                    <option value="">Entire PG (All Rooms)</option>
+                                    <% safeRoomsList.forEach(rm => { %>
+                                        <option value="<%= rm.roomId %>">Room <%= rm.roomNumber %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Increase Amount (INR)</label>
+                                <input type="number" name="rentDeltaAmount" class="form-control" min="1" step="0.01" placeholder="500" required />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Effective From Month</label>
+                                <input type="month" name="effectiveMonth" class="form-control" value="<%= nextMonthStr %>" required />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold">Note / Reason (optional, shown on WhatsApp)</label>
+                                <input type="text" name="note" class="form-control" maxlength="500" placeholder="e.g., Annual maintenance & electricity revision" />
+                            </div>
+                            <div class="col-12 d-flex justify-content-end gap-2">
+                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-primary fw-semibold">Save Rule</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Tab 2: Late Fee Policy -->
+                    <div class="tab-pane fade" id="pane-late-fee" role="tabpanel">
+                        <form method="POST" action="/ops/billing-rules" class="row g-3">
+                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                            <input type="hidden" name="ruleType" value="LateFee" />
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">PG Property</label>
+                                <select name="propertyId" class="form-select" required>
+                                    <% safeProperties.forEach(p => { %>
+                                        <option value="<%= p.id %>" <%= Number(p.id) === Number(defaultPropId) ? 'selected' : '' %>><%= p.name %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Scope</label>
+                                <select name="roomId" class="form-select">
+                                    <option value="">Entire PG (All Rooms)</option>
+                                    <% safeRoomsList.forEach(rm => { %>
+                                        <option value="<%= rm.roomId %>">Room <%= rm.roomNumber %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Fee Type</label>
+                                <select name="lateFeeType" class="form-select" required>
+                                    <option value="Fixed">Fixed Flat (INR)</option>
+                                    <option value="PerDay">Per Day (INR)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Amount (INR)</label>
+                                <input type="number" name="lateFeeAmount" class="form-control" min="1" step="0.01" placeholder="200" required />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Grace Period (Days)</label>
+                                <input type="number" name="graceDays" class="form-control" min="0" max="60" value="2" required />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Max Cap (INR, optional)</label>
+                                <input type="number" name="maxLateFeeCap" class="form-control" min="1" step="0.01" placeholder="e.g., 1000" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Note (optional)</label>
+                                <input type="text" name="note" class="form-control" maxlength="500" placeholder="e.g., Applies after 2 grace days" />
+                            </div>
+                            <div class="col-12 d-flex justify-content-end gap-2">
+                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-primary fw-semibold">Save Rule</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Affected Guests WhatsApp Checklist Modal (WaLink fallback / summary) -->
+<div class="modal fade" id="ruleNotifyGuestsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-whatsapp text-success me-2"></i>Affected Guests Notification</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="ruleNotifySummary" class="alert alert-info small py-2 mb-3"></div>
+                <div id="ruleNotifyGuestsList" class="d-flex flex-column gap-2"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(() => {
+    document.querySelectorAll('[data-notify-rule-btn]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const endpoint = btn.getAttribute('data-endpoint');
+            const ruleId = btn.getAttribute('data-rule-id');
+            if (!endpoint) return;
+
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Notifying...';
+
+            try {
+                const resp = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+                });
+                if (resp.status === 401) {
+                    window.location.href = '/login?msg=session_expired';
+                    return;
+                }
+                const data = await resp.json();
+                if (!resp.ok) {
+                    alert(data.message || 'Failed to notify affected guests.');
+                    return;
+                }
+
+                if (data.lastNotifiedAtUtc) {
+                    const label = document.querySelector(`[data-rule-notified-label="${ruleId}"]`);
+                    if (label) {
+                        label.classList.remove('d-none', 'text-muted');
+                        label.classList.add('text-success');
+                        label.innerHTML = `<i class="bi bi-check2-all me-1"></i>Notified ${new Date(data.lastNotifiedAtUtc).toLocaleString('en-IN')}`;
+                    }
+                }
+
+                const summaryEl = document.getElementById('ruleNotifySummary');
+                const listEl = document.getElementById('ruleNotifyGuestsList');
+                const guests = Array.isArray(data.guests) ? data.guests : [];
+
+                if (summaryEl) {
+                    if (data.provider === 'MetaCloudApi' && data.sentViaApiCount === data.targetedCount && data.targetedCount > 0) {
+                        summaryEl.className = 'alert alert-success small py-2 mb-3';
+                        summaryEl.textContent = `Sent via Meta WhatsApp API to all ${data.sentViaApiCount} affected guest(s).`;
+                    } else if (data.targetedCount === 0) {
+                        summaryEl.className = 'alert alert-warning small py-2 mb-3';
+                        summaryEl.textContent = 'No active occupied guests matched this rule scope.';
+                    } else {
+                        summaryEl.className = 'alert alert-info small py-2 mb-3';
+                        summaryEl.textContent = `Targeted ${data.targetedCount} guest(s) (${data.sentViaApiCount} sent via API). Tap "Send on WhatsApp" below for any remaining guest.`;
+                    }
+                }
+
+                if (listEl) {
+                    listEl.innerHTML = '';
+                    guests.forEach((g) => {
+                        const row = document.createElement('div');
+                        row.className = 'border rounded-3 p-2 d-flex justify-content-between align-items-center gap-2';
+                        row.innerHTML = `
+                            <div class="small min-w-0">
+                                <div class="fw-bold text-truncate">${g.name || 'Guest'}</div>
+                                <div class="text-muted">${g.room || ''} · ${g.phone || ''}</div>
+                                ${g.sentViaApi ? '<span class="badge bg-success-subtle text-success mt-1">Sent via API</span>' : (g.error ? `<div class="text-danger mt-1" style="font-size:0.72rem;">${g.error}</div>` : '')}
+                            </div>
+                            <a href="${g.whatsappShareUrl}" target="_blank" rel="noopener noreferrer"
+                               class="btn btn-success btn-sm flex-shrink-0">
+                                <i class="bi bi-whatsapp me-1"></i>Send on WhatsApp
+                            </a>`;
+                        listEl.appendChild(row);
+                    });
+                }
+
+                const modalEl = document.getElementById('ruleNotifyGuestsModal');
+                if (modalEl && window.bootstrap) {
+                    window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+            } catch {
+                alert('Network error notifying affected guests.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        });
+    });
+})();
+</script>
