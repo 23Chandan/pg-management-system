@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PgManagement.Api.Data;
 using PgManagement.Api.Domain.Entities;
 using PgManagement.Api.Domain.Enums;
@@ -20,6 +21,9 @@ public class WebhooksController : ControllerBase
     private readonly IOnlinePaymentRecorder _paymentRecorder;
     private readonly IGuestOnboardingService _onboardingService;
     private readonly IPropertySecretProtector _secretProtector;
+    private readonly IWhatsAppNotificationService _whatsAppNotificationService;
+    private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
+    private readonly IWebHostEnvironment _env;
     private readonly ILogger<WebhooksController> _logger;
 
     public WebhooksController(
@@ -29,6 +33,9 @@ public class WebhooksController : ControllerBase
         IOnlinePaymentRecorder paymentRecorder,
         IGuestOnboardingService onboardingService,
         IPropertySecretProtector secretProtector,
+        IWhatsAppNotificationService whatsAppNotificationService,
+        IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
+        IWebHostEnvironment env,
         ILogger<WebhooksController> logger)
     {
         _db = db;
@@ -37,6 +44,9 @@ public class WebhooksController : ControllerBase
         _paymentRecorder = paymentRecorder;
         _onboardingService = onboardingService;
         _secretProtector = secretProtector;
+        _whatsAppNotificationService = whatsAppNotificationService;
+        _whatsAppOptions = whatsAppOptions;
+        _env = env;
         _logger = logger;
     }
 
@@ -397,4 +407,181 @@ public class WebhooksController : ControllerBase
             "netbanking" => PaymentMode.BankTransfer,
             _ => PaymentMode.Razorpay
         };
+
+    [HttpGet("whatsapp")]
+    [AllowAnonymous]
+    public IActionResult WhatsAppVerify(
+        [FromQuery(Name = "hub.mode")] string? mode,
+        [FromQuery(Name = "hub.verify_token")] string? verifyToken,
+        [FromQuery(Name = "hub.challenge")] string? challenge)
+    {
+        var expected = _whatsAppOptions.CurrentValue.WebhookVerifyToken;
+        if (string.Equals(mode, "subscribe", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(expected) &&
+            string.Equals(verifyToken, expected, StringComparison.Ordinal))
+        {
+            return Content(challenge ?? string.Empty, "text/plain");
+        }
+
+        return Unauthorized(new { message = "Invalid WhatsApp webhook verify token." });
+    }
+
+    [HttpPost("whatsapp")]
+    [AllowAnonymous]
+    public async Task<IActionResult> WhatsAppWebhook(CancellationToken cancellationToken)
+    {
+        string rawBody;
+        using (var reader = new StreamReader(Request.Body, Encoding.UTF8))
+        {
+            rawBody = await reader.ReadToEndAsync(cancellationToken);
+        }
+
+        if (string.IsNullOrWhiteSpace(rawBody))
+        {
+            return Ok(new { status = "ignored", reason = "empty" });
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(rawBody);
+        }
+        catch (JsonException)
+        {
+            return BadRequest(new { message = "Invalid JSON payload." });
+        }
+
+        var processedCount = 0;
+        using (doc)
+        {
+            if (!doc.RootElement.TryGetProperty("entry", out var entries) || entries.ValueKind != JsonValueKind.Array)
+            {
+                return Ok(new { status = "ok", processedCount });
+            }
+
+            foreach (var entry in entries.EnumerateArray())
+            {
+                if (!entry.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                foreach (var change in changes.EnumerateArray())
+                {
+                    if (!change.TryGetProperty("value", out var value) ||
+                        !value.TryGetProperty("messages", out var messages) ||
+                        messages.ValueKind != JsonValueKind.Array)
+                        continue;
+
+                    foreach (var msg in messages.EnumerateArray())
+                    {
+                        var msgType = msg.TryGetProperty("type", out var tProp) ? tProp.GetString() : null;
+                        if (!string.Equals(msgType, "image", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        var fromRaw = msg.TryGetProperty("from", out var fProp) ? fProp.GetString() : null;
+                        var mediaId = msg.TryGetProperty("image", out var imgProp) && imgProp.TryGetProperty("id", out var idProp)
+                            ? idProp.GetString()
+                            : null;
+
+                        var last10 = ExtractLast10Digits(fromRaw);
+                        if (string.IsNullOrWhiteSpace(last10) || string.IsNullOrWhiteSpace(mediaId))
+                            continue;
+
+                        var media = await _whatsAppNotificationService.DownloadMediaAsync(mediaId, cancellationToken);
+                        if (media is null || media.Value.Bytes.Length == 0)
+                            continue;
+
+                        var ext = media.Value.ContentType.ToLowerInvariant() switch
+                        {
+                            "image/png" => ".png",
+                            "image/webp" => ".webp",
+                            _ => ".jpg"
+                        };
+
+                        var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
+                            ? Path.Combine(_env.ContentRootPath, "wwwroot")
+                            : _env.WebRootPath;
+                        var dir = Path.Combine(webRoot, "uploads", "payment-screenshots");
+                        Directory.CreateDirectory(dir);
+                        var fileName = $"{Guid.NewGuid():N}{ext}";
+                        await System.IO.File.WriteAllBytesAsync(Path.Combine(dir, fileName), media.Value.Bytes, cancellationToken);
+                        var screenshotUrl = $"/uploads/payment-screenshots/{fileName}";
+                        var nowOffset = DateTimeOffset.UtcNow;
+
+                        // 1. Match latest open OnboardingPayment (AwaitingScreenshot / Pending)
+                        var openOnboardingPayments = await _db.OnboardingPayments
+                            .IgnoreQueryFilters()
+                            .Include(op => op.AdvanceBooking)
+                            .Where(op => op.PaymentStatus == OnboardingPaymentStatus.Pending &&
+                                         (op.VerificationStatus == "AwaitingScreenshot" || op.VerificationStatus == "Pending"))
+                            .OrderByDescending(op => op.CreatedAt)
+                            .Take(50)
+                            .ToListAsync(cancellationToken);
+
+                        var matchedOp = openOnboardingPayments.FirstOrDefault(op => ExtractLast10Digits(op.GuestPhone) == last10);
+                        if (matchedOp is not null)
+                        {
+                            matchedOp.ScreenshotImageUrl = screenshotUrl;
+                            matchedOp.ScreenshotReceivedAt = nowOffset;
+                            matchedOp.VerificationStatus = "ScreenshotReceived";
+                            matchedOp.UpdatedAt = DateTime.UtcNow;
+                            if (matchedOp.AdvanceBooking is not null)
+                            {
+                                matchedOp.AdvanceBooking.VerificationStatus = "ScreenshotReceived";
+                            }
+                            await _db.SaveChangesAsync(cancellationToken);
+                            processedCount++;
+                            continue;
+                        }
+
+                        // 2. Match latest open RentInvoice
+                        var openInvoices = await _db.RentInvoices
+                            .IgnoreQueryFilters()
+                            .Include(i => i.Stay)
+                                .ThenInclude(s => s.GuestUser)
+                            .Where(i => i.Status != InvoiceStatus.Paid)
+                            .OrderByDescending(i => i.DueDate)
+                            .Take(50)
+                            .ToListAsync(cancellationToken);
+
+                        var matchedInvoice = openInvoices.FirstOrDefault(i =>
+                            ExtractLast10Digits(i.Stay?.GuestUser?.Phone) == last10);
+
+                        if (matchedInvoice is not null)
+                        {
+                            var balanceDue = Math.Max(0m, matchedInvoice.TotalAmount - matchedInvoice.AmountPaid);
+                            var tx = new PaymentTransaction
+                            {
+                                PgOwnerId = matchedInvoice.PgOwnerId,
+                                PropertyId = matchedInvoice.PropertyId,
+                                InvoiceId = matchedInvoice.Id,
+                                Amount = balanceDue > 0 ? balanceDue : matchedInvoice.TotalAmount,
+                                PaymentMode = PaymentMode.Upi,
+                                PaymentMethod = "DirectUpi",
+                                VerificationStatus = "ScreenshotReceived",
+                                ApprovalStatus = PaymentApprovalStatus.PendingApproval,
+                                ProofScreenshotUrl = screenshotUrl,
+                                ScreenshotImageUrl = screenshotUrl,
+                                ScreenshotReceivedAt = nowOffset,
+                                PaidAt = DateTime.UtcNow
+                            };
+                            _db.PaymentTransactions.Add(tx);
+                            matchedInvoice.PaymentMethod = "DirectUpi";
+                            matchedInvoice.VerificationStatus = "ScreenshotReceived";
+                            await _db.SaveChangesAsync(cancellationToken);
+                            processedCount++;
+                        }
+                    }
+                }
+            }
+        }
+
+        return Ok(new { status = "ok", processedCount });
+    }
+
+    private static string ExtractLast10Digits(string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone)) return string.Empty;
+        var digits = new string(phone.Where(char.IsDigit).ToArray());
+        return digits.Length > 10 ? digits[^10..] : digits;
+    }
 }

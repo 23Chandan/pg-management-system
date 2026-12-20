@@ -263,6 +263,31 @@ public partial class InvoicePdfService : IInvoicePdfService
                                 });
                         });
 
+                    // 4b. Deposit Policy Notice (from PropertyPaymentSettings)
+                    var ps = invoice.Property?.PaymentSettings;
+                    var policyLabel = ps?.DepositRefundPolicy switch
+                    {
+                        "NonRefundable" => "Non-Refundable",
+                        "PartiallyRefundable" => "Partially Refundable",
+                        _ => "Refundable"
+                    };
+                    var policyText = !string.IsNullOrWhiteSpace(ps?.DepositPolicyNote)
+                        ? $"{policyLabel}: {ps.DepositPolicyNote.Trim()}"
+                        : $"Deposit Policy: {policyLabel}";
+
+                    col.Item()
+                        .PaddingHorizontal(14)
+                        .PaddingBottom(8)
+                        .Container()
+                        .Background("#F8FAFC")
+                        .Border(0.5f)
+                        .BorderColor(DividerColor)
+                        .PaddingHorizontal(8)
+                        .PaddingVertical(5)
+                        .Text($"Policy: {policyText}")
+                        .FontSize(7f)
+                        .FontColor(MutedText);
+
                     // 5. Minimal Footer (NO SaaS branding) + QR Code
                     col.Item()
                         .PaddingHorizontal(14)

@@ -466,6 +466,90 @@
             creditEl.textContent = `-${formatInr(creditApplied)}`;
         }
 
+        const psMap = window.PGMS_PAYMENT_SETTINGS || {};
+        const ps = state.propertyId ? (psMap[String(state.propertyId)] || psMap[Number(state.propertyId)] || null) : null;
+        const policyEl = document.getElementById('onbDepositPolicyBadge');
+        const step2PolicyEl = document.getElementById('onbStep2PolicyBadge');
+        if (ps) {
+            const label = ps.depositRefundPolicy === 'NonRefundable'
+                ? 'Non-Refundable'
+                : (ps.depositRefundPolicy === 'PartiallyRefundable' ? 'Partially Refundable' : 'Refundable');
+            const policyHtml = `<i class="bi bi-shield-check text-primary me-1"></i><strong>Policy (${label}):</strong> ${escapeHtml(ps.depositPolicyNote || label)}`;
+            if (policyEl) {
+                policyEl.innerHTML = policyHtml;
+                policyEl.classList.remove('d-none');
+            }
+            if (step2PolicyEl) {
+                step2PolicyEl.innerHTML = policyHtml;
+                step2PolicyEl.classList.remove('d-none');
+            }
+        } else {
+            if (policyEl) policyEl.classList.add('d-none');
+            if (step2PolicyEl) step2PolicyEl.classList.add('d-none');
+        }
+
+        if (manualPaymentModeSelect) {
+            const cashfreeOpt = manualPaymentModeSelect.querySelector('[data-setting-mode="Cashfree"]');
+            const upiOpt = manualPaymentModeSelect.querySelector('[data-setting-mode="DirectUpi"]');
+            const cashOpt = manualPaymentModeSelect.querySelector('[data-setting-mode="Cash"]');
+
+            const allowCashfree = ps ? Boolean(ps.enableCashfree) : true;
+            const allowUpi = ps ? Boolean(ps.enableDirectUpi) : false;
+            const allowCash = ps ? Boolean(ps.enableCash) : true;
+
+            if (cashfreeOpt) { cashfreeOpt.hidden = !allowCashfree; cashfreeOpt.disabled = !allowCashfree; }
+            if (upiOpt) { upiOpt.hidden = !allowUpi; upiOpt.disabled = !allowUpi; }
+            if (cashOpt) { cashOpt.hidden = !allowCash; cashOpt.disabled = !allowCash; }
+
+            const selectedOpt = manualPaymentModeSelect.options[manualPaymentModeSelect.selectedIndex];
+            if (selectedOpt && selectedOpt.disabled) {
+                manualPaymentModeSelect.value = 'NotPaid';
+            }
+
+            const methodInput = document.getElementById('onbPaymentMethodInput');
+            const val = manualPaymentModeSelect.value;
+            if (methodInput) {
+                methodInput.value = val === 'Cashfree'
+                    ? 'Cashfree'
+                    : (val === 'Upi' ? 'DirectUpi' : (val === 'Cash' ? 'Cash' : (allowCashfree ? 'Cashfree' : (allowUpi ? 'DirectUpi' : 'Cash'))));
+            }
+
+            const onbUpiBox = document.getElementById('onbDirectUpiBox');
+            const isUpiSel = val === 'Upi';
+            if (onbUpiBox) {
+                onbUpiBox.classList.toggle('d-none', !isUpiSel);
+                if (isUpiSel && ps) {
+                    const qr = document.getElementById('onbUpiQrImg');
+                    if (qr) {
+                        qr.src = ps.upiQrImageUrl || '';
+                        qr.classList.toggle('d-none', !ps.upiQrImageUrl);
+                    }
+                    const idEl = document.getElementById('onbUpiId');
+                    if (idEl) idEl.textContent = ps.upiId || 'Not configured';
+                    const mobEl = document.getElementById('onbUpiMobile');
+                    if (mobEl) mobEl.textContent = ps.upiMobileNumber || '-';
+                    const bankEl = document.getElementById('onbUpiBankName');
+                    if (bankEl) bankEl.textContent = ps.bankAccountHolderName || 'Not configured';
+                    const copyUpiBtn = document.getElementById('onbCopyUpiBtn');
+                    if (copyUpiBtn) copyUpiBtn.setAttribute('data-copy-text', ps.upiId || '');
+                    const dlEl = document.getElementById('onbUpiDeepLink');
+                    if (dlEl) {
+                        if (ps.upiId) {
+                            dlEl.href = `upi://pay?pa=${encodeURIComponent(ps.upiId)}&pn=${encodeURIComponent(ps.bankAccountHolderName || ps.propertyName || 'PG')}&am=${encodeURIComponent(total.toFixed(2))}&cu=INR`;
+                            dlEl.classList.remove('d-none');
+                        } else {
+                            dlEl.classList.add('d-none');
+                        }
+                    }
+                }
+            }
+            const awaitingCheck = document.getElementById('onbAwaitingScreenshotCheck');
+            if (paymentRefWrap) {
+                const showRef = val === 'Cash' || (val === 'Upi' && (!awaitingCheck || !awaitingCheck.checked));
+                paymentRefWrap.classList.toggle('d-none', !showRef);
+            }
+        }
+
         const annHint = document.getElementById('cycleAnniversaryHint');
         if (annHint) {
             annHint.textContent = `e.g., Pay monthly on day ${checkIn.getDate()}`;
@@ -574,6 +658,23 @@
         renderBedGrid();
     };
 
+    const fetchPropertyPaymentSettings = async (pid) => {
+        if (!pid) return;
+        try {
+            const resp = await fetch(`/ops/properties/${encodeURIComponent(pid)}/payment-settings`, {
+                headers: { 'Accept': 'application/json' }
+            });
+            if (resp.ok) {
+                const psData = await resp.json();
+                window.PGMS_PAYMENT_SETTINGS = window.PGMS_PAYMENT_SETTINGS || {};
+                window.PGMS_PAYMENT_SETTINGS[String(pid)] = psData;
+                updateSummary();
+            }
+        } catch {
+            // Keep cached payment settings on network failure
+        }
+    };
+
     // Event bindings
     propSelect?.addEventListener('change', () => {
         state.propertyId = Number(propSelect.value || 0);
@@ -581,6 +682,7 @@
         selectDefaultFloorAndUnit();
         renderFloorTabs();
         autoPickFirstFreeBed();
+        fetchPropertyPaymentSettings(state.propertyId);
     });
 
     floorTabsEl?.addEventListener('click', (e) => {
@@ -736,6 +838,32 @@
             }
         });
     });
+
+    if (manualPaymentModeSelect) {
+        manualPaymentModeSelect.addEventListener('change', updateSummary);
+    }
+    const awaitingScreenshotEl = document.getElementById('onbAwaitingScreenshotCheck');
+    if (awaitingScreenshotEl) {
+        awaitingScreenshotEl.addEventListener('change', updateSummary);
+    }
+    const copyUpiBtnEl = document.getElementById('onbCopyUpiBtn');
+    if (copyUpiBtnEl) {
+        copyUpiBtnEl.addEventListener('click', async () => {
+            const text = copyUpiBtnEl.getAttribute('data-copy-text') || '';
+            if (!text) return;
+            try {
+                await navigator.clipboard.writeText(text);
+                const prev = copyUpiBtnEl.innerHTML;
+                copyUpiBtnEl.innerHTML = '<i class="bi bi-check2 text-success"></i>';
+                setTimeout(() => { copyUpiBtnEl.innerHTML = prev; }, 1500);
+            } catch {
+                window.prompt('Copy UPI ID:', text);
+            }
+        });
+    }
+    if (state.propertyId) {
+        fetchPropertyPaymentSettings(state.propertyId);
+    }
 
     // Initialize defaults (and honour URL pre-selection from Visual Bed Map drawer)
     if (checkInInput && !checkInInput.value) {

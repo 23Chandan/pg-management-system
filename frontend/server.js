@@ -140,6 +140,28 @@ app.get('/health', (req, res) => {
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use(cookieParser());
+app.get(['/uploads/upi-qr/:file', '/uploads/payment-screenshots/:file'], async (req, res) => {
+    const axios = require('axios');
+    const { API_BASE_URL } = require('./services/apiClient');
+    const safeFile = path.basename(req.params.file || '');
+    const folder = req.path.includes('/upi-qr/') ? 'upi-qr' : 'payment-screenshots';
+    if (!safeFile || !/^[a-zA-Z0-9._-]+$/.test(safeFile)) {
+        return res.status(400).end();
+    }
+    try {
+        const upstream = await axios.get(`${API_BASE_URL}/uploads/${folder}/${safeFile}`, {
+            responseType: 'stream',
+            timeout: 15000
+        });
+        if (upstream.headers['content-type']) {
+            res.setHeader('Content-Type', upstream.headers['content-type']);
+        }
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        upstream.data.pipe(res);
+    } catch {
+        res.status(404).end();
+    }
+});
 app.use('/uploads', (req, res) => res.status(404).end());
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore' }));
 

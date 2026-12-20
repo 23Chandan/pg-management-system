@@ -54,6 +54,15 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("PaymentMode")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -73,6 +82,11 @@ namespace PgManagement.Api.Migrations
                     b.Property<decimal>("TokenAmount")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.HasKey("Id");
 
@@ -1059,6 +1073,11 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("PaymentMode")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1084,12 +1103,34 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("ScreenshotImageUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("ScreenshotReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("TransactionId")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UtrReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("VerifiedByUserId")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -1140,6 +1181,11 @@ namespace PgManagement.Api.Migrations
                     b.Property<DateTime>("PaidAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("PaymentMode")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1165,6 +1211,28 @@ namespace PgManagement.Api.Migrations
                     b.Property<int?>("ReviewedByUserId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ScreenshotImageUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("ScreenshotReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UtrReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("VerifiedByUserId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ApprovalStatus");
@@ -1174,6 +1242,8 @@ namespace PgManagement.Api.Migrations
                     b.HasIndex("PropertyId");
 
                     b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("VerificationStatus");
 
                     b.HasIndex("PgOwnerId", "PropertyId");
 
@@ -1434,6 +1504,67 @@ namespace PgManagement.Api.Migrations
                     b.ToTable("PropertyNotices", (string)null);
                 });
 
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.PropertyPaymentSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BankAccountHolderName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("DepositPolicyNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("DepositRefundPolicy")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("EnableCash")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("EnableCashfree")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("EnableDirectUpi")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpiId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("UpiMobileNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("UpiQrImageUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyId")
+                        .IsUnique();
+
+                    b.HasIndex("PgOwnerId", "PropertyId");
+
+                    b.ToTable("PropertyPaymentSettings", (string)null);
+                });
+
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.RentInvoice", b =>
                 {
                     b.Property<int>("Id")
@@ -1485,6 +1616,10 @@ namespace PgManagement.Api.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<int>("PgOwnerId")
                         .HasColumnType("integer");
 
@@ -1502,6 +1637,10 @@ namespace PgManagement.Api.Migrations
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("VerificationStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.HasKey("Id");
 
@@ -2296,6 +2435,25 @@ namespace PgManagement.Api.Migrations
                     b.Navigation("Property");
                 });
 
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.PropertyPaymentSettings", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithOne("PaymentSettings")
+                        .HasForeignKey("PgManagement.Api.Domain.Entities.PropertyPaymentSettings", "PropertyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+                });
+
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.RentInvoice", b =>
                 {
                     b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
@@ -2463,6 +2621,8 @@ namespace PgManagement.Api.Migrations
                     b.Navigation("MaintenanceComplaints");
 
                     b.Navigation("ManagerAssignments");
+
+                    b.Navigation("PaymentSettings");
 
                     b.Navigation("PaymentTransactions");
 

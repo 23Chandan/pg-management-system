@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PgManagement.Api.Data;
 using PgManagement.Api.Domain.Entities;
+using PgManagement.Api.Domain.Enums;
 using PgManagement.Api.DTOs;
 using PgManagement.Api.Services;
 
@@ -15,15 +16,24 @@ public class PaymentsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ICashfreeService _cashfreeService;
     private readonly IGuestOnboardingService _onboardingService;
+    private readonly ITenantContext _tenantContext;
+    private readonly IInvoiceReceiptService _invoiceReceiptService;
+    private readonly IWhatsAppService _whatsAppService;
 
     public PaymentsController(
         AppDbContext db,
         ICashfreeService cashfreeService,
-        IGuestOnboardingService onboardingService)
+        IGuestOnboardingService onboardingService,
+        ITenantContext tenantContext,
+        IInvoiceReceiptService invoiceReceiptService,
+        IWhatsAppService whatsAppService)
     {
         _db = db;
         _cashfreeService = cashfreeService;
         _onboardingService = onboardingService;
+        _tenantContext = tenantContext;
+        _invoiceReceiptService = invoiceReceiptService;
+        _whatsAppService = whatsAppService;
     }
 
     [HttpGet("cashfree/verify/{orderId}")]
@@ -152,6 +162,244 @@ public class PaymentsController : ControllerBase
         }
 
         return null;
+    }
+
+    public record VerifyScreenshotRequest(string? UtrReference = null, string? SourceType = null);
+    public record RejectScreenshotRequest(string? Reason = null, string? SourceType = null);
+
+    [HttpPost("{id:int}/verify-screenshot")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<IActionResult> VerifyScreenshot(
+        int id,
+        [FromBody] VerifyScreenshotRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var sourceType = request?.SourceType?.Trim();
+        var utr = string.IsNullOrWhiteSpace(request?.UtrReference) ? null : request!.UtrReference!.Trim();
+        var now = DateTime.UtcNow;
+        var nowOffset = DateTimeOffset.UtcNow;
+
+        if (!string.Equals(sourceType, "PaymentTransaction", StringComparison.OrdinalIgnoreCase))
+        {
+            var op = await _db.OnboardingPayments
+                .Include(p => p.Property)
+                    .ThenInclude(prop => prop.PaymentSettings)
+                .Include(p => p.AdvanceBooking)
+                    .ThenInclude(b => b!.Bed)
+                .Include(p => p.GuestStay)
+                    .ThenInclude(s => s!.Bed)
+                .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+            if (op is not null)
+            {
+                op.PaymentStatus = OnboardingPaymentStatus.Paid;
+                op.VerificationStatus = "Paid";
+                op.UtrReference = utr ?? op.UtrReference;
+                op.TransactionId = op.UtrReference ?? op.TransactionId ?? $"UPI_{op.Id}_{nowOffset.ToUnixTimeSeconds()}";
+                op.VerifiedByUserId = _tenantContext.CurrentUserId;
+                op.VerifiedAt = nowOffset;
+                op.PaidDate ??= now;
+                op.UpdatedAt = now;
+
+                if (op.AdvanceBooking is not null)
+                {
+                    op.AdvanceBooking.PaymentStatus = AdvancePaymentStatus.Paid;
+                    op.AdvanceBooking.BookingStatus = BookingStatus.Confirmed;
+                    op.AdvanceBooking.VerificationStatus = "Paid";
+                    if (op.AdvanceBooking.Bed is not null && op.AdvanceBooking.Bed.Status == BedStatus.Vacant)
+                    {
+                        op.AdvanceBooking.Bed.Status = BedStatus.Reserved;
+                    }
+                }
+
+                if (op.GuestStay is not null)
+                {
+                    op.GuestStay.StayStatus = GuestStayStatus.Active;
+                    op.GuestStay.IsActive = true;
+                    if (op.GuestStay.Bed is not null)
+                    {
+                        op.GuestStay.Bed.Status = BedStatus.Occupied;
+                    }
+                }
+
+                await _db.SaveChangesAsync(cancellationToken);
+
+                // If linked to an invoice, mark paid & auto-send PDF receipt
+                ReceiptLinksResult? receiptResult = null;
+                if (op.GuestStayId.HasValue)
+                {
+                    var linkedInv = await _db.RentInvoices
+                        .Include(i => i.Property)
+                            .ThenInclude(p => p.PaymentSettings)
+                        .Include(i => i.Stay)
+                            .ThenInclude(s => s.GuestUser)
+                        .Include(i => i.Stay)
+                            .ThenInclude(s => s.Bed)
+                                .ThenInclude(b => b!.Unit)
+                                    .ThenInclude(u => u.Floor)
+                        .Include(i => i.PaymentTransactions)
+                        .Where(i => i.StayId == op.GuestStayId.Value)
+                        .OrderBy(i => i.DueDate)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    if (linkedInv is not null)
+                    {
+                        linkedInv.AmountPaid = Math.Max(linkedInv.AmountPaid, linkedInv.TotalAmount);
+                        linkedInv.Status = InvoiceStatus.Paid;
+                        linkedInv.VerificationStatus = "Paid";
+                        await _db.SaveChangesAsync(cancellationToken);
+                        receiptResult = await _invoiceReceiptService.TrySendPaymentReceiptAsync(linkedInv, null, cancellationToken);
+                    }
+                }
+
+                if (receiptResult is null && !string.IsNullOrWhiteSpace(op.GuestPhone))
+                {
+                    var msg = $"Hello {op.GuestName}, your payment of INR {op.Amount:N2} for {op.Property?.Name ?? "PG"} has been verified and marked PAID. Thank you!";
+                    await _whatsAppService.SendTextMessageAsync(op.GuestPhone, msg, allowTemplateFallback: true, cancellationToken: cancellationToken);
+                }
+
+                return Ok(new
+                {
+                    status = "paid",
+                    sourceType = "OnboardingPayment",
+                    id = op.Id,
+                    verificationStatus = op.VerificationStatus,
+                    receiptPdfUrl = receiptResult?.ReceiptPdfUrl,
+                    whatsappReceiptUrl = receiptResult?.WhatsappReceiptUrl
+                });
+            }
+        }
+
+        var tx = await _db.PaymentTransactions
+            .Include(t => t.Invoice)
+                .ThenInclude(i => i.Property)
+                    .ThenInclude(p => p.PaymentSettings)
+            .Include(t => t.Invoice)
+                .ThenInclude(i => i.Stay)
+                    .ThenInclude(s => s.GuestUser)
+            .Include(t => t.Invoice)
+                .ThenInclude(i => i.Stay)
+                    .ThenInclude(s => s.Bed)
+                        .ThenInclude(b => b!.Unit)
+                            .ThenInclude(u => u.Floor)
+            .Include(t => t.Invoice)
+                .ThenInclude(i => i.PaymentTransactions)
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+        if (tx is null)
+        {
+            return NotFound(new { message = "Payment record not found." });
+        }
+
+        tx.ApprovalStatus = PaymentApprovalStatus.Approved;
+        tx.VerificationStatus = "Paid";
+        tx.UtrReference = utr ?? tx.UtrReference;
+        tx.GatewayPaymentId = tx.UtrReference ?? tx.GatewayPaymentId ?? $"UPI_{tx.Id}_{nowOffset.ToUnixTimeSeconds()}";
+        tx.VerifiedByUserId = _tenantContext.CurrentUserId;
+        tx.ReviewedByUserId = _tenantContext.CurrentUserId;
+        tx.VerifiedAt = nowOffset;
+        tx.ReviewedAt = now;
+
+        var invoice = tx.Invoice;
+        invoice.AmountPaid = Math.Min(invoice.TotalAmount, invoice.AmountPaid + tx.Amount);
+        invoice.Status = invoice.AmountPaid >= invoice.TotalAmount ? InvoiceStatus.Paid : InvoiceStatus.Partial;
+        invoice.VerificationStatus = invoice.Status == InvoiceStatus.Paid ? "Paid" : "Partial";
+
+        if (invoice.Stay is not null && invoice.Stay.StayStatus == GuestStayStatus.PendingVerification)
+        {
+            invoice.Stay.StayStatus = GuestStayStatus.Active;
+            invoice.Stay.IsActive = true;
+            if (invoice.Stay.Bed is not null)
+            {
+                invoice.Stay.Bed.Status = BedStatus.Occupied;
+            }
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var receipt = await _invoiceReceiptService.TrySendPaymentReceiptAsync(invoice, null, cancellationToken);
+
+        return Ok(new
+        {
+            status = "paid",
+            sourceType = "PaymentTransaction",
+            id = tx.Id,
+            invoiceId = invoice.Id,
+            verificationStatus = tx.VerificationStatus,
+            receiptPdfUrl = receipt.ReceiptPdfUrl,
+            whatsappReceiptUrl = receipt.WhatsappReceiptUrl
+        });
+    }
+
+    [HttpPost("{id:int}/reject-screenshot")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<IActionResult> RejectScreenshot(
+        int id,
+        [FromBody] RejectScreenshotRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var sourceType = request?.SourceType?.Trim();
+        var reason = string.IsNullOrWhiteSpace(request?.Reason)
+            ? "Screenshot could not be verified. Please share a clearer payment screenshot."
+            : request!.Reason!.Trim();
+
+        if (!string.Equals(sourceType, "PaymentTransaction", StringComparison.OrdinalIgnoreCase))
+        {
+            var op = await _db.OnboardingPayments
+                .Include(p => p.Property)
+                .Include(p => p.AdvanceBooking)
+                .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+            if (op is not null)
+            {
+                op.VerificationStatus = "AwaitingScreenshot";
+                op.UpdatedAt = DateTime.UtcNow;
+                if (op.AdvanceBooking is not null)
+                {
+                    op.AdvanceBooking.VerificationStatus = "AwaitingScreenshot";
+                }
+                await _db.SaveChangesAsync(cancellationToken);
+
+                if (!string.IsNullOrWhiteSpace(op.GuestPhone))
+                {
+                    var reply = $"Hello {op.GuestName}, we could not verify your payment screenshot for {op.Property?.Name ?? "PG"} (INR {op.Amount:N2}). Reason: {reason}. Please share a clearer payment screenshot in this same WhatsApp chat.";
+                    await _whatsAppService.SendTextMessageAsync(op.GuestPhone, reply, allowTemplateFallback: true, cancellationToken: cancellationToken);
+                }
+
+                return Ok(new { status = "rejected", verificationStatus = op.VerificationStatus, sourceType = "OnboardingPayment", id = op.Id });
+            }
+        }
+
+        var tx = await _db.PaymentTransactions
+            .Include(t => t.Invoice)
+                .ThenInclude(i => i.Property)
+            .Include(t => t.Invoice)
+                .ThenInclude(i => i.Stay)
+                    .ThenInclude(s => s.GuestUser)
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+        if (tx is null)
+        {
+            return NotFound(new { message = "Payment record not found." });
+        }
+
+        tx.ApprovalStatus = PaymentApprovalStatus.Rejected;
+        tx.VerificationStatus = "AwaitingScreenshot";
+        tx.RejectionReason = reason;
+        tx.ReviewedByUserId = _tenantContext.CurrentUserId;
+        tx.ReviewedAt = DateTime.UtcNow;
+        tx.Invoice.VerificationStatus = "AwaitingScreenshot";
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var guestPhone = tx.Invoice?.Stay?.GuestUser?.Phone;
+        var guestName = tx.Invoice?.Stay?.GuestUser?.FullName ?? "Guest";
+        if (!string.IsNullOrWhiteSpace(guestPhone))
+        {
+            var reply = $"Hello {guestName}, we could not verify your payment screenshot for {tx.Invoice?.Property?.Name ?? "PG"} (INR {tx.Amount:N2}). Reason: {reason}. Please share a clearer payment screenshot in this same WhatsApp chat.";
+            await _whatsAppService.SendTextMessageAsync(guestPhone, reply, allowTemplateFallback: true, cancellationToken: cancellationToken);
+        }
+
+        return Ok(new { status = "rejected", verificationStatus = tx.VerificationStatus, sourceType = "PaymentTransaction", id = tx.Id });
     }
 
     internal static int? TryParseInvoiceIdFromOrderId(string? orderId)

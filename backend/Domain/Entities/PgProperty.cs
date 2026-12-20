@@ -27,6 +27,7 @@ public class PgProperty
 
     // Navigation properties
     public User Owner { get; set; } = null!;
+    public PropertyPaymentSettings? PaymentSettings { get; set; }
     public ICollection<ManagerAssignment> ManagerAssignments { get; set; } = new List<ManagerAssignment>();
     public ICollection<PropertyAmenity> PropertyAmenities { get; set; } = new List<PropertyAmenity>();
     public ICollection<PropertyImage> Images { get; set; } = new List<PropertyImage>();

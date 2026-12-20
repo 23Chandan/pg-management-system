@@ -15,6 +15,9 @@ public class AdvanceBooking : ITenantEntity
     public OnboardingPaymentMode PaymentMode { get; set; } = OnboardingPaymentMode.Cash;
     public AdvancePaymentStatus PaymentStatus { get; set; } = AdvancePaymentStatus.Pending;
     public BookingStatus BookingStatus { get; set; } = BookingStatus.Pending;
+    public string PaymentMethod { get; set; } = "Cash";
+    public string VerificationStatus { get; set; } = "Pending";
+    public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     // Navigation properties

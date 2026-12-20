@@ -76,17 +76,23 @@ public class OnboardingPaymentService : IOnboardingPaymentService
     private readonly AppDbContext _db;
     private readonly ICashfreeService _cashfreeService;
     private readonly IWhatsAppService _whatsAppService;
+    private readonly IWhatsAppNotificationService _whatsAppNotificationService;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<OnboardingPaymentService> _logger;
 
     public OnboardingPaymentService(
         AppDbContext db,
         ICashfreeService cashfreeService,
         IWhatsAppService whatsAppService,
+        IWhatsAppNotificationService whatsAppNotificationService,
+        IConfiguration configuration,
         ILogger<OnboardingPaymentService> logger)
     {
         _db = db;
         _cashfreeService = cashfreeService;
         _whatsAppService = whatsAppService;
+        _whatsAppNotificationService = whatsAppNotificationService;
+        _configuration = configuration;
         _logger = logger;
     }
 
@@ -262,12 +268,54 @@ public class OnboardingPaymentService : IOnboardingPaymentService
         OnboardingPayment payment,
         CancellationToken cancellationToken = default)
     {
-        if (payment.PaymentMode != OnboardingPaymentMode.Online ||
-            string.IsNullOrWhiteSpace(payment.PaymentLink))
+        var property = await _db.PgProperties
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == payment.PropertyId, cancellationToken);
+
+        var settings = await _db.PropertyPaymentSettings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.PropertyId == payment.PropertyId, cancellationToken);
+
+        var useCashfree = settings?.EnableCashfree ?? true;
+        if (useCashfree && string.IsNullOrWhiteSpace(payment.PaymentLink))
         {
             return new WhatsAppDispatchResponseDto(
                 false, false, null, null, null, false, null,
                 "Payment does not have an Online Cashfree link.", string.Empty);
+        }
+
+        if (property is not null)
+        {
+            var roomBed = BuildUnitInfo(payment);
+            var publicBaseUrl = (_configuration["App:FrontendUrl"] ?? _configuration["FRONTEND_URL"] ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault();
+
+            var exclusiveResult = await _whatsAppNotificationService.SendExclusivePaymentRequestAsync(
+                property,
+                settings,
+                payment.GuestPhone,
+                payment.GuestName,
+                string.IsNullOrWhiteSpace(roomBed) ? "Assigned Bed" : roomBed,
+                payment.Amount,
+                payment.PaymentLink,
+                publicBaseUrl,
+                cancellationToken);
+
+            return new WhatsAppDispatchResponseDto(
+                exclusiveResult.Success,
+                exclusiveResult.Simulated,
+                exclusiveResult.NormalizedPhone,
+                exclusiveResult.HttpStatusCode,
+                exclusiveResult.ExternalId,
+                exclusiveResult.UsedTemplateFallback,
+                exclusiveResult.MetaErrorCode,
+                exclusiveResult.ErrorMessage,
+                string.Empty,
+                exclusiveResult.WhatsAppShareUrl,
+                exclusiveResult.Provider);
         }
 
         var purpose = FormatPurpose(payment.PaymentType);

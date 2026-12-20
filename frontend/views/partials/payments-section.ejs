@@ -1,9 +1,14 @@
 <%
-    const payList = Array.isArray(onboardingPayments) ? onboardingPayments : [];
-    const paidCount = payList.filter(p => p.paymentStatus === 'Paid').length;
-    const paidTotal = payList.filter(p => p.paymentStatus === 'Paid').reduce((s, p) => s + Number(p.amount || 0), 0);
-    const pendingOnlineCount = payList.filter(p => p.paymentMode === 'Online' && p.paymentStatus === 'Pending').length;
-    const pendingCashCount = payList.filter(p => p.paymentMode === 'Cash' && p.paymentStatus === 'Pending').length;
+    const rawPayList = Array.isArray(onboardingPayments) ? onboardingPayments : [];
+    const pendingVerificationCount = rawPayList.filter(p => p.verificationStatus === 'ScreenshotReceived').length;
+    const onlyPendingVerification = (filters && filters.payStatus === 'PendingVerification');
+    const payList = onlyPendingVerification
+        ? rawPayList.filter(p => p.verificationStatus === 'ScreenshotReceived')
+        : rawPayList;
+    const paidCount = rawPayList.filter(p => p.paymentStatus === 'Paid').length;
+    const paidTotal = rawPayList.filter(p => p.paymentStatus === 'Paid').reduce((s, p) => s + Number(p.amount || 0), 0);
+    const pendingOnlineCount = rawPayList.filter(p => p.paymentMode === 'Online' && p.paymentStatus === 'Pending').length;
+    const pendingCashCount = rawPayList.filter(p => p.paymentMode === 'Cash' && p.paymentStatus === 'Pending').length;
     const pendingTotalCount = pendingOnlineCount + pendingCashCount;
     const formatType = (t) => t === 'AdvanceBooking' ? 'Advance Booking' : 'Registration';
     const normalizeWaPhone = (raw) => {
@@ -60,6 +65,7 @@
             <label class="form-label small fw-semibold mb-1">Status</label>
             <select name="payStatus" class="form-select form-select-sm">
                 <option value="">All</option>
+                <option value="PendingVerification" <%= filters.payStatus === 'PendingVerification' ? 'selected' : '' %>>Pending Verification (<%= pendingVerificationCount %>)</option>
                 <option value="Paid" <%= filters.payStatus === 'Paid' ? 'selected' : '' %>>Paid</option>
                 <option value="Pending" <%= filters.payStatus === 'Pending' ? 'selected' : '' %>>Pending</option>
             </select>
@@ -98,6 +104,11 @@
             <% } %>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            <a href="<%= basePath %>?tab=payments&payStatus=<%= onlyPendingVerification ? '' : 'PendingVerification' %><%= filters.propertyId ? `&propertyId=${filters.propertyId}` : '' %>"
+               class="btn btn-sm <%= onlyPendingVerification ? 'btn-warning fw-semibold' : 'btn-outline-warning' %>">
+                <i class="bi bi-image-alt me-1"></i>Pending Verification
+                <span class="badge bg-dark text-white ms-1"><%= pendingVerificationCount %></span>
+            </a>
             <button type="button" class="btn btn-outline-success btn-sm" data-bs-toggle="modal" data-bs-target="#testWhatsAppModal">
                 <i class="bi bi-whatsapp me-1"></i>Send Test WhatsApp
             </button>
@@ -136,6 +147,20 @@
                         <strong class="fs-6">&#8377;<%= Number(p.amount).toFixed(2) %></strong>
                     </div>
                     <div class="d-flex flex-wrap gap-2">
+                        <% if (p.verificationStatus === 'ScreenshotReceived') { %>
+                            <button type="button" class="btn btn-warning btn-sm fw-semibold flex-fill"
+                                data-bs-toggle="modal" data-bs-target="#screenshotVerifyModal"
+                                data-payment-id="<%= p.id %>"
+                                data-source-type="OnboardingPayment"
+                                data-property-id="<%= p.propertyId %>"
+                                data-guest-name="<%= p.guestName %>"
+                                data-room-bed="<%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : p.propertyName %>"
+                                data-amount="<%= Number(p.amount).toFixed(2) %>"
+                                data-screenshot-url="<%= p.screenshotImageUrl || '' %>"
+                                data-utr="<%= p.utrReference || '' %>">
+                                <i class="bi bi-image-alt me-1"></i>Review Screenshot
+                            </button>
+                        <% } %>
                         <% if (p.paymentStatus === 'Pending') { %>
                             <% if (p.paymentMode === 'Online') { %>
                                 <form method="POST" action="/ops/onboarding-payments/<%= p.id %>/verify" class="m-0 flex-fill">
@@ -244,6 +269,20 @@
                             </td>
                             <td class="text-end">
                                 <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                    <% if (p.verificationStatus === 'ScreenshotReceived') { %>
+                                        <button type="button" class="btn btn-warning btn-sm fw-semibold"
+                                            data-bs-toggle="modal" data-bs-target="#screenshotVerifyModal"
+                                            data-payment-id="<%= p.id %>"
+                                            data-source-type="OnboardingPayment"
+                                            data-property-id="<%= p.propertyId %>"
+                                            data-guest-name="<%= p.guestName %>"
+                                            data-room-bed="<%= p.bedLabel ? `Room ${p.roomNumber || '-'} · ${p.bedLabel}` : p.propertyName %>"
+                                            data-amount="<%= Number(p.amount).toFixed(2) %>"
+                                            data-screenshot-url="<%= p.screenshotImageUrl || '' %>"
+                                            data-utr="<%= p.utrReference || '' %>">
+                                            <i class="bi bi-image-alt me-1"></i>Review Screenshot
+                                        </button>
+                                    <% } %>
                                     <% if (p.paymentStatus === 'Pending') { %>
                                         <%
                                             const waDigits = normalizeWaPhone(p.guestPhone);

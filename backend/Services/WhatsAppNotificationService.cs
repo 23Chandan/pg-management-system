@@ -49,6 +49,35 @@ public interface IWhatsAppNotificationService
         string fileName,
         string? caption = null,
         CancellationToken cancellationToken = default);
+
+    Task<NotificationDeliveryResult> SendExclusivePaymentRequestAsync(
+        Domain.Entities.PgProperty property,
+        Domain.Entities.PropertyPaymentSettings? settings,
+        string guestPhone,
+        string guestName,
+        string roomBedLabel,
+        decimal amount,
+        string? cashfreePaymentLink,
+        string? publicBaseUrl = null,
+        CancellationToken cancellationToken = default);
+
+    Task<(byte[] Bytes, string ContentType)?> DownloadMediaAsync(
+        string mediaId,
+        CancellationToken cancellationToken = default);
+
+    Task<NotificationDeliveryResult> SendOverduePaymentReminderAsync(
+        Domain.Entities.PgProperty property,
+        Domain.Entities.PropertyPaymentSettings? settings,
+        string guestPhone,
+        string guestFullName,
+        string roomBedLabel,
+        DateOnly dueDate,
+        decimal baseDuesExcludingLateFee,
+        decimal lateFee,
+        decimal totalPayable,
+        string? cashfreePaymentLink,
+        string? publicBaseUrl = null,
+        CancellationToken cancellationToken = default);
 }
 
 public partial class WhatsAppNotificationService : IWhatsAppNotificationService
@@ -250,12 +279,29 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             : dueDate.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
     }
 
-    public async Task<NotificationDeliveryResult> SendTemplateMessageAsync(
+    public Task<NotificationDeliveryResult> SendTemplateMessageAsync(
         string recipientPhone,
         string templateName,
         string? languageCode = null,
         IReadOnlyList<string>? bodyParameters = null,
         string? buttonUrlParameter = null,
+        CancellationToken cancellationToken = default) =>
+        SendTemplateMessageInternalAsync(
+            recipientPhone,
+            templateName,
+            languageCode,
+            bodyParameters,
+            buttonUrlParameter,
+            headerImageUrl: null,
+            cancellationToken);
+
+    private async Task<NotificationDeliveryResult> SendTemplateMessageInternalAsync(
+        string recipientPhone,
+        string templateName,
+        string? languageCode = null,
+        IReadOnlyList<string>? bodyParameters = null,
+        string? buttonUrlParameter = null,
+        string? headerImageUrl = null,
         CancellationToken cancellationToken = default)
     {
         var opts = CurrentOptions;
@@ -325,7 +371,8 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             resolvedTemplate,
             resolvedLang,
             bodyParameters,
-            buttonUrlParameter);
+            buttonUrlParameter,
+            headerImageUrl);
 
         var apiVersion = string.IsNullOrWhiteSpace(opts.ApiVersion) ? "v21.0" : opts.ApiVersion.Trim();
         var phoneNumberId = opts.PhoneNumberId.Trim();
@@ -414,7 +461,8 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
         string templateName,
         string languageCode,
         IReadOnlyList<string>? bodyParameters = null,
-        string? buttonUrlParameter = null)
+        string? buttonUrlParameter = null,
+        string? headerImageUrl = null)
     {
         var isParameterlessTemplate = IsParameterlessTemplate(templateName);
 
@@ -422,6 +470,22 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
 
         if (!isParameterlessTemplate)
         {
+            if (!string.IsNullOrWhiteSpace(headerImageUrl))
+            {
+                components.Add(new
+                {
+                    type = "header",
+                    parameters = new[]
+                    {
+                        new
+                        {
+                            type = "image",
+                            image = new { link = headerImageUrl.Trim() }
+                        }
+                    }
+                });
+            }
+
             if (bodyParameters is { Count: > 0 })
             {
                 components.Add(new
@@ -577,6 +641,306 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             _logger.LogError(ex, "Exception sending Meta WhatsApp document to {Phone}", normalizedPhone);
             return new NotificationDeliveryResult(false, false, null, ex.Message, NormalizedPhone: normalizedPhone, Provider: "MetaCloudApi");
         }
+    }
+
+    public async Task<NotificationDeliveryResult> SendExclusivePaymentRequestAsync(
+        Domain.Entities.PgProperty property,
+        Domain.Entities.PropertyPaymentSettings? settings,
+        string guestPhone,
+        string guestName,
+        string roomBedLabel,
+        decimal amount,
+        string? cashfreePaymentLink,
+        string? publicBaseUrl = null,
+        CancellationToken cancellationToken = default)
+    {
+        var opts = CurrentOptions;
+        var normalizedPhone = NormalizePhoneNumber(guestPhone, opts.DefaultCountryCode);
+        if (string.IsNullOrWhiteSpace(normalizedPhone))
+        {
+            return new NotificationDeliveryResult(false, false, null, "Recipient phone number is empty or invalid.");
+        }
+
+        var safeGuest = string.IsNullOrWhiteSpace(guestName) ? "Guest" : guestName.Trim();
+        var safeProp = string.IsNullOrWhiteSpace(property.Name) ? "PG Property" : property.Name.Trim();
+        var safeRoomBed = string.IsNullOrWhiteSpace(roomBedLabel) ? "Assigned Bed" : roomBedLabel.Trim();
+        var formattedAmount = $"INR {amount:N2}";
+
+        var policyLabel = settings?.DepositRefundPolicy switch
+        {
+            "NonRefundable" => "Non-Refundable",
+            "PartiallyRefundable" => "Partially Refundable",
+            _ => "Refundable"
+        };
+        var policyText = !string.IsNullOrWhiteSpace(settings?.DepositPolicyNote)
+            ? $"{policyLabel}: {settings.DepositPolicyNote.Trim()}"
+            : $"{policyLabel}";
+
+        var useCashfree = settings?.EnableCashfree ?? true;
+        string waMessage;
+        string templateName;
+        IReadOnlyList<string> bodyParams;
+        string? headerImageUrl = null;
+
+        if (useCashfree)
+        {
+            // Exclusive Cashfree routing: ONLY Cashfree link, NO QR / UPI ID / screenshot instructions.
+            templateName = string.IsNullOrWhiteSpace(opts.Templates?.GatewayPaymentLink)
+                ? "pg_gateway_payment_link"
+                : opts.Templates.GatewayPaymentLink.Trim();
+            var link = string.IsNullOrWhiteSpace(cashfreePaymentLink) ? "-" : cashfreePaymentLink.Trim();
+            bodyParams = new[] { safeGuest, safeProp, safeRoomBed, formattedAmount, policyText, link };
+            waMessage =
+                $"Hello {safeGuest}, please complete your payment of {formattedAmount} for {safeProp} ({safeRoomBed}).\n" +
+                $"Deposit Policy: {policyText}\n" +
+                $"Pay securely via Cashfree here: {link}";
+        }
+        else
+        {
+            // Exclusive Direct UPI routing: ONLY UPI QR + UPI ID + UPI Mobile + Exact Banking Name + screenshot verification request.
+            templateName = string.IsNullOrWhiteSpace(opts.Templates?.UpiQrVerification)
+                ? "pg_upi_qr_verification_request"
+                : opts.Templates.UpiQrVerification.Trim();
+            var upiId = string.IsNullOrWhiteSpace(settings?.UpiId) ? "-" : settings.UpiId.Trim();
+            var upiMob = string.IsNullOrWhiteSpace(settings?.UpiMobileNumber) ? "-" : settings.UpiMobileNumber.Trim();
+            var bankName = string.IsNullOrWhiteSpace(settings?.BankAccountHolderName) ? safeProp : settings.BankAccountHolderName.Trim();
+
+            if (!string.IsNullOrWhiteSpace(settings?.UpiQrImageUrl))
+            {
+                var qrPath = settings.UpiQrImageUrl.Trim();
+                headerImageUrl = qrPath.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                    ? qrPath
+                    : (!string.IsNullOrWhiteSpace(publicBaseUrl) ? $"{publicBaseUrl.TrimEnd('/')}{qrPath}" : null);
+            }
+
+            bodyParams = new[] { safeGuest, safeProp, safeRoomBed, formattedAmount, policyText, upiId, upiMob, bankName };
+            waMessage =
+                $"Hello {safeGuest}, please pay {formattedAmount} for {safeProp} ({safeRoomBed}) via Direct UPI.\n" +
+                $"Deposit Policy: {policyText}\n" +
+                $"UPI ID: {upiId}\n" +
+                $"UPI Mobile: {upiMob}\n" +
+                $"Exact Banking Name: {bankName}\n" +
+                (headerImageUrl is not null ? $"QR Code: {headerImageUrl}\n" : string.Empty) +
+                "Please verify the exact banking name before paying and reply with the payment screenshot in this same WhatsApp chat.";
+        }
+
+        var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(normalizedPhone, waMessage, opts.DefaultCountryCode);
+
+        if (opts.IsWaLinkProvider || !opts.Enabled || string.IsNullOrWhiteSpace(opts.AccessToken))
+        {
+            _logger.LogInformation(
+                "[WhatsApp Exclusive Routing - WaLink] Mode={Mode} Template={Template} To={Phone}",
+                useCashfree ? "Cashfree" : "DirectUpi",
+                templateName,
+                normalizedPhone);
+
+            return new NotificationDeliveryResult(
+                Success: true,
+                Simulated: false,
+                ExternalId: $"walink_{Guid.NewGuid():N}"[..20],
+                ErrorMessage: null,
+                HttpStatusCode: 200,
+                NormalizedPhone: normalizedPhone,
+                WhatsAppShareUrl: shareUrl,
+                Provider: "WaLink");
+        }
+
+        var result = await SendTemplateMessageInternalAsync(
+            normalizedPhone,
+            templateName,
+            ResolveLanguageForTemplate(templateName, opts.TemplateLanguage),
+            bodyParams,
+            buttonUrlParameter: null,
+            headerImageUrl: headerImageUrl,
+            cancellationToken);
+
+        return result with { WhatsAppShareUrl = shareUrl };
+    }
+
+    public async Task<(byte[] Bytes, string ContentType)?> DownloadMediaAsync(
+        string mediaId,
+        CancellationToken cancellationToken = default)
+    {
+        var opts = CurrentOptions;
+        if (string.IsNullOrWhiteSpace(mediaId) || string.IsNullOrWhiteSpace(opts.AccessToken))
+        {
+            return null;
+        }
+
+        var apiVersion = string.IsNullOrWhiteSpace(opts.ApiVersion) ? "v21.0" : opts.ApiVersion.Trim();
+        var accessToken = opts.AccessToken.Trim();
+        var client = _httpClientFactory.CreateClient("MetaWhatsApp");
+
+        using var metaReq = new HttpRequestMessage(HttpMethod.Get, $"https://graph.facebook.com/{apiVersion}/{mediaId.Trim()}");
+        metaReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var metaResp = await client.SendAsync(metaReq, cancellationToken);
+        if (!metaResp.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Failed to resolve Meta media URL for {MediaId}: {Status}", mediaId, (int)metaResp.StatusCode);
+            return null;
+        }
+
+        var metaJson = await metaResp.Content.ReadAsStringAsync(cancellationToken);
+        string? downloadUrl = null;
+        string contentType = "image/jpeg";
+        using (var doc = JsonDocument.Parse(metaJson))
+        {
+            if (doc.RootElement.TryGetProperty("url", out var urlProp))
+            {
+                downloadUrl = urlProp.GetString();
+            }
+            if (doc.RootElement.TryGetProperty("mime_type", out var mimeProp) && !string.IsNullOrWhiteSpace(mimeProp.GetString()))
+            {
+                contentType = mimeProp.GetString()!;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(downloadUrl))
+        {
+            return null;
+        }
+
+        using var fileReq = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+        fileReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var fileResp = await client.SendAsync(fileReq, cancellationToken);
+        if (!fileResp.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Failed to download Meta media bytes from {Url}: {Status}", downloadUrl, (int)fileResp.StatusCode);
+            return null;
+        }
+
+        var bytes = await fileResp.Content.ReadAsByteArrayAsync(cancellationToken);
+        var respMime = fileResp.Content.Headers.ContentType?.MediaType;
+        if (!string.IsNullOrWhiteSpace(respMime))
+        {
+            contentType = respMime;
+        }
+
+        return (bytes, contentType);
+    }
+
+    public async Task<NotificationDeliveryResult> SendOverduePaymentReminderAsync(
+        Domain.Entities.PgProperty property,
+        Domain.Entities.PropertyPaymentSettings? settings,
+        string guestPhone,
+        string guestFullName,
+        string roomBedLabel,
+        DateOnly dueDate,
+        decimal baseDuesExcludingLateFee,
+        decimal lateFee,
+        decimal totalPayable,
+        string? cashfreePaymentLink,
+        string? publicBaseUrl = null,
+        CancellationToken cancellationToken = default)
+    {
+        var opts = CurrentOptions;
+        var normalizedPhone = NormalizePhoneNumber(guestPhone, opts.DefaultCountryCode);
+        if (string.IsNullOrWhiteSpace(normalizedPhone))
+        {
+            return new NotificationDeliveryResult(false, false, null, "Recipient phone number is empty or invalid.");
+        }
+
+        var safeGuest = string.IsNullOrWhiteSpace(guestFullName) ? "Guest" : guestFullName.Trim();
+        var safeProp = string.IsNullOrWhiteSpace(property.Name) ? "PG Property" : property.Name.Trim();
+        var safeRoomBed = string.IsNullOrWhiteSpace(roomBedLabel) ? "Assigned Bed" : roomBedLabel.Trim();
+        var dueDateStr = dueDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        var baseDuesStr = $"₹{baseDuesExcludingLateFee:0.00}";
+        var lateFeeStr = lateFee > 0m ? $"₹{lateFee:0.00} (Applied)" : "₹0.00 (Not Applied)";
+        var totalPayableStr = $"₹{totalPayable:0.00}";
+
+        var useCashfree = settings?.EnableCashfree ?? true;
+        string param8;
+        string param9;
+        string? headerImageUrl = null;
+
+        if (useCashfree)
+        {
+            var link = string.IsNullOrWhiteSpace(cashfreePaymentLink) ? "-" : cashfreePaymentLink.Trim();
+            param8 = $"Pay securely online: {link}";
+            param9 = "Please complete payment via the secure link above.";
+        }
+        else
+        {
+            var upiId = string.IsNullOrWhiteSpace(settings?.UpiId) ? "-" : settings.UpiId.Trim();
+            var upiMob = string.IsNullOrWhiteSpace(settings?.UpiMobileNumber) ? "-" : settings.UpiMobileNumber.Trim();
+            var bankName = string.IsNullOrWhiteSpace(settings?.BankAccountHolderName) ? safeProp : settings.BankAccountHolderName.Trim();
+
+            if (!string.IsNullOrWhiteSpace(settings?.UpiQrImageUrl))
+            {
+                var qrPath = settings.UpiQrImageUrl.Trim();
+                headerImageUrl = qrPath.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                    ? qrPath
+                    : (!string.IsNullOrWhiteSpace(publicBaseUrl) ? $"{publicBaseUrl.TrimEnd('/')}{qrPath}" : null);
+            }
+
+            param8 = $"UPI ID: {upiId} | Number: {upiMob} | Exact Banking Name: {bankName}";
+            param9 = "Verify the exact banking name before paying and reply with the payment screenshot in this same WhatsApp chat for verification.";
+        }
+
+        var waFallbackMsg =
+            $"Hello {safeGuest}, your rent payment for {safeProp} ({safeRoomBed}) due on {dueDateStr} is overdue.\n" +
+            $"Base Dues: {baseDuesStr}\n" +
+            $"Late Fee: {lateFeeStr}\n" +
+            $"Total Payable: {totalPayableStr}\n" +
+            (headerImageUrl is not null ? $"QR Code: {headerImageUrl}\n" : string.Empty) +
+            $"{param8}\n{param9}";
+
+        var shareUrl = WhatsAppLinkHelper.BuildWhatsAppLink(normalizedPhone, waFallbackMsg, opts.DefaultCountryCode);
+        var templateName = string.IsNullOrWhiteSpace(opts.Templates?.OverduePaymentReminder)
+            ? "pg_overdue_payment_reminder"
+            : opts.Templates.OverduePaymentReminder.Trim();
+
+        if (opts.IsWaLinkProvider || !opts.Enabled || string.IsNullOrWhiteSpace(opts.AccessToken))
+        {
+            _logger.LogInformation(
+                "[WhatsApp Overdue Reminder - WaLink] Mode={Mode} Template={Template} To={Phone} ShareUrl={ShareUrl}",
+                useCashfree ? "Cashfree" : "DirectUpi",
+                templateName,
+                normalizedPhone,
+                shareUrl);
+
+            return new NotificationDeliveryResult(
+                Success: true,
+                Simulated: false,
+                ExternalId: $"walink_{Guid.NewGuid():N}"[..20],
+                ErrorMessage: null,
+                HttpStatusCode: 200,
+                NormalizedPhone: normalizedPhone,
+                WhatsAppShareUrl: shareUrl,
+                Provider: "WaLink");
+        }
+
+        var bodyParams = new[]
+        {
+            safeGuest,
+            safeProp,
+            safeRoomBed,
+            dueDateStr,
+            baseDuesStr,
+            lateFeeStr,
+            totalPayableStr,
+            param8,
+            param9
+        };
+
+        var result = await SendTemplateMessageInternalAsync(
+            normalizedPhone,
+            templateName,
+            ResolveLanguageForTemplate(templateName, opts.TemplateLanguage),
+            bodyParams,
+            buttonUrlParameter: null,
+            headerImageUrl: headerImageUrl,
+            cancellationToken);
+
+        if (!result.Success)
+        {
+            _logger.LogWarning(
+                "Meta Overdue Reminder failed for {Phone}. Fallback wa.me link: {ShareUrl}",
+                normalizedPhone,
+                shareUrl);
+        }
+
+        return result with { WhatsAppShareUrl = shareUrl };
     }
 
     public static string NormalizePhoneNumber(string? phone, string defaultCountryCode = "91") =>

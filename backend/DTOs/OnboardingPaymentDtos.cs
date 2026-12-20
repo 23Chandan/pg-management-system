@@ -26,7 +26,12 @@ public record OnboardingPaymentDto(
     string? TransactionId,
     DateTime? PaidDate,
     DateTime CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    string PaymentMethod = "Cash",
+    string VerificationStatus = "Pending",
+    string? ScreenshotImageUrl = null,
+    DateTimeOffset? ScreenshotReceivedAt = null,
+    string? UtrReference = null);
 
 public record SyncCashfreeReturnRequest(
     [Required] string LinkId);
