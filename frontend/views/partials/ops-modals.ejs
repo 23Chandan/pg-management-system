@@ -93,44 +93,48 @@
     </div>
 </div>
 
-<!-- Advance Booking Modal -->
+<!-- Advance Booking / Reserve Bed Modal -->
 <div class="modal fade" id="bookBedModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
         <form method="POST" action="/ops/bookings" class="modal-content">
             <input type="hidden" name="returnTo" value="<%= returnTo %>" />
             <input type="hidden" name="bedId" value="" />
             <div class="modal-header">
-                <h5 class="modal-title"><i class="bi bi-bookmark-plus me-2 text-warning"></i>Advance Booking · <span data-bed-label></span></h5>
+                <h5 class="modal-title"><i class="bi bi-bookmark-plus me-2 text-warning"></i>Reserve Bed · <span data-bed-label></span></h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body row g-3">
                 <div class="col-12">
-                    <label class="form-label small fw-semibold">Guest Full Name</label>
-                    <input type="text" name="guestName" class="form-control" required />
+                    <label class="form-label small fw-semibold">Guest Full Name <span class="text-danger">*</span></label>
+                    <input type="text" name="guestName" class="form-control" maxlength="150" placeholder="e.g., Aarav Sharma" required />
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label small fw-semibold">Phone</label>
-                    <input type="text" name="guestPhone" class="form-control" required />
+                    <label class="form-label small fw-semibold">WhatsApp Number <span class="text-danger">*</span></label>
+                    <input type="tel" name="guestPhone" class="form-control" maxlength="16" placeholder="10-digit Indian mobile" required />
                 </div>
                 <div class="col-md-6">
                     <label class="form-label small fw-semibold">Email (optional)</label>
                     <input type="email" name="guestEmail" class="form-control" placeholder="guest@example.com" />
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label small fw-semibold">Expected Check-In</label>
+                    <label class="form-label small fw-semibold">Expected Check-In Date <span class="text-danger">*</span></label>
                     <input type="date" name="expectedCheckInDate" class="form-control" value="<%= new Date().toISOString().slice(0,10) %>" required />
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label small fw-semibold">Token Amount (INR)</label>
-                    <input type="number" step="0.01" min="0" name="tokenAmount" class="form-control" value="2000" required />
+                    <label class="form-label small fw-semibold">Reservation / Security Deposit (INR) <span class="text-danger">*</span></label>
+                    <input type="number" step="0.01" min="0" name="tokenAmount" class="form-control fw-semibold" value="" required />
                 </div>
                 <div class="col-12">
                     <%- include('./payment-mode-step', { prefix: 'bookModal', defaultMode: 'Cash', compact: true }) %>
                 </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Notes (optional)</label>
+                    <textarea name="notes" rows="2" class="form-control form-control-sm" maxlength="500" placeholder="Optional booking note..."></textarea>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
-                <button type="submit" class="btn btn-warning">Lock Bed &amp; Book</button>
+                <button type="submit" class="btn btn-warning fw-semibold">Reserve Bed &amp; Record Deposit</button>
             </div>
         </form>
     </div>

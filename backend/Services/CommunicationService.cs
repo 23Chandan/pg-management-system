@@ -69,7 +69,7 @@ public class CommunicationService : ICommunicationService
         var birthdaySent = 0;
         var failedCount = 0;
 
-        // 1. Due-date rent reminders (T-3 days & Overdue)
+        // 1. Due-date rent reminders (T-2 days, Same-day Due Date, & Overdue)
         IQueryable<RentInvoice> invoiceQuery = bypassTenantFilters
             ? _db.RentInvoices.IgnoreQueryFilters()
             : _db.RentInvoices;
@@ -84,7 +84,7 @@ public class CommunicationService : ICommunicationService
                 i.Status != InvoiceStatus.Paid &&
                 i.AmountPaid < i.TotalAmount &&
                 i.Stay.StayStatus != GuestStayStatus.PendingVerification &&
-                (i.DueDate == upcomingDueDate || i.DueDate < today));
+                (i.DueDate == upcomingDueDate || i.DueDate == today || i.DueDate < today));
 
         if (ownerId.HasValue)
         {
@@ -121,24 +121,42 @@ public class CommunicationService : ICommunicationService
             }
 
             var balanceDue = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
-            var isTMinus3 = invoice.DueDate == upcomingDueDate;
+            var isPreDue = invoice.DueDate == upcomingDueDate;
+            var isDueToday = invoice.DueDate == today;
             var daysOverdue = today.DayNumber - invoice.DueDate.DayNumber;
 
-            var subject = isTMinus3
+            var subject = isPreDue
                 ? $"Rent Due Reminder ({invoice.BillingMonth}) - {invoice.Property.Name}"
-                : $"Overdue Rent Alert ({invoice.BillingMonth}) - {invoice.Property.Name}";
+                : isDueToday
+                    ? $"Rent Due Today ({invoice.BillingMonth}) - {invoice.Property.Name}"
+                    : $"Overdue Rent Alert ({invoice.BillingMonth}) - {invoice.Property.Name}";
 
             var bedLabel = invoice.Stay.Bed?.BedLabel ?? "Unassigned";
-            var body = isTMinus3
-                ? $"Hi {guest.FullName}, friendly reminder: your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {bedLabel}) is due in {tMinusDays} days on {invoice.DueDate:yyyy-MM-dd}."
-                : $"Hi {guest.FullName}, your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {bedLabel}) is overdue by {daysOverdue} day(s) since {invoice.DueDate:yyyy-MM-dd}. Please complete payment at your earliest convenience.";
+            var body = isPreDue
+                ? $"Hi {guest.FullName}, friendly reminder: your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {bedLabel}) is due in {tMinusDays} days on {invoice.DueDate:dd/MM/yyyy}."
+                : isDueToday
+                    ? $"Hi {guest.FullName}, your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {bedLabel}) is due today ({invoice.DueDate:dd/MM/yyyy}). Please complete payment today."
+                    : $"Hi {guest.FullName}, your rent of INR {balanceDue:F2} for {invoice.BillingMonth} ({invoice.Property.Name}, Bed {bedLabel}) is overdue by {daysOverdue} day(s) since {invoice.DueDate:dd/MM/yyyy}. Please complete payment at your earliest convenience.";
 
             foreach (var channel in channels)
             {
+                if (channel == CommunicationChannel.WhatsApp)
+                {
+                    if (isPreDue && invoice.Stay.PreDueReminderSentForDueDate == invoice.DueDate)
+                    {
+                        continue;
+                    }
+                    if (isDueToday && invoice.Stay.DueDayReminderSentForDueDate == invoice.DueDate)
+                    {
+                        continue;
+                    }
+                }
+
                 var alreadySent = todayReminderLogs.Any(l =>
                     l.GuestId == guest.Id &&
                     l.Channel == channel &&
-                    l.MessageBody.Contains(invoice.BillingMonth, StringComparison.Ordinal));
+                    l.MessageBody.Contains(invoice.BillingMonth, StringComparison.Ordinal) &&
+                    l.MessageBody.Contains(isDueToday ? "due today" : (isPreDue ? "due in" : "overdue"), StringComparison.OrdinalIgnoreCase));
 
                 if (alreadySent)
                 {
@@ -169,10 +187,21 @@ public class CommunicationService : ICommunicationService
                 }
 
                 var status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed;
+                var logBody = body;
 
-                if (channel == CommunicationChannel.WhatsApp && result.Success)
+                if (channel == CommunicationChannel.WhatsApp)
                 {
-                    invoice.LastReminderSentAt = DateTime.UtcNow;
+                    if (result.Success)
+                    {
+                        invoice.LastReminderSentAt = DateTime.UtcNow;
+                        if (isPreDue) invoice.Stay.PreDueReminderSentForDueDate = invoice.DueDate;
+                        if (isDueToday) invoice.Stay.DueDayReminderSentForDueDate = invoice.DueDate;
+                    }
+                    else
+                    {
+                        var waFallback = WhatsAppLinkHelper.BuildWhatsAppLink(guest.Phone, body);
+                        logBody = $"{body} | Fallback wa.me: {waFallback}";
+                    }
                 }
 
                 _db.CommunicationLogs.Add(new CommunicationLog
@@ -182,14 +211,14 @@ public class CommunicationService : ICommunicationService
                     GuestId = guest.Id,
                     Type = CommunicationType.RentReminder,
                     Channel = channel,
-                    MessageBody = body,
+                    MessageBody = logBody,
                     Status = status,
                     SentAt = DateTime.UtcNow
                 });
 
                 if (result.Success)
                 {
-                    if (isTMinus3) tMinus3Sent++;
+                    if (isPreDue || isDueToday) tMinus3Sent++;
                     else overdueSent++;
                 }
                 else

@@ -237,12 +237,12 @@
 <% } else if (activeTab === 'owners') { %>
     <div class="row g-4">
         <div class="col-lg-5">
-            <div class="pro-card p-4 mb-4">
+            <div class="pro-card p-4 mb-4" id="create-pg-owner">
                 <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-2 text-primary"></i>Create PG Owner</h6>
                 <form method="POST" action="/admin/owners" class="row g-3">
                     <div class="col-12">
-                        <label class="form-label small fw-semibold mb-1">Owner Full Name <span class="text-danger">*</span></label>
-                        <input type="text" name="fullName" class="form-control form-control-sm" placeholder="Owner Full Name" required />
+                        <label class="form-label small fw-semibold mb-1" for="createPgOwnerFullName">Owner Full Name <span class="text-danger">*</span></label>
+                        <input id="createPgOwnerFullName" type="text" name="fullName" class="form-control form-control-sm" placeholder="Owner Full Name" required />
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold mb-1">Email <span class="text-danger">*</span></label>
@@ -259,6 +259,26 @@
                     <div class="col-12"><button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Create PG Owner</button></div>
                 </form>
             </div>
+            <script>
+            (() => {
+                const focusOwnerForm = (smooth) => {
+                    const card = document.getElementById('create-pg-owner');
+                    const input = document.getElementById('createPgOwnerFullName');
+                    if (card) card.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+                    if (input) setTimeout(() => input.focus({ preventScroll: true }), 120);
+                };
+                if (window.location.hash === '#create-pg-owner') {
+                    focusOwnerForm(true);
+                }
+                const headerBtn = document.getElementById('headerRegisterPgBtn');
+                headerBtn?.addEventListener('click', (ev) => {
+                    if (document.getElementById('create-pg-owner')) {
+                        ev.preventDefault();
+                        focusOwnerForm(true);
+                    }
+                });
+            })();
+            </script>
 
             <div class="pro-card p-4">
                 <h6 class="fw-bold mb-3"><i class="bi bi-person-badge me-2 text-success"></i>Create PG Manager</h6>

@@ -15,6 +15,10 @@ public class GuestOnboardingInvite : ITenantEntity
     public decimal AgreedMonthlyRent { get; set; }
     public decimal SecurityDepositAmount { get; set; }
     public InitialPaymentOption InitialPaymentOption { get; set; } = InitialPaymentOption.RentAndDeposit;
+    public string BillingCycleType { get; set; } = "Anniversary"; // "Anniversary" | "CalendarFirst"
+    public DateOnly? NextDueDate { get; set; }
+    public int? InitialProrataDays { get; set; }
+    public decimal? InitialProrataAmount { get; set; }
     public string? OnboardingToken { get; set; }
     public string TokenHash { get; set; } = string.Empty;
     public GuestOnboardingStatus OnboardingStatus { get; set; } = GuestOnboardingStatus.LinkSent;

@@ -19,6 +19,22 @@
   - Added **AC**, **Attached Bathroom**, **Common Bathroom**, and **Balcony** chips in both Single Add/Edit Drawer and Bulk Add Modal, enforcing mutual exclusivity between `Attached Bathroom` and `Common Bathroom`.
   - Strict defaults for new rooms/bulk add: `AC` checked, `Attached Bathroom` unchecked, `Common Bathroom` unchecked, `Balcony` unchecked.
   - Displayed `Common Bath` badges on unit cards and onboarding bed cards.
+- **Bed Detail Drawer Walk-In & Reserve Bed Flows (`occupancy-grid.ejs`, `ops-modals.ejs`, `app.js`, `onboarding-wizard.ejs`, `onboarding-wizard.js`, `opsRoutes.js`, `GuestOnboardingDtos.cs`, `GuestOnboardingService.cs`):**
+  - Added `data-property-id` and `data-room-id` to `.bed-tile` elements and fixed `makeModalButton` in `app.js` to wait for `hidden.bs.offcanvas` before opening modals (eliminating stuck backdrops).
+  - Updated **Direct Walk-In Check-In** on vacant beds to close the drawer and navigate to `?tab=onboarding&propertyId=...&roomId=...&bedId=...&mode=walkin`, pre-selecting the exact property/floor/room/bed in Mode A.
+  - Upgraded **Reserve Bed (`#bookBedModal`)** with Reservation/Security Deposit default (from room deposit or bed rent), WhatsApp Number, Expected Check-In Date, Payment Mode, and optional Notes.
+  - Updated **Reserved** bed drawer with **Complete Check-In** linking to `?tab=onboarding&...&bookingId=...&paidDeposit=...&mode=walkin`, crediting the paid booking deposit in both the UI summary and `GuestOnboardingService.OnboardManualAsync` while marking the `AdvanceBooking` as `CheckedIn` and triggering the Emerald PDF receipt when paid.
+- **Billing Cycles (Anniversary vs. 1st-of-Month Pro-Rata) & T-2 / Due-Day Reminders (`GuestStay.cs`, `GuestOnboardingInvite.cs`, `AddGuestBillingCycleAndReminders`, `RentCalculationService.cs`, `GuestOnboardingService.cs`, `CommunicationService.cs`, `onboarding-wizard.ejs`, `onboarding-wizard.js`, `opsRoutes.js`):**
+  - Added `BillingCycleType` (`Anniversary` | `CalendarFirst`), `NextDueDate`, `InitialProrataDays`, `InitialProrataAmount`, `PreDueReminderSentForDueDate`, and `DueDayReminderSentForDueDate` with EF Core migration `AddGuestBillingCycleAndReminders`.
+  - Added `RentCalculationService.ComputeBillingCycleTerms` (inclusive pro-rata rounded to nearest rupee for `CalendarFirst`, clamped next-month anniversary for `Anniversary`) and cycle-aware `ComputeMonthlyDueDate`.
+  - Updated `CommunicationService.RunDailyNotificationsAsync` to send `pg_rent_payment_reminder` at **T-2 days** and **on the Due Date** (plus existing overdue reminders), deduplicating per due date and logging `wa.me` fallback URLs if Meta fails.
+  - Added **Billing Cycle** toggle and live **Payment & Reminder Summary Card** in Step 2 of `onboarding-wizard.ejs` + `onboarding-wizard.js`.
+- **Owner Properties Location & Name Filter Bar (`owner/dashboard.ejs`):**
+  - Added client-side **Location** dropdown (populated dynamically from unique `city` and comma-separated `address` segments) + real-time **PG Name** search input (`AND` logic) above the property cards on `/owner?tab=properties`.
+  - Default-sorted property cards alphabetically by Location (`city`/`address`) then PG Name, with a live `Showing X of Y properties` badge, `Clear` button, and empty-state `Reset Filters` card.
+- **Role-Based Top Header CTA (`layout.ejs`, `admin/dashboard.ejs`):**
+  - Updated the authenticated top-right CTA in `layout.ejs` so `SuperAdmin` sees **`+ Register PG`** (linking to `/admin?tab=owners#create-pg-owner`) while `PgOwner` and `PgManager` retain **`+ Onboard Guest`**.
+  - Added `#create-pg-owner` anchor and `#createPgOwnerFullName` auto-scroll + focus handling on `/admin?tab=owners` when clicking **`+ Register PG`** from anywhere in the SuperAdmin Console.
 - **Pre-Production Check (2026-12-19):**
   - Verified `dotnet build --no-restore` (`0 Error(s)`), zero secrets staged or hardcoded in tracked files, `App:FrontendUrl` separation (`https://pg-management-app-0byq.onrender.com` vs `http://localhost:3000`), and idempotent EF Core migration `20261219090109_AddBillingRules`.
 - **Cashfree, Tax & House Rules Toggle Fix (`property-setup-form.ejs`, `property-setup.js`):**

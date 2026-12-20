@@ -194,8 +194,49 @@ public class RentCalculationService : IRentCalculationService
         return InvoiceStatus.Unpaid;
     }
 
-    public static DateOnly ComputeMonthlyDueDate(DateOnly checkInDate, int year, int month)
+    public static string NormalizeBillingCycleType(string? billingCycleType) =>
+        string.Equals(billingCycleType?.Trim(), "CalendarFirst", StringComparison.OrdinalIgnoreCase)
+            ? "CalendarFirst"
+            : "Anniversary";
+
+    public static (string BillingCycleType, decimal InitialRent, DateOnly NextDueDate, int? ProrataDays, decimal? ProrataAmount)
+        ComputeBillingCycleTerms(DateOnly checkInDate, decimal monthlyRent, string? billingCycleType)
     {
+        var normalized = NormalizeBillingCycleType(billingCycleType);
+        var roundedMonthly = Math.Round(Math.Max(0m, monthlyRent), 2, MidpointRounding.AwayFromZero);
+
+        if (normalized == "CalendarFirst")
+        {
+            var nextFirst = new DateOnly(checkInDate.Year, checkInDate.Month, 1).AddMonths(1);
+            if (checkInDate.Day == 1)
+            {
+                return (normalized, roundedMonthly, nextFirst, null, null);
+            }
+
+            var daysInMonth = DateTime.DaysInMonth(checkInDate.Year, checkInDate.Month);
+            var remainingDays = daysInMonth - checkInDate.Day + 1;
+            var prorata = Math.Round((roundedMonthly / daysInMonth) * remainingDays, 0, MidpointRounding.AwayFromZero);
+            return (normalized, prorata, nextFirst, remainingDays, prorata);
+        }
+
+        // Anniversary: same day next month (DateOnly.AddMonths clamps month-end cleanly, e.g. Jan 31 -> Feb 28/29)
+        var nextAnniversary = checkInDate.AddMonths(1);
+        return (normalized, roundedMonthly, nextAnniversary, null, null);
+    }
+
+    public static DateOnly ComputeMonthlyDueDate(DateOnly checkInDate, int year, int month, string? billingCycleType = "Anniversary")
+    {
+        var normalized = NormalizeBillingCycleType(billingCycleType);
+        if (normalized == "CalendarFirst")
+        {
+            if (year == checkInDate.Year && month == checkInDate.Month)
+            {
+                return new DateOnly(checkInDate.Year, checkInDate.Month, 1).AddMonths(1);
+            }
+
+            return new DateOnly(year, month, 1);
+        }
+
         if (year == checkInDate.Year && month == checkInDate.Month)
         {
             // DateOnly.AddMonths(1) clamps safely (e.g., Jan 31 -> Feb 28/29)
@@ -328,7 +369,7 @@ public class RentCalculationService : IRentCalculationService
                 ? share
                 : 0m;
 
-            var stayDueDate = ComputeMonthlyDueDate(stay.CheckInDate, year, month);
+            var stayDueDate = ComputeMonthlyDueDate(stay.CheckInDate, year, month, stay.BillingCycleType);
             var total = CalculateInvoiceTotal(breakdown.CalculatedBaseRent, electricityShare, 0m, 0m, 0m);
             var status = ComputeInvoiceStatus(total, 0m, stayDueDate, today);
 
@@ -424,7 +465,7 @@ public class RentCalculationService : IRentCalculationService
             throw new InvalidOperationException($"Stay {stay.Id} has no billable days in {billingMonth}.");
         }
 
-        var dueDate = ComputeMonthlyDueDate(stay.CheckInDate, year, month);
+        var dueDate = ComputeMonthlyDueDate(stay.CheckInDate, year, month, stay.BillingCycleType);
 
         var effectiveElectricity = electricityCharges;
         if (effectiveElectricity == 0m && stay.Bed != null)

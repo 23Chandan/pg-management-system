@@ -50,12 +50,19 @@
     const sumTotalEl = document.getElementById('summaryTotalPayable');
     const sumPayNoteEl = document.getElementById('summaryPaymentNote');
 
+    const bookingIdInput = document.getElementById('onbBookingIdInput');
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramBookingId = Number(urlParams.get('bookingId') || 0);
+    const paramPaidDeposit = Math.max(0, Number(urlParams.get('paidDeposit') || 0));
+
     const state = {
         mode: 'invite', // 'manual' | 'invite'
         propertyId: Number(propSelect?.value || data.defaultPropertyId || 0),
         floorFilter: 'all', // 'all' or numeric floor level string
         selectedUnitId: null, // active room/hall pill when a specific floor is chosen
-        selectedBedId: null
+        selectedBedId: null,
+        bookingId: paramBookingId > 0 ? paramBookingId : null,
+        paidDepositCredit: paramPaidDeposit
     };
 
     const escapeHtml = (str) => String(str ?? '')
@@ -298,11 +305,13 @@
             const floorText = u.floorLabel || (Number(u.floor ?? 0) === 0 ? 'Ground' : `Floor ${u.floor}`);
             const bedsHtml = (u.beds || []).map((b) => {
                 const meta = getBedStatusMeta(b.status);
+                const isConvertingReservedBed = Boolean(state.bookingId && Number(b.id) === Number(state.selectedBedId) && b.status === 'Reserved');
+                const isSelectable = meta.selectable || isConvertingReservedBed;
                 const isSelected = Number(b.id) === Number(state.selectedBedId);
                 const rentVal = Number(b.monthlyRent || u.baseRent || 0);
                 const iconClass = isSelected ? 'bi-check2-square' : meta.icon;
                 const statusWord = isSelected ? 'Selected' : meta.label;
-                const disabledAttr = meta.selectable ? '' : 'disabled aria-disabled="true"';
+                const disabledAttr = isSelectable ? '' : 'disabled aria-disabled="true"';
 
                 return `
                     <button type="button"
@@ -314,7 +323,7 @@
                         <i class="bi ${iconClass}"></i>
                         <span>Bed ${escapeHtml(b.bedLabel)}</span>
                         <span class="opacity-75">· ${statusWord}</span>
-                        ${meta.selectable ? `<span class="fw-bold">· ₹${rentVal.toLocaleString('en-IN')}</span>` : ''}
+                        ${isSelectable ? `<span class="fw-bold">· ₹${rentVal.toLocaleString('en-IN')}</span>` : ''}
                     </button>
                 `;
             }).join('');
@@ -414,9 +423,74 @@
         const deposit = Number(depositInput?.value || 0);
         const opt = form.querySelector('input[name="initialPaymentOption"]:checked')?.value || 'RentAndDeposit';
         const isRentAndDeposit = opt !== 'RentOnly';
-        const total = isRentAndDeposit ? (rent + deposit) : rent;
+        const billingCycle = form.querySelector('input[name="billingCycleType"]:checked')?.value || 'Anniversary';
 
-        if (sumRentEl) sumRentEl.textContent = formatInr(rent);
+        const parseIso = (raw) => {
+            const m = String(raw || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+        };
+        const fmtDmy = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+        const addMonthsClamped = (d, months) => {
+            const targetMonth = d.getMonth() + months;
+            const targetYear = d.getFullYear() + Math.floor(targetMonth / 12);
+            const modMonth = ((targetMonth % 12) + 12) % 12;
+            const maxDay = new Date(targetYear, modMonth + 1, 0).getDate();
+            return new Date(targetYear, modMonth, Math.min(d.getDate(), maxDay));
+        };
+
+        const checkIn = parseIso(checkInInput?.value);
+        const daysInMonth = new Date(checkIn.getFullYear(), checkIn.getMonth() + 1, 0).getDate();
+        const monthShort = checkIn.toLocaleString('en-IN', { month: 'short' });
+
+        let initialRent = rent;
+        let prorataDays = null;
+        let nextDue = addMonthsClamped(checkIn, 1);
+
+        if (billingCycle === 'CalendarFirst') {
+            nextDue = new Date(checkIn.getFullYear(), checkIn.getMonth() + 1, 1);
+            if (checkIn.getDate() !== 1 && rent > 0) {
+                prorataDays = daysInMonth - checkIn.getDate() + 1;
+                initialRent = Math.round((rent / daysInMonth) * prorataDays);
+            }
+        }
+
+        const preDue = new Date(nextDue.getFullYear(), nextDue.getMonth(), nextDue.getDate() - 2);
+        const grossTotal = isRentAndDeposit ? (initialRent + deposit) : initialRent;
+        const creditApplied = state.paidDepositCredit > 0 ? Math.min(grossTotal, state.paidDepositCredit) : 0;
+        const total = Math.max(0, grossTotal - creditApplied);
+
+        const creditRow = document.getElementById('summaryCreditedDepositRow');
+        const creditEl = document.getElementById('summaryCreditedDeposit');
+        if (creditRow && creditEl) {
+            creditRow.classList.toggle('d-none', creditApplied <= 0);
+            creditEl.textContent = `-${formatInr(creditApplied)}`;
+        }
+
+        const annHint = document.getElementById('cycleAnniversaryHint');
+        if (annHint) {
+            annHint.textContent = `e.g., Pay monthly on day ${checkIn.getDate()}`;
+        }
+
+        const prevDueNow = document.getElementById('previewDueNowText');
+        const prevNextDue = document.getElementById('previewNextDueText');
+        const prevReminders = document.getElementById('previewRemindersText');
+
+        if (prevDueNow) {
+            if (billingCycle === 'CalendarFirst' && prorataDays !== null) {
+                const basePart = `Pro-rata (${prorataDays} days of ${monthShort}): ₹${formatInr(initialRent)}`;
+                prevDueNow.textContent = isRentAndDeposit
+                    ? `${basePart} + Deposit: ₹${formatInr(deposit)} = ₹${formatInr(total)}`
+                    : `${basePart} = ₹${formatInr(total)}`;
+            } else {
+                prevDueNow.textContent = isRentAndDeposit
+                    ? `Full Month Rent (₹${formatInr(initialRent)}) + Deposit (₹${formatInr(deposit)}) = ₹${formatInr(total)}`
+                    : `Full Month Rent = ₹${formatInr(total)}`;
+            }
+        }
+        if (prevNextDue) prevNextDue.textContent = fmtDmy(nextDue);
+        if (prevReminders) prevReminders.textContent = `${fmtDmy(preDue)} (2 days before) & ${fmtDmy(nextDue)} (due day)`;
+
+        if (sumRentEl) sumRentEl.textContent = formatInr(initialRent);
         if (sumDepositEl) sumDepositEl.textContent = isRentAndDeposit ? formatInr(deposit) : 'Deferred (INR 0)';
         if (sumOptionEl) sumOptionEl.textContent = isRentAndDeposit ? 'Rent + Deposit' : 'Rent Only';
         if (sumTotalEl) sumTotalEl.textContent = formatInr(total);
@@ -549,6 +623,8 @@
         updateSummary();
     });
     form.querySelectorAll('input[name="initialPaymentOption"]').forEach((r) => r.addEventListener('change', updateSummary));
+    form.querySelectorAll('input[name="billingCycleType"]').forEach((r) => r.addEventListener('change', updateSummary));
+    checkInInput?.addEventListener('change', updateSummary);
     form.querySelectorAll('input[name="onboardingModeChoice"]').forEach((r) => r.addEventListener('change', syncMode));
     manualPaymentModeSelect?.addEventListener('change', syncPaymentReferenceVisibility);
 
@@ -661,13 +737,73 @@
         });
     });
 
-    // Initialize defaults
+    // Initialize defaults (and honour URL pre-selection from Visual Bed Map drawer)
     if (checkInInput && !checkInInput.value) {
         checkInInput.value = new Date().toISOString().split('T')[0];
     }
-    selectDefaultFloorAndUnit();
-    renderFloorTabs();
-    autoPickFirstFreeBed();
+
+    const qPropId = Number(urlParams.get('propertyId') || 0);
+    const qRoomId = Number(urlParams.get('roomId') || 0);
+    const qBedId = Number(urlParams.get('bedId') || 0);
+    const qMode = (urlParams.get('mode') || '').toLowerCase();
+
+    if (qPropId > 0 && propSelect) {
+        const hasProp = Array.from(propSelect.options).some(o => Number(o.value) === qPropId);
+        if (hasProp) {
+            propSelect.value = String(qPropId);
+            state.propertyId = qPropId;
+        }
+    }
+
+    if (qBedId > 0) {
+        const ctx = findBedContext(qBedId);
+        if (ctx) {
+            state.propertyId = Number(ctx.room.propertyId);
+            if (propSelect) propSelect.value = String(state.propertyId);
+            state.floorFilter = String(Number(ctx.room.floor ?? 0));
+            state.selectedUnitId = Number(ctx.room.id);
+            renderFloorTabs();
+            selectBed(qBedId, true);
+        } else {
+            selectDefaultFloorAndUnit();
+            renderFloorTabs();
+            autoPickFirstFreeBed();
+        }
+    } else if (qRoomId > 0) {
+        const targetRoom = getPropertyRentableUnits(state.propertyId).find(u => Number(u.id) === qRoomId);
+        if (targetRoom) {
+            state.floorFilter = String(Number(targetRoom.floor ?? 0));
+            state.selectedUnitId = Number(targetRoom.id);
+            renderFloorTabs();
+            autoPickFirstFreeBed();
+        } else {
+            selectDefaultFloorAndUnit();
+            renderFloorTabs();
+            autoPickFirstFreeBed();
+        }
+    } else {
+        selectDefaultFloorAndUnit();
+        renderFloorTabs();
+        autoPickFirstFreeBed();
+    }
+
+    if (bookingIdInput && state.bookingId) {
+        bookingIdInput.value = String(state.bookingId);
+    }
+    if (urlParams.get('guestName') && nameInput) {
+        nameInput.value = urlParams.get('guestName');
+    }
+    if (urlParams.get('whatsAppNumber') && phoneInput) {
+        phoneInput.value = urlParams.get('whatsAppNumber');
+    }
+    if (urlParams.get('checkInDate') && checkInInput) {
+        checkInInput.value = urlParams.get('checkInDate');
+    }
+    if (qMode === 'walkin') {
+        const manualRadio = form.querySelector('#modeManualRadio');
+        if (manualRadio) manualRadio.checked = true;
+    }
+
     syncPaymentReferenceVisibility();
     syncMode();
 })();

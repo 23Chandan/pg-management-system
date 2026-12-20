@@ -80,6 +80,7 @@
 <form method="POST" action="/ops/onboarding/invite" id="twoModeOnboardingForm" novalidate>
     <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
     <input type="hidden" name="bedId" id="onbBedIdInput" value="" />
+    <input type="hidden" name="bookingId" id="onbBookingIdInput" value="" />
 
     <!-- Mode Choice First -->
     <div class="pro-card p-3 p-md-4 mb-4">
@@ -216,6 +217,43 @@
 
                             <input type="radio" class="btn-check" name="initialPaymentOption" id="optRentOnly" value="RentOnly" />
                             <label class="btn btn-outline-primary btn-sm" for="optRentOnly">Rent Only</label>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold d-block">Billing Cycle <span class="text-danger">*</span></label>
+                        <div class="row g-2">
+                            <div class="col-12 col-sm-6">
+                                <input type="radio" class="btn-check" name="billingCycleType" id="cycleAnniversary" value="Anniversary" checked />
+                                <label class="btn btn-outline-primary w-100 text-start p-2 h-100" for="cycleAnniversary">
+                                    <div class="fw-semibold small"><i class="bi bi-calendar-check me-1"></i>Check-In Date (Anniversary)</div>
+                                    <div class="text-muted" style="font-size: 0.72rem;" id="cycleAnniversaryHint">Pay full month now, then same day monthly</div>
+                                </label>
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <input type="radio" class="btn-check" name="billingCycleType" id="cycleCalendarFirst" value="CalendarFirst" />
+                                <label class="btn btn-outline-primary w-100 text-start p-2 h-100" for="cycleCalendarFirst">
+                                    <div class="fw-semibold small"><i class="bi bi-calendar2-week me-1"></i>1st of Every Month (Pro-Rata)</div>
+                                    <div class="text-muted" style="font-size: 0.72rem;">Pay remaining days now, then 1st monthly</div>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="p-3 rounded-3 border small" id="onbBillingCyclePreview" style="background: var(--bg-subtle);">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="text-muted">Due Now</span>
+                                <strong class="text-primary" id="previewDueNowText">INR 0</strong>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="text-muted">Next Due Date</span>
+                                <strong id="previewNextDueText">-</strong>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="text-muted">Auto WhatsApp Reminders</span>
+                                <span class="fw-semibold text-end" id="previewRemindersText">-</span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -355,6 +393,10 @@
                     <div class="d-flex justify-content-between">
                         <span class="text-muted">Collection Type</span>
                         <span class="fw-semibold" id="summaryOptionLabel">Rent + Deposit</span>
+                    </div>
+                    <div id="summaryCreditedDepositRow" class="d-flex justify-content-between text-success d-none">
+                        <span>Paid Booking Deposit</span>
+                        <span id="summaryCreditedDeposit">-INR 0</span>
                     </div>
                     <div class="border-top pt-2 mt-1 d-flex justify-content-between align-items-baseline">
                         <span class="fw-bold">Payable Now</span>

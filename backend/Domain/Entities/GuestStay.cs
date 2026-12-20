@@ -24,6 +24,12 @@ public class GuestStay : ITenantEntity
     public string? EmergencyContactName { get; set; }
     public string? EmergencyContactPhone { get; set; }
     public InitialPaymentOption InitialPaymentOption { get; set; } = InitialPaymentOption.RentAndDeposit;
+    public string BillingCycleType { get; set; } = "Anniversary"; // "Anniversary" | "CalendarFirst"
+    public DateOnly NextDueDate { get; set; }
+    public int? InitialProrataDays { get; set; }
+    public decimal? InitialProrataAmount { get; set; }
+    public DateOnly? PreDueReminderSentForDueDate { get; set; }
+    public DateOnly? DueDayReminderSentForDueDate { get; set; }
     public GuestStayStatus StayStatus { get; set; } = GuestStayStatus.Active;
     public DateOnly? NoticeGivenDate { get; set; }
     public DateOnly? ExpectedCheckoutDate { get; set; }

@@ -428,6 +428,8 @@ public class AppDbContext : DbContext
             entity.Property(g => g.EmergencyContactName).HasMaxLength(150);
             entity.Property(g => g.EmergencyContactPhone).HasMaxLength(20);
             entity.Property(g => g.InitialPaymentOption).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(g => g.BillingCycleType).HasMaxLength(30).IsRequired().HasDefaultValue("Anniversary");
+            entity.Property(g => g.InitialProrataAmount).HasPrecision(12, 2);
             entity.Property(g => g.StayStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(g => g.DepositRefundedAmount).HasPrecision(12, 2);
             entity.Property(g => g.DamageDeductionAmount).HasPrecision(12, 2);
@@ -842,6 +844,8 @@ public class AppDbContext : DbContext
             entity.Property(i => i.AgreedMonthlyRent).HasPrecision(12, 2);
             entity.Property(i => i.SecurityDepositAmount).HasPrecision(12, 2);
             entity.Property(i => i.InitialPaymentOption).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(i => i.BillingCycleType).HasMaxLength(30).IsRequired().HasDefaultValue("Anniversary");
+            entity.Property(i => i.InitialProrataAmount).HasPrecision(12, 2);
             entity.Property(i => i.OnboardingToken).HasMaxLength(128);
             entity.Property(i => i.TokenHash).HasMaxLength(64).IsRequired();
             entity.Property(i => i.OnboardingStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
