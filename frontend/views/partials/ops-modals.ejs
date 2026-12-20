@@ -59,7 +59,10 @@
 <!-- Instant Guest & Bed Detail Slide-Over Drawer (Bottom Sheet on Mobile) -->
 <div class="offcanvas offcanvas-end pgms-detail-drawer" tabindex="-1" id="bedDetailDrawer" aria-labelledby="bedDetailDrawerLabel" style="width: 440px; max-width: 100vw;">
     <div class="pgms-sheet-handle d-md-none"></div>
-    <div class="offcanvas-header border-bottom">
+    <script>
+window.PGMS_PAYMENT_SETTINGS = <%- JSON.stringify(typeof paymentSettingsMap !== 'undefined' && paymentSettingsMap ? paymentSettingsMap : {}) %>;
+</script>
+<div class="offcanvas-header border-bottom">
         <div>
             <span class="status-pill mb-1" id="drawerBedStatusPill">Status</span>
             <h5 class="offcanvas-title fw-bold" id="bedDetailDrawerLabel">Details</h5>
@@ -122,7 +125,14 @@
                 </div>
                 <div class="col-md-6">
                     <label class="form-label small fw-semibold">Reservation / Security Deposit (INR) <span class="text-danger">*</span></label>
-                    <input type="number" step="0.01" min="0" name="tokenAmount" class="form-control fw-semibold" value="" required />
+                    <input type="number" step="0.01" min="1" name="tokenAmount" class="form-control fw-semibold" value="" required />
+                    <div class="form-text text-danger d-none" id="bookBedDepositError">Reservation deposit must be greater than INR 0.</div>
+                </div>
+                <div class="col-12 d-none" id="bookBedPolicyWrap">
+                    <div class="alert alert-secondary py-2 px-3 small mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-shield-check text-primary"></i>
+                        <span id="bookBedPolicyText"></span>
+                    </div>
                 </div>
                 <div class="col-12">
                     <%- include('./payment-mode-step', { prefix: 'bookModal', defaultMode: 'Cash', compact: true }) %>
@@ -373,11 +383,78 @@
                     <label class="form-label small fw-semibold">Reference / UTR (optional)</label>
                     <input type="text" name="referenceNumber" class="form-control" placeholder="UTR / Receipt #" />
                 </div>
+                <div class="col-12 d-none" id="manualPayDirectUpiBox">
+                    <div class="p-2 rounded-3 border bg-light-subtle small">
+                        <div class="d-flex flex-wrap gap-3 align-items-center">
+                            <img id="manualPayUpiQrImg" src="" alt="UPI QR" class="rounded border d-none" style="width: 84px; height: 84px; object-fit: contain; background: #fff;" />
+                            <div>
+                                <div><strong>UPI ID:</strong> <code id="manualPayUpiId">-</code></div>
+                                <div><strong>UPI Number:</strong> <span id="manualPayUpiMobile">-</span></div>
+                                <div><strong>Exact Banking Name:</strong> <span id="manualPayUpiBankName" class="fw-semibold text-success">-</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
                 <button type="submit" class="btn btn-success">Record Payment</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- WhatsApp Screenshot Verification Modal -->
+<div class="modal fade" id="screenshotVerifyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-image-alt me-2 text-primary"></i>Verify WhatsApp Payment Screenshot</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-12 col-md-6 text-center">
+                        <div class="p-2 rounded-3 border bg-light-subtle">
+                            <img id="verifyScreenshotImg" src="" alt="Payment Screenshot" class="img-fluid rounded" style="max-height: 360px; object-fit: contain;" />
+                            <div id="verifyScreenshotEmpty" class="text-muted small py-5 d-none">No screenshot image available</div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6 d-flex flex-column justify-content-between gap-3">
+                        <div class="p-3 rounded-3 border" style="background: var(--bg-subtle);">
+                            <div class="small text-muted">Guest</div>
+                            <div class="fw-bold mb-2" id="verifyGuestName">-</div>
+                            <div class="small text-muted">Room / Bed</div>
+                            <div class="fw-semibold mb-2" id="verifyRoomBed">-</div>
+                            <div class="small text-muted">Expected Amount</div>
+                            <div class="fs-5 fw-bold text-primary mb-2" id="verifyExpectedAmount">INR 0.00</div>
+                            <div class="small text-muted">Deposit Policy</div>
+                            <div class="small fw-semibold" id="verifyDepositPolicy">-</div>
+                        </div>
+
+                        <form method="POST" action="/ops/payments/0/verify-screenshot" id="verifyScreenshotForm" class="d-flex flex-column gap-2">
+                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                            <input type="hidden" name="sourceType" id="verifySourceType" value="OnboardingPayment" />
+                            <div>
+                                <label class="form-label small fw-semibold mb-1">UTR / Ref # (optional)</label>
+                                <input type="text" name="utrReference" id="verifyUtrInput" class="form-control form-control-sm" maxlength="120" placeholder="Enter UTR from screenshot" />
+                            </div>
+                            <button type="submit" class="btn btn-success fw-semibold">
+                                <i class="bi bi-check2-circle me-1"></i>Verify &amp; Mark Paid
+                            </button>
+                        </form>
+
+                        <form method="POST" action="/ops/payments/0/reject-screenshot" id="rejectScreenshotForm" class="d-flex flex-column gap-2 border-top pt-2">
+                            <input type="hidden" name="returnTo" value="<%= returnTo %>" />
+                            <input type="hidden" name="sourceType" id="rejectSourceType" value="OnboardingPayment" />
+                            <input type="text" name="reason" class="form-control form-control-sm" maxlength="250" placeholder="Optional rejection reason (e.g., blurred UTR)" />
+                            <button type="submit" class="btn btn-outline-danger btn-sm fw-semibold">
+                                <i class="bi bi-x-circle me-1"></i>Reject / Request New Screenshot
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 </div>

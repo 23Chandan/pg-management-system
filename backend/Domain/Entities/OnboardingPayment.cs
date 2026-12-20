@@ -19,6 +19,13 @@ public class OnboardingPayment : ITenantEntity
     public decimal Amount { get; set; }
     public OnboardingPaymentMode PaymentMode { get; set; } = OnboardingPaymentMode.Cash;
     public OnboardingPaymentStatus PaymentStatus { get; set; } = OnboardingPaymentStatus.Pending;
+    public string PaymentMethod { get; set; } = "Cash";
+    public string VerificationStatus { get; set; } = "Pending";
+    public string? ScreenshotImageUrl { get; set; }
+    public DateTimeOffset? ScreenshotReceivedAt { get; set; }
+    public string? UtrReference { get; set; }
+    public int? VerifiedByUserId { get; set; }
+    public DateTimeOffset? VerifiedAt { get; set; }
     public string? CashfreeLinkId { get; set; }
     public string? CashfreeCfLinkId { get; set; }
     public string? PaymentLink { get; set; }

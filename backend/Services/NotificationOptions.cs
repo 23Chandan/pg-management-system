@@ -22,6 +22,7 @@ public class WhatsAppOptions
     public string OnboardingTemplateLanguage { get; set; } = "en_US";
     public bool FallbackToTemplateOn131047 { get; set; } = true;
     public bool SimulateWhenDisabled { get; set; } = true;
+    public string WebhookVerifyToken { get; set; } = "pgms_whatsapp_verify_2026";
 
     public bool IsWaLinkProvider =>
         string.IsNullOrWhiteSpace(Provider) ||
@@ -48,6 +49,10 @@ public class WhatsAppTemplateNames
     public string WelcomeOnboarding { get; set; } = "pg_guest_welcome_onboarding";
     public string RentPaymentReminder { get; set; } = "pg_rent_payment_reminder";
     public string RentRuleNotice { get; set; } = "pg_rent_rule_notice";
+    public string GatewayPaymentLink { get; set; } = "pg_gateway_payment_link";
+    public string UpiQrVerification { get; set; } = "pg_upi_qr_verification_request";
+    public string PaymentReceiptPdf { get; set; } = "pg_payment_receipt_pdf";
+    public string OverduePaymentReminder { get; set; } = "pg_overdue_payment_reminder";
 }
 
 public class NotificationWorkerOptions

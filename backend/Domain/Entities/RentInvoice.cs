@@ -22,6 +22,8 @@ public class RentInvoice : ITenantEntity
     public decimal AmountPaid { get; set; }
     public DateOnly DueDate { get; set; }
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Unpaid;
+    public string? PaymentMethod { get; set; }
+    public string? VerificationStatus { get; set; }
     public string? GatewayOrderId { get; set; }
     public string? CashfreePaymentSessionId { get; set; }
     public DateTime? LastReminderSentAt { get; set; }

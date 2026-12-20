@@ -1,5 +1,30 @@
 # Changelog
 
+## [Rules & Payment Settings, Exclusive WhatsApp Routing & Screenshot Verification] - 2026-12-20
+### Added & Changed
+- **Database & EF Core Migration (`AddPropertyPaymentSettingsAndScreenshotVerification`):**
+  - Added `PropertyPaymentSettings` (`ITenantEntity`, 1-to-1 per `PgProperty`) with `DepositRefundPolicy` (`Refundable` | `PartiallyRefundable` | `NonRefundable`), `DepositPolicyNote`, `EnableCashfree`, `EnableDirectUpi`, `EnableCash`, `UpiId`, `UpiMobileNumber`, `BankAccountHolderName`, and `UpiQrImageUrl`.
+  - Extended `PaymentTransaction`, `OnboardingPayment`, `AdvanceBooking`, and `RentInvoice` with `PaymentMethod`, `VerificationStatus`, `ScreenshotImageUrl`, `ScreenshotReceivedAt`, `UtrReference`, `VerifiedByUserId`, `VerifiedAt`, and `Notes`.
+- **Rules & Payment Settings API & UI (`PropertyPaymentSettingsController.cs`, `payment-rules-section.ejs`, `layout.ejs`, `opsRoutes.js`, `ownerRoutes.js`, `managerRoutes.js`, `server.js`):**
+  - Added `GET/PUT /api/properties/{propertyId}/payment-settings` and `POST /api/properties/{propertyId}/payment-settings/qr` (PNG/JPEG/WebP, max 5 MB).
+  - Added **Rules & Payment Settings** under **Operations & Comms** in the sidebar (editable by `PgOwner`, read-only for `PgManager`) and proxied `/uploads/upi-qr/*` and `/uploads/payment-screenshots/*` in `frontend/server.js`.
+- **Mandatory Deposit, Live Policy Badge & Dynamic Payment Modes (`BookingsController.cs`, `InvoicePdfService.cs`, `payment-mode-step.ejs`, `ops-modals.ejs`, `onboarding-wizard.ejs`, `onboarding-wizard.js`, `app.js`):**
+  - Enforced `TokenAmount > 0` on `Reserve Bed (Advance Booking)`.
+  - Displayed live deposit policy badges and dynamically filtered payment modes (`Cashfree`, `Direct UPI`, `Cash`) with Direct UPI QR/ID/Mobile/Exact Banking Name/`upi://pay` preview across Reserve Bed, Onboarding, and Record Payment modals, plus Policy notice on Emerald PDF receipts.
+- **Exclusive WhatsApp Payment Routing & Screenshot Webhook (`WhatsAppNotificationService.cs`, `OnboardingPaymentService.cs`, `WebhooksController.cs`, `PaymentsController.cs`, `payments-section.ejs`):**
+  - Strictly routed WhatsApp payment requests: `EnableCashfree=true` sends only `pg_gateway_payment_link`; `EnableCashfree=false` sends only `pg_upi_qr_verification_request` (QR header + UPI ID/Mobile/Exact Banking Name + screenshot instruction).
+  - Added `GET/POST /api/webhooks/whatsapp` to download incoming WhatsApp payment screenshots, save to `wwwroot/uploads/payment-screenshots/`, and mark `VerificationStatus = ScreenshotReceived`.
+  - Added **Pending Verification** filter/badge, `#screenshotVerifyModal`, `POST /api/payments/{id}/verify-screenshot` (auto-sending Emerald PDF receipt), and `POST /api/payments/{id}/reject-screenshot`.
+- **Billing & Invoices UI Cleanup & Overdue Confirmation (`billing-section.ejs`, `opsRoutes.js`, `app.js`, `WhatsAppNotificationService.cs`, `InvoicesController.cs`, `BillingDtos.cs`):**
+  - Removed the `Pro-Rata Rent Preview` card, expanded `Monthly Billing & Late Fees` across full width (`col-12`), and removed the `Actions` column from `Rent Invoices` while keeping `Remind All Unpaid Guests (X)` and adding `Remind Overdue Guests (X)`.
+  - Suppressed the late-fee flash banner when `0` invoices/late fees are added.
+  - Added `#overdueReminderConfirmModal` asking `Apply Late Fee before sending reminder?` (`No` default vs `Yes, apply late fee`), passing `applyLateFee` and `overdueOnly: true` to `POST /api/invoices/send-reminders-bulk` with distinct `Overdue reminders: ... overdue` vs `Rent reminders: ... unpaid` toasts.
+  - Added `WhatsApp:Templates:OverduePaymentReminder = "pg_overdue_payment_reminder"` (`SendOverduePaymentReminderAsync`) with `{{1}}–{{9}}` parameters, exclusive Cashfree vs. Direct UPI QR header + screenshot instructions, and `wa.me` fallback logging.
+- **Onboarding Payment Rules Enforcement (`onboarding-wizard.ejs`, `onboarding-wizard.js`, `onboard-guest.ejs`, `GuestOnboardingDtos.cs`, `GuestOnboardingService.cs`, `opsRoutes.js`):**
+  - Fetched `PropertyPaymentSettings` on property selection (`GET /ops/properties/:propertyId/payment-settings`) and rendered the live Deposit Policy badge in Step 2, Payable Summary, and `/onboard/:token`.
+  - Filtered onboarding payment modes (`Cashfree`, `Direct UPI`, `Cash`) dynamically, showing QR code, UPI ID + copy button, UPI Mobile, Exact Banking Name, `upi://pay` deep link (using exact full or pro-rata `Due Now` amount), optional UTR, and `AwaitingScreenshot` toggle.
+  - Enforced exclusive WhatsApp routing (`pg_gateway_payment_link` vs `pg_upi_qr_verification_request`) in both `OnboardManualAsync` and `CompleteSelfOnboardingAsync`.
+
 ## [Property Defaults, Maps/Photos, Unit Bathrooms & Floor-Room Onboarding Pills] - 2026-12-19
 ### Added & Changed
 - **Backend Schema & Migration (`AddPropertyLocationImagesAndCommonBathroom`):**

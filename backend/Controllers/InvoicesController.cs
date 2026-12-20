@@ -86,6 +86,7 @@ public class InvoicesController : ControllerBase
         var invoice = await query
             .AsNoTracking()
             .Include(i => i.Property)
+                .ThenInclude(p => p.PaymentSettings)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
@@ -598,8 +599,19 @@ public class InvoicesController : ControllerBase
         [FromBody] BulkRentRemindersRequest? request = null,
         CancellationToken cancellationToken = default)
     {
+        if (request?.OverdueOnly == true && request.ApplyLateFee)
+        {
+            await _rentService.ApplyLateFeesAsync(
+                asOfDate: null,
+                ownerId: _tenantContext.EffectiveOwnerId,
+                propertyId: request.PropertyId,
+                bypassTenantFilters: false,
+                cancellationToken: cancellationToken);
+        }
+
         var query = _db.RentInvoices
             .Include(i => i.Property)
+                .ThenInclude(p => p.PaymentSettings)
             .Include(i => i.Stay)
                 .ThenInclude(s => s.GuestUser)
             .Include(i => i.Stay)
@@ -610,6 +622,12 @@ public class InvoicesController : ControllerBase
         if (request?.PropertyId is > 0)
         {
             query = query.Where(i => i.PropertyId == request.PropertyId.Value);
+        }
+
+        if (request?.OverdueOnly == true)
+        {
+            var todayIst = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+            query = query.Where(i => i.Status == InvoiceStatus.Overdue || i.DueDate < todayIst);
         }
 
         var unpaidInvoices = await query
@@ -632,7 +650,10 @@ public class InvoicesController : ControllerBase
                 continue;
             }
 
-            var res = await DispatchRentReminderForInvoiceAsync(invoice, cancellationToken);
+            var res = await DispatchRentReminderForInvoiceAsync(
+                invoice,
+                cancellationToken,
+                overdueOnly: request?.OverdueOnly == true);
             if (res.Success)
             {
                 sentCount++;
@@ -649,7 +670,8 @@ public class InvoicesController : ControllerBase
                 balanceDue,
                 res.Success,
                 res.ErrorMessage,
-                res.LastReminderSentAt));
+                res.LastReminderSentAt,
+                res.WhatsappShareUrl));
         }
 
         return Ok(new BulkRentReminderResultDto(
@@ -662,7 +684,8 @@ public class InvoicesController : ControllerBase
 
     private async Task<WhatsAppDispatchResponseDto> DispatchRentReminderForInvoiceAsync(
         RentInvoice invoice,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool overdueOnly = false)
     {
         var balanceDue = Math.Round(Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid), 2, MidpointRounding.AwayFromZero);
         var frontendBaseUrl = ResolveFrontendBaseUrl();
@@ -705,7 +728,25 @@ public class InvoicesController : ControllerBase
             $"Hello {guest.FullName}, your monthly rent of INR {amountLabel} for {invoice.Property.Name} (Room {roomLabel}-{bedLabel}) is due on {dueLabel}. Please pay online here: {payLink}";
 
         NotificationDeliveryResult result;
-        if (!waOpts.IsWaLinkProvider)
+        if (overdueOnly)
+        {
+            var baseDuesExcludingLateFee = Math.Round(Math.Max(0m, invoice.TotalAmount - invoice.LateFee), 2, MidpointRounding.AwayFromZero);
+            var lateFeeAmt = Math.Round(invoice.LateFee, 2, MidpointRounding.AwayFromZero);
+            result = await _whatsAppNotificationService.SendOverduePaymentReminderAsync(
+                invoice.Property,
+                invoice.Property.PaymentSettings,
+                guest.Phone,
+                guest.FullName,
+                $"Room {roomLabel} - Bed {bedLabel}",
+                invoice.DueDate,
+                baseDuesExcludingLateFee,
+                lateFeeAmt,
+                balanceDue,
+                payLink,
+                frontendBaseUrl,
+                cancellationToken);
+        }
+        else if (!waOpts.IsWaLinkProvider)
         {
             var buttonSlug = waOpts.PaymentReminderTemplateIncludePortalButton
                 ? invoice.Id.ToString(CultureInfo.InvariantCulture)

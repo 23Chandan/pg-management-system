@@ -273,7 +273,39 @@ public class GuestOnboardingService : IGuestOnboardingService
             dueDate = today.AddDays(3);
         }
 
+        var paymentSettings = await _db.PropertyPaymentSettings
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.PropertyId == bed.PropertyId, cancellationToken);
+
+        var allowCashfree = paymentSettings?.EnableCashfree ?? true;
+        var allowDirectUpi = paymentSettings?.EnableDirectUpi ?? false;
+        var allowCash = paymentSettings?.EnableCash ?? true;
+
+        var resolvedMethod = !string.IsNullOrWhiteSpace(request.PaymentMethod)
+            ? request.PaymentMethod.Trim()
+            : request.ManualPaymentMode switch
+            {
+                OnboardingManualPaymentMode.Cash => "Cash",
+                OnboardingManualPaymentMode.Upi => "DirectUpi",
+                _ => allowCashfree ? "Cashfree" : (allowDirectUpi ? "DirectUpi" : "Cash")
+            };
+
+        if (string.Equals(resolvedMethod, "Cashfree", StringComparison.OrdinalIgnoreCase) && !allowCashfree)
+        {
+            throw new InvalidOperationException("Cashfree gateway is disabled for this property in Rules & Payment Settings.");
+        }
+        if (string.Equals(resolvedMethod, "DirectUpi", StringComparison.OrdinalIgnoreCase) && !allowDirectUpi)
+        {
+            throw new InvalidOperationException("Direct UPI is disabled for this property in Rules & Payment Settings.");
+        }
+        if (string.Equals(resolvedMethod, "Cash", StringComparison.OrdinalIgnoreCase) && !allowCash)
+        {
+            throw new InvalidOperationException("Cash payment is disabled for this property in Rules & Payment Settings.");
+        }
+
         var isPaid = request.ManualPaymentMode != OnboardingManualPaymentMode.NotPaid;
+        var isAwaitingScreenshot = !isPaid && request.AwaitingScreenshot &&
+            string.Equals(resolvedMethod, "DirectUpi", StringComparison.OrdinalIgnoreCase);
         var creditedBookingAmount = convertingBooking is not null && convertingBooking.PaymentStatus == AdvancePaymentStatus.Paid
             ? Math.Min(totalAmount, Math.Round(convertingBooking.TokenAmount, 2, MidpointRounding.AwayFromZero))
             : 0m;
@@ -300,6 +332,8 @@ public class GuestOnboardingService : IGuestOnboardingService
             AmountPaid = amountPaid,
             DueDate = dueDate,
             Status = _rentService.ComputeInvoiceStatus(totalAmount, amountPaid, dueDate, today),
+            PaymentMethod = resolvedMethod,
+            VerificationStatus = isPaid ? "Paid" : (isAwaitingScreenshot ? "AwaitingScreenshot" : "Pending"),
             Property = bed.Property,
             Stay = stay
         };
@@ -341,10 +375,37 @@ public class GuestOnboardingService : IGuestOnboardingService
                 PropertyId = bed.PropertyId,
                 InvoiceId = invoice.Id,
                 GatewayPaymentId = TrimToNull(request.PaymentReference),
+                UtrReference = TrimToNull(request.PaymentReference),
                 Amount = remainingToCollect,
                 PaymentMode = mappedMode,
+                PaymentMethod = resolvedMethod,
+                VerificationStatus = "Paid",
                 ApprovalStatus = PaymentApprovalStatus.Approved,
+                VerifiedAt = DateTimeOffset.UtcNow,
                 PaidAt = DateTime.UtcNow
+            });
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        else if (isAwaitingScreenshot && remainingToCollect > 0m)
+        {
+            _db.OnboardingPayments.Add(new OnboardingPayment
+            {
+                PgOwnerId = bed.PgOwnerId,
+                PropertyId = bed.PropertyId,
+                PaymentType = OnboardingPaymentType.Registration,
+                GuestStayId = stay.Id,
+                GuestUserId = guestUser.Id,
+                GuestName = guestUser.FullName,
+                GuestPhone = guestUser.Phone,
+                GuestEmail = guestUser.Email,
+                RoomNumber = bed.Unit.Name,
+                BedLabel = bed.BedLabel,
+                Amount = remainingToCollect,
+                PaymentMode = OnboardingPaymentMode.Cash,
+                PaymentMethod = "DirectUpi",
+                VerificationStatus = "AwaitingScreenshot",
+                PaymentStatus = OnboardingPaymentStatus.Pending,
+                CreatedAt = DateTime.UtcNow
             });
             await _db.SaveChangesAsync(cancellationToken);
         }
@@ -374,7 +435,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         var signedPayUrl = $"{baseUrl}/pay/{payToken}";
 
         ManualOnboardingCashfreeDto? cashfreeDto = null;
-        if (!isPaid && invoice.TotalAmount > 0m && _cashfreeService.IsConfiguredForProperty(bed.Property))
+        if (!isPaid && !isAwaitingScreenshot && allowCashfree && invoice.TotalAmount > 0m && _cashfreeService.IsConfiguredForProperty(bed.Property))
         {
             try
             {
@@ -406,12 +467,44 @@ public class GuestOnboardingService : IGuestOnboardingService
             }
         }
 
-        var waResult = await TrySendManualGuestWelcomeWhatsAppAsync(
-            stay,
-            invoice,
-            directPayUrl,
-            payToken,
-            cancellationToken);
+        WhatsAppDispatchResponseDto waResult;
+        if (!isPaid && (isAwaitingScreenshot || !allowCashfree || cashfreeDto is not null))
+        {
+            var roomBedLabel = $"Room {bed.Unit.Name} - Bed {bed.BedLabel}";
+            var amountDue = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
+            var exclResult = await _whatsAppNotificationService.SendExclusivePaymentRequestAsync(
+                bed.Property,
+                paymentSettings,
+                guestUser.Phone,
+                guestUser.FullName,
+                roomBedLabel,
+                amountDue,
+                directPayUrl,
+                baseUrl,
+                cancellationToken);
+
+            waResult = new WhatsAppDispatchResponseDto(
+                exclResult.Success,
+                exclResult.Simulated,
+                exclResult.NormalizedPhone,
+                exclResult.HttpStatusCode,
+                exclResult.ExternalId,
+                exclResult.UsedTemplateFallback,
+                exclResult.MetaErrorCode,
+                exclResult.ErrorMessage,
+                string.Empty,
+                exclResult.WhatsAppShareUrl,
+                exclResult.Provider);
+        }
+        else
+        {
+            waResult = await TrySendManualGuestWelcomeWhatsAppAsync(
+                stay,
+                invoice,
+                directPayUrl,
+                payToken,
+                cancellationToken);
+        }
         var waWarning = !waResult.Success;
         var waWarningMessage = waWarning
             ? (waResult.ErrorMessage ?? "Guest was registered, but the WhatsApp welcome notification could not be delivered.")
@@ -1195,7 +1288,9 @@ public class GuestOnboardingService : IGuestOnboardingService
         var directPayUrl = $"{baseUrl}/pay/{payToken}";
         string checkoutUrl = invite.CheckoutPaymentUrl ?? directPayUrl;
 
-        if (string.IsNullOrWhiteSpace(invite.GatewayOrderId) &&
+        var allowCashfreeSelf = invite.Property.PaymentSettings?.EnableCashfree ?? true;
+        if (allowCashfreeSelf &&
+            string.IsNullOrWhiteSpace(invite.GatewayOrderId) &&
             totalAmount > 0m &&
             _cashfreeService.IsConfiguredForProperty(invite.Property))
         {
@@ -1229,6 +1324,32 @@ public class GuestOnboardingService : IGuestOnboardingService
             }
         }
 
+        if (!allowCashfreeSelf && totalAmount > 0m)
+        {
+            invoice.PaymentMethod = "DirectUpi";
+            invoice.VerificationStatus = "AwaitingScreenshot";
+            _db.OnboardingPayments.Add(new OnboardingPayment
+            {
+                PgOwnerId = invite.PgOwnerId,
+                PropertyId = invite.PropertyId,
+                PaymentType = OnboardingPaymentType.Registration,
+                GuestStayId = stay.Id,
+                GuestUserId = guestUser.Id,
+                GuestName = guestUser.FullName,
+                GuestPhone = guestUser.Phone,
+                GuestEmail = guestUser.Email,
+                RoomNumber = invite.Unit.Name,
+                BedLabel = invite.Bed.BedLabel,
+                Amount = totalAmount,
+                PaymentMode = OnboardingPaymentMode.Cash,
+                PaymentMethod = "DirectUpi",
+                VerificationStatus = "AwaitingScreenshot",
+                PaymentStatus = OnboardingPaymentStatus.Pending,
+                CreatedAt = DateTime.UtcNow
+            });
+            checkoutUrl = null;
+        }
+
         invite.GuestEmail = normalizedEmail;
         invite.AcceptedHouseRules = true;
         invite.AcceptedHouseRulesAtUtc ??= DateTime.UtcNow;
@@ -1240,6 +1361,22 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        string? waShareUrl = null;
+        if (!allowCashfreeSelf && totalAmount > 0m)
+        {
+            var excl = await _whatsAppNotificationService.SendExclusivePaymentRequestAsync(
+                invite.Property,
+                invite.Property.PaymentSettings,
+                guestUser.Phone,
+                guestUser.FullName,
+                $"Room {invite.Unit.Name} - Bed {invite.Bed.BedLabel}",
+                totalAmount,
+                cashfreePaymentLink: null,
+                publicBaseUrl: baseUrl,
+                cancellationToken);
+            waShareUrl = excl.WhatsAppShareUrl;
+        }
 
         var optionLabel = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit
             ? "First Month Rent + Security Deposit"
@@ -1254,8 +1391,10 @@ public class GuestOnboardingService : IGuestOnboardingService
             checkoutUrl,
             directPayUrl,
             null,
-            "Details saved! Complete payment via Cashfree to activate your stay.",
-            null,
+            allowCashfreeSelf
+                ? "Details saved! Complete payment via Cashfree to activate your stay."
+                : "Details saved! Please pay via Direct UPI and reply with your payment screenshot on WhatsApp.",
+            waShareUrl,
             invite.OnboardingStatus.ToString());
     }
 
@@ -1537,6 +1676,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         IQueryable<GuestOnboardingInvite> query = _db.GuestOnboardingInvites
             .IgnoreQueryFilters()
             .Include(i => i.Property)
+                .ThenInclude(p => p.PaymentSettings)
             .Include(i => i.Unit)
                 .ThenInclude(u => u.Floor)
             .Include(i => i.Unit)
@@ -1941,7 +2081,8 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.BillingCycleType,
             invite.NextDueDate,
             invite.InitialProrataDays,
-            invite.InitialProrataAmount);
+            invite.InitialProrataAmount,
+            Controllers.PropertyPaymentSettingsController.ToDto(invite.Property, invite.Property.PaymentSettings));
     }
 
     public static GuestOnboardingInviteDto ToInviteDto(
@@ -2004,7 +2145,8 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.BillingCycleType,
             invite.NextDueDate,
             invite.InitialProrataDays,
-            invite.InitialProrataAmount);
+            invite.InitialProrataAmount,
+            Controllers.PropertyPaymentSettingsController.ToDto(invite.Property, invite.Property.PaymentSettings));
     }
 
     private static decimal ComputeInitialPayable(

@@ -208,6 +208,7 @@
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold" for="onbSecurityDeposit">Security Deposit (INR)</label>
                         <input type="number" id="onbSecurityDeposit" name="securityDepositAmount" class="form-control fw-semibold" step="0.01" min="0" value="" placeholder="Same as rent" required />
+                        <div id="onbStep2PolicyBadge" class="small text-muted mt-1 d-none"></div>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold d-block">Collect Initially</label>
@@ -335,13 +336,39 @@
                     </div>
 
                     <div class="col-md-6">
-                        <label class="form-label small fw-semibold" for="onbManualPaymentMode">Payment Collected Now</label>
+                        <label class="form-label small fw-semibold" for="onbManualPaymentMode">Payment Mode</label>
+                        <input type="hidden" name="paymentMethod" id="onbPaymentMethodInput" value="" />
                         <select id="onbManualPaymentMode" name="manualPaymentMode" class="form-select">
-                            <option value="NotPaid">Not paid yet (create Unpaid invoice)</option>
-                            <option value="Cash">Cash received (mark invoice Paid)</option>
-                            <option value="Upi">UPI received (mark invoice Paid)</option>
-                            <option value="BankTransfer">Bank transfer received (mark invoice Paid)</option>
+                            <option value="NotPaid">Not paid yet (send payment request)</option>
+                            <option value="Cashfree" data-setting-mode="Cashfree">Online (Cashfree Payment Link)</option>
+                            <option value="Upi" data-setting-mode="DirectUpi">Direct UPI (QR / ID / Number — &#8377;0 Fee)</option>
+                            <option value="Cash" data-setting-mode="Cash">Cash</option>
                         </select>
+                    </div>
+                    <div class="col-12 d-none" id="onbDirectUpiBox">
+                        <div class="p-3 rounded-3 border bg-light-subtle">
+                            <div class="d-flex flex-wrap gap-3 align-items-center mb-2">
+                                <img id="onbUpiQrImg" src="" alt="UPI QR Code" class="rounded border d-none" style="width: 104px; height: 104px; object-fit: contain; background: #fff;" />
+                                <div class="small flex-grow-1">
+                                    <div>
+                                        <strong>UPI ID:</strong> <code id="onbUpiId">-</code>
+                                        <button type="button" id="onbCopyUpiBtn" class="btn btn-outline-secondary btn-sm py-0 px-1 ms-1" title="Copy UPI ID">
+                                            <i class="bi bi-clipboard"></i>
+                                        </button>
+                                    </div>
+                                    <div><strong>UPI Number:</strong> <span id="onbUpiMobile">-</span></div>
+                                    <div><strong>Exact Banking Name:</strong> <span id="onbUpiBankName" class="fw-semibold text-success">-</span></div>
+                                    <a id="onbUpiDeepLink" href="#" class="btn btn-outline-info btn-sm mt-2 d-none"><i class="bi bi-phone me-1"></i>Open UPI App</a>
+                                </div>
+                            </div>
+                            <div class="form-check form-switch pt-2 border-top mb-0">
+                                <input class="form-check-input" type="checkbox" role="switch" id="onbAwaitingScreenshotCheck" name="awaitingScreenshot" value="true" checked />
+                                <label class="form-check-label small fw-semibold" for="onbAwaitingScreenshotCheck">
+                                    Mark as Awaiting Screenshot (Send QR &amp; details on WhatsApp)
+                                </label>
+                                <div class="form-text mt-0">Uncheck and enter UTR below if guest paid right away in front of you.</div>
+                            </div>
+                        </div>
                     </div>
                     <div class="col-md-6 d-none" id="onbPaymentRefWrap">
                         <label class="form-label small fw-semibold" for="onbPaymentReference">Payment Reference / UTR / Receipt #</label>
@@ -403,6 +430,7 @@
                         <span class="fs-5 fw-bold text-primary" id="summaryTotalPayable">INR 0</span>
                     </div>
                 </div>
+                <div class="alert alert-secondary py-2 px-3 small mb-2 d-none" id="onbDepositPolicyBadge"></div>
 
                 <div class="small text-muted mb-3" id="summaryPaymentNote">Holds bed for 48h. Stay activates only after verified Cashfree payment.</div>
 

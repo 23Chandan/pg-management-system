@@ -45,6 +45,7 @@ public class AppDbContext : DbContext
     public DbSet<PropertyNotice> PropertyNotices => Set<PropertyNotice>();
     public DbSet<GuestOnboardingInvite> GuestOnboardingInvites => Set<GuestOnboardingInvite>();
     public DbSet<BillingRule> BillingRules => Set<BillingRule>();
+    public DbSet<PropertyPaymentSettings> PropertyPaymentSettings => Set<PropertyPaymentSettings>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -74,6 +75,7 @@ public class AppDbContext : DbContext
         ConfigurePropertyNotice(modelBuilder);
         ConfigureGuestOnboardingInvite(modelBuilder);
         ConfigureBillingRule(modelBuilder);
+        ConfigurePropertyPaymentSettings(modelBuilder);
 
         ApplyTenantQueryFilters(modelBuilder);
     }
@@ -106,6 +108,7 @@ public class AppDbContext : DbContext
         ConfigureTenantFilter<PropertyNotice>(modelBuilder);
         ConfigureTenantFilter<GuestOnboardingInvite>(modelBuilder);
         ConfigureTenantFilter<BillingRule>(modelBuilder);
+        ConfigureTenantFilter<PropertyPaymentSettings>(modelBuilder);
 
         modelBuilder.Entity<Staff>().HasQueryFilter(e =>
             !e.IsDeleted &&
@@ -390,6 +393,9 @@ public class AppDbContext : DbContext
             entity.Property(a => a.PaymentMode).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(a => a.PaymentStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(a => a.BookingStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(a => a.PaymentMethod).HasMaxLength(32).IsRequired();
+            entity.Property(a => a.VerificationStatus).HasMaxLength(32).IsRequired();
+            entity.Property(a => a.Notes).HasMaxLength(500);
 
             entity.HasIndex(a => new { a.PgOwnerId, a.PropertyId });
 
@@ -474,6 +480,8 @@ public class AppDbContext : DbContext
             entity.Property(i => i.TotalAmount).HasPrecision(12, 2);
             entity.Property(i => i.AmountPaid).HasPrecision(12, 2);
             entity.Property(i => i.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(i => i.PaymentMethod).HasMaxLength(32);
+            entity.Property(i => i.VerificationStatus).HasMaxLength(32);
             entity.Property(i => i.GatewayOrderId).HasMaxLength(150);
             entity.Property(i => i.CashfreePaymentSessionId).HasMaxLength(300);
 
@@ -507,12 +515,17 @@ public class AppDbContext : DbContext
             entity.Property(pt => pt.GatewayPaymentId).HasMaxLength(150);
             entity.Property(pt => pt.Amount).HasPrecision(12, 2);
             entity.Property(pt => pt.PaymentMode).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(pt => pt.PaymentMethod).HasMaxLength(32).IsRequired();
+            entity.Property(pt => pt.VerificationStatus).HasMaxLength(32).IsRequired();
             entity.Property(pt => pt.ProofScreenshotUrl).HasMaxLength(1000);
+            entity.Property(pt => pt.ScreenshotImageUrl).HasMaxLength(1000);
+            entity.Property(pt => pt.UtrReference).HasMaxLength(120);
             entity.Property(pt => pt.ApprovalStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(pt => pt.RejectionReason).HasMaxLength(300);
 
             entity.HasIndex(pt => new { pt.PgOwnerId, pt.PropertyId });
             entity.HasIndex(pt => pt.ApprovalStatus);
+            entity.HasIndex(pt => pt.VerificationStatus);
 
             entity.HasOne(pt => pt.PgOwner)
                 .WithMany()
@@ -610,6 +623,10 @@ public class AppDbContext : DbContext
             entity.Property(op => op.Amount).HasPrecision(12, 2);
             entity.Property(op => op.PaymentMode).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(op => op.PaymentStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(op => op.PaymentMethod).HasMaxLength(32).IsRequired();
+            entity.Property(op => op.VerificationStatus).HasMaxLength(32).IsRequired();
+            entity.Property(op => op.ScreenshotImageUrl).HasMaxLength(1000);
+            entity.Property(op => op.UtrReference).HasMaxLength(120);
             entity.Property(op => op.CashfreeLinkId).HasMaxLength(100);
             entity.Property(op => op.CashfreeCfLinkId).HasMaxLength(100);
             entity.Property(op => op.PaymentLink).HasMaxLength(500);
@@ -924,6 +941,34 @@ public class AppDbContext : DbContext
             entity.HasOne(r => r.Room)
                 .WithMany()
                 .HasForeignKey(r => r.RoomId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    private static void ConfigurePropertyPaymentSettings(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<PropertyPaymentSettings>(entity =>
+        {
+            entity.ToTable("PropertyPaymentSettings");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.DepositRefundPolicy).HasMaxLength(32).IsRequired();
+            entity.Property(s => s.DepositPolicyNote).HasMaxLength(500);
+            entity.Property(s => s.UpiId).HasMaxLength(120);
+            entity.Property(s => s.UpiMobileNumber).HasMaxLength(20);
+            entity.Property(s => s.BankAccountHolderName).HasMaxLength(150);
+            entity.Property(s => s.UpiQrImageUrl).HasMaxLength(1000);
+
+            entity.HasIndex(s => s.PropertyId).IsUnique();
+            entity.HasIndex(s => new { s.PgOwnerId, s.PropertyId });
+
+            entity.HasOne(s => s.PgOwner)
+                .WithMany()
+                .HasForeignKey(s => s.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(s => s.Property)
+                .WithOne(p => p.PaymentSettings)
+                .HasForeignKey<PropertyPaymentSettings>(s => s.PropertyId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

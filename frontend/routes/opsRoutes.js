@@ -76,7 +76,9 @@ router.post('/bookings', async (req, res) => {
     const back = safeRedirectPath(req, '/manager');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
     const returnUrl = `${resolveFrontendBaseUrl(req)}/payments/cashfree-link/return?link_id={link_id}`;
-    const paymentMode = req.body.paymentMode === 'Online' ? 'Online' : 'Cash';
+    const rawMode = req.body.paymentMode || 'Cash';
+    const paymentMethod = req.body.paymentMethod || (rawMode === 'Online' ? 'Cashfree' : (rawMode === 'DirectUpi' ? 'DirectUpi' : 'Cash'));
+    const paymentMode = paymentMethod === 'Cashfree' || rawMode === 'Online' ? 'Online' : 'Cash';
     const cashReceived = req.body.cashReceived === 'on' || req.body.cashReceived === 'true';
 
     try {
@@ -88,6 +90,9 @@ router.post('/bookings', async (req, res) => {
             expectedCheckInDate: req.body.expectedCheckInDate,
             tokenAmount: Number(req.body.tokenAmount || 0),
             paymentMode,
+            paymentMethod,
+            notes: req.body.notes || null,
+            utrReference: req.body.utrReference || null,
             cashReceived,
             paymentStatus: paymentMode === 'Cash' && cashReceived ? 'Paid' : 'Pending',
             returnUrl
@@ -464,11 +469,15 @@ router.post('/invoices/apply-late-fees', async (req, res) => {
             asOfDate: req.body.asOfDate || null,
             propertyId: req.body.propertyId ? Number(req.body.propertyId) : null
         });
-        setFlash(
-            res,
-            'success',
-            `Late fee run (${data.asOfDate}): updated ${data.updatedInvoicesCount} invoice(s), added INR ${data.totalLateFeesAdded}.`
-        );
+        const updatedCount = Number(data.updatedInvoicesCount || 0);
+        const addedAmount = Number(data.totalLateFeesAdded || 0);
+        if (updatedCount > 0 && addedAmount > 0) {
+            setFlash(
+                res,
+                'success',
+                `Late fee applied: INR ${addedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} across ${updatedCount} invoice(s).`
+            );
+        }
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to apply late fees.'));
@@ -661,9 +670,11 @@ router.post('/invoices/send-reminders-bulk', async (req, res) => {
     const api = createApiClient(req.authToken, req.selectedOwnerId);
     const wantsJson = Boolean(req.xhr || (req.headers.accept && req.headers.accept.includes('application/json')));
     const propertyId = req.body?.propertyId ? Number(req.body.propertyId) : null;
+    const overdueOnly = Boolean(req.body?.overdueOnly);
+    const applyLateFee = Boolean(req.body?.applyLateFee);
 
     try {
-        const { data } = await api.post('/api/invoices/send-reminders-bulk', { propertyId });
+        const { data } = await api.post('/api/invoices/send-reminders-bulk', { propertyId, overdueOnly, applyLateFee });
         if (wantsJson) {
             return res.json(data);
         }
@@ -1017,6 +1028,13 @@ router.post('/onboarding/manual', async (req, res) => {
     const todayIso = new Date().toISOString().slice(0, 10);
 
     try {
+        const rawManualMode = req.body.manualPaymentMode || 'NotPaid';
+        const awaitingScreenshot = rawManualMode === 'Upi' && (req.body.awaitingScreenshot === 'true' || req.body.awaitingScreenshot === true);
+        const mappedManualMode = (rawManualMode === 'Cashfree' || awaitingScreenshot) ? 'NotPaid' : rawManualMode;
+        const resolvedMethod = req.body.paymentMethod || (rawManualMode === 'Cashfree'
+            ? 'Cashfree'
+            : (rawManualMode === 'Upi' ? 'DirectUpi' : (rawManualMode === 'Cash' ? 'Cash' : null)));
+
         const { data } = await api.post('/api/onboarding-invites/manual', {
             bedId: Number(req.body.bedId),
             fullName: req.body.fullName,
@@ -1037,7 +1055,9 @@ router.post('/onboarding/manual', async (req, res) => {
             idProofType: req.body.idProofType || null,
             idProofLast4: req.body.idProofLast4 || null,
             idProofBase64: req.body.idProofBase64 || null,
-            manualPaymentMode: req.body.manualPaymentMode || 'NotPaid',
+            manualPaymentMode: mappedManualMode,
+            paymentMethod: resolvedMethod,
+            awaitingScreenshot,
             paymentReference: req.body.paymentReference || null,
             frontendBaseUrl
         });
@@ -1351,6 +1371,115 @@ router.post('/guests/:id/resend-welcome', async (req, res) => {
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to resend WhatsApp welcome notification.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.get('/properties/:propertyId/payment-settings', async (req, res) => {
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    try {
+        const { data } = await api.get(`/api/properties/${req.params.propertyId}/payment-settings`);
+        return res.json(data);
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        return res.status(err.response?.status || 400).json({
+            message: extractApiError(err, 'Failed to load property payment settings.')
+        });
+    }
+});
+
+router.post('/properties/:propertyId/payment-settings', requireRole('SuperAdmin', 'PgOwner'), async (req, res) => {
+    const propertyId = Number(req.params.propertyId);
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}?tab=payment-rules&propertyId=${propertyId}`);
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+    const { API_BASE_URL } = require('../services/apiClient');
+
+    try {
+        const payload = {
+            depositRefundPolicy: req.body.depositRefundPolicy || 'Refundable',
+            depositPolicyNote: req.body.depositPolicyNote || null,
+            enableCashfree: req.body.enableCashfree === 'true' || req.body.enableCashfree === true,
+            enableDirectUpi: req.body.enableDirectUpi === 'true' || req.body.enableDirectUpi === true,
+            enableCash: req.body.enableCash === 'true' || req.body.enableCash === true,
+            upiId: req.body.upiId || null,
+            upiMobileNumber: req.body.upiMobileNumber || null,
+            bankAccountHolderName: req.body.bankAccountHolderName || null
+        };
+
+        await api.put(`/api/properties/${propertyId}/payment-settings`, payload);
+
+        if (req.body.qrFileBase64 && String(req.body.qrFileBase64).trim()) {
+            const mime = (req.body.qrContentType || 'image/png').trim();
+            const fileName = (req.body.qrFileName || 'upi-qr.png').trim();
+            const buffer = Buffer.from(String(req.body.qrFileBase64).trim(), 'base64');
+            const form = new FormData();
+            form.append('file', new Blob([buffer], { type: mime }), fileName);
+
+            const headers = {};
+            if (req.authToken) headers['Authorization'] = `Bearer ${req.authToken}`;
+            if (req.selectedOwnerId) headers['X-Owner-Id'] = String(req.selectedOwnerId);
+
+            const qrResp = await fetch(`${API_BASE_URL}/api/properties/${propertyId}/payment-settings/qr`, {
+                method: 'POST',
+                headers,
+                body: form
+            });
+            if (!qrResp.ok) {
+                const errJson = await qrResp.json().catch(() => ({}));
+                throw new Error(errJson.message || 'Settings saved, but QR code upload failed.');
+            }
+        }
+
+        setFlash(res, 'success', 'Rules & Payment Settings saved successfully.');
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, err.message || 'Failed to save payment settings.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/payments/:id/verify-screenshot', async (req, res) => {
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}?tab=payments`);
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        const { data } = await api.post(`/api/payments/${req.params.id}/verify-screenshot`, {
+            utrReference: req.body.utrReference || null,
+            sourceType: req.body.sourceType || null
+        });
+        setFlash(
+            res,
+            'success',
+            data.receiptPdfUrl
+                ? `Payment verified & marked Paid! Emerald PDF receipt sent.`
+                : 'Payment verified & marked Paid!'
+        );
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Failed to verify payment screenshot.'));
+    }
+
+    return res.redirect(back);
+});
+
+router.post('/payments/:id/reject-screenshot', async (req, res) => {
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}?tab=payments`);
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        await api.post(`/api/payments/${req.params.id}/reject-screenshot`, {
+            reason: req.body.reason || null,
+            sourceType: req.body.sourceType || null
+        });
+        setFlash(res, 'warning', 'Screenshot rejected. Guest has been asked to share a clearer screenshot.');
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Failed to reject screenshot.'));
     }
 
     return res.redirect(back);

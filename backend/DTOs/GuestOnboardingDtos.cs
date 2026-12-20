@@ -28,7 +28,9 @@ public record ManualGuestOnboardingRequest(
     [MaxLength(150)] string? PaymentReference = null,
     string? FrontendBaseUrl = null,
     string BillingCycleType = "Anniversary",
-    int? BookingId = null);
+    int? BookingId = null,
+    [MaxLength(32)] string? PaymentMethod = null,
+    bool AwaitingScreenshot = false);
 
 public record CreateGuestOnboardingInviteRequest(
     [Required] int BedId,
@@ -81,7 +83,8 @@ public record GuestOnboardingInviteDto(
     string BillingCycleType = "Anniversary",
     DateOnly? NextDueDate = null,
     int? InitialProrataDays = null,
-    decimal? InitialProrataAmount = null);
+    decimal? InitialProrataAmount = null,
+    PropertyPaymentSettingsDto? PaymentSettings = null);
 
 public record ManualOnboardingCashfreeDto(
     string OrderId,
@@ -145,7 +148,8 @@ public record PublicOnboardingInviteDetailDto(
     string BillingCycleType = "Anniversary",
     DateOnly? NextDueDate = null,
     int? InitialProrataDays = null,
-    decimal? InitialProrataAmount = null);
+    decimal? InitialProrataAmount = null,
+    PropertyPaymentSettingsDto? PaymentSettings = null);
 
 public record OnboardingPaymentVerificationDto(
     string Status,

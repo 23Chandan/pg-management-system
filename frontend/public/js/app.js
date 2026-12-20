@@ -28,6 +28,91 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     }
+    const formatDepositPolicyText = (ps) => {
+        if (!ps) return '';
+        const label = ps.depositRefundPolicy === 'NonRefundable'
+            ? 'Non-Refundable'
+            : (ps.depositRefundPolicy === 'PartiallyRefundable' ? 'Partially Refundable' : 'Refundable');
+        return ps.depositPolicyNote ? `Policy (${label}): ${ps.depositPolicyNote}` : `Deposit Policy: ${label}`;
+    };
+
+    const applyPropertyPaymentSettingsToModal = (modalEl, propertyId, amount) => {
+        if (!modalEl) return;
+        const map = window.PGMS_PAYMENT_SETTINGS || {};
+        const ps = propertyId ? map[String(propertyId)] || map[Number(propertyId)] || null : null;
+
+        const policyWrap = modalEl.querySelector('#bookBedPolicyWrap');
+        const policyText = modalEl.querySelector('#bookBedPolicyText');
+        if (policyWrap && policyText) {
+            const text = formatDepositPolicyText(ps);
+            policyText.textContent = text;
+            policyWrap.classList.toggle('d-none', !text);
+        }
+
+        const group = modalEl.querySelector('[data-payment-mode-group]');
+        if (!group) return;
+
+        const enabledMap = {
+            Cashfree: ps ? Boolean(ps.enableCashfree) : true,
+            DirectUpi: ps ? Boolean(ps.enableDirectUpi) : false,
+            Cash: ps ? Boolean(ps.enableCash) : true
+        };
+
+        group.querySelectorAll('[data-mode-col]').forEach((col) => {
+            const modeKey = col.getAttribute('data-mode-col');
+            const isEnabled = enabledMap[modeKey] !== false;
+            col.classList.toggle('d-none', !isEnabled);
+            const radio = col.querySelector('[data-payment-mode-radio]');
+            if (radio) radio.disabled = !isEnabled;
+        });
+
+        const radios = Array.from(group.querySelectorAll('[data-payment-mode-radio]'));
+        const checkedEnabled = radios.find(r => r.checked && !r.disabled);
+        if (!checkedEnabled) {
+            const firstEnabled = radios.find(r => !r.disabled);
+            if (firstEnabled) {
+                firstEnabled.checked = true;
+                firstEnabled.dispatchEvent(new Event('change'));
+            }
+        } else {
+            checkedEnabled.dispatchEvent(new Event('change'));
+        }
+
+        const qrImg = group.querySelector('[data-upi-qr-img]');
+        const upiIdEl = group.querySelector('[data-upi-id]');
+        const upiMobEl = group.querySelector('[data-upi-mobile]');
+        const bankEl = group.querySelector('[data-upi-bank-name]');
+        const deepLinkEl = group.querySelector('[data-upi-deep-link]');
+        const copyBtn = group.querySelector('[data-upi-copy-btn]');
+
+        if (qrImg) {
+            if (ps && ps.upiQrImageUrl) {
+                qrImg.src = ps.upiQrImageUrl;
+                qrImg.classList.remove('d-none');
+            } else {
+                qrImg.src = '';
+                qrImg.classList.add('d-none');
+            }
+        }
+        if (upiIdEl) upiIdEl.textContent = (ps && ps.upiId) ? ps.upiId : 'Not configured';
+        if (upiMobEl) upiMobEl.textContent = (ps && ps.upiMobileNumber) ? ps.upiMobileNumber : '-';
+        if (bankEl) bankEl.textContent = (ps && ps.bankAccountHolderName) ? ps.bankAccountHolderName : 'Not configured';
+        if (copyBtn && ps && ps.upiId) {
+            copyBtn.setAttribute('data-copy-text', ps.upiId);
+        }
+        if (deepLinkEl) {
+            if (ps && ps.upiId) {
+                const pn = encodeURIComponent(ps.bankAccountHolderName || ps.propertyName || 'PG Owner');
+                const am = Number(amount || 0) > 0 ? `&am=${encodeURIComponent(Number(amount).toFixed(2))}` : '';
+                deepLinkEl.href = `upi://pay?pa=${encodeURIComponent(ps.upiId)}&pn=${pn}${am}&cu=INR`;
+                deepLinkEl.classList.remove('d-none');
+            } else {
+                deepLinkEl.href = '#';
+                deepLinkEl.classList.add('d-none');
+            }
+        }
+    };
+
     // Book Bed Modal
     const bookModal = document.getElementById('bookBedModal');
     if (bookModal) {
@@ -40,11 +125,83 @@ document.addEventListener('DOMContentLoaded', () => {
                 labelEl.textContent = btn.getAttribute('data-bed-label') || '';
             }
             const tokenInput = bookModal.querySelector('[name="tokenAmount"]');
+            let resolvedAmt = 2000;
             if (tokenInput) {
                 const secDep = Number(btn.getAttribute('data-security-deposit') || 0);
                 const baseRent = Number(btn.getAttribute('data-base-rent') || 0);
-                tokenInput.value = secDep > 0 ? secDep : (baseRent > 0 ? baseRent : 2000);
+                resolvedAmt = secDep > 0 ? secDep : (baseRent > 0 ? baseRent : 2000);
+                tokenInput.value = resolvedAmt;
             }
+            const errEl = bookModal.querySelector('#bookBedDepositError');
+            if (errEl) errEl.classList.add('d-none');
+            applyPropertyPaymentSettingsToModal(bookModal, btn.getAttribute('data-property-id'), resolvedAmt);
+        });
+
+        const bookForm = bookModal.querySelector('form');
+        if (bookForm) {
+            bookForm.addEventListener('submit', (e) => {
+                const tokenInput = bookForm.querySelector('[name="tokenAmount"]');
+                const errEl = bookForm.querySelector('#bookBedDepositError');
+                const val = Number(tokenInput ? tokenInput.value : 0);
+                if (!Number.isFinite(val) || val <= 0) {
+                    e.preventDefault();
+                    if (errEl) errEl.classList.remove('d-none');
+                    if (tokenInput) tokenInput.focus();
+                } else if (errEl) {
+                    errEl.classList.add('d-none');
+                }
+            });
+        }
+    }
+
+    // WhatsApp Screenshot Verification Modal
+    const verifyModal = document.getElementById('screenshotVerifyModal');
+    if (verifyModal) {
+        verifyModal.addEventListener('show.bs.modal', (event) => {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const id = btn.getAttribute('data-payment-id') || '0';
+            const sourceType = btn.getAttribute('data-source-type') || 'OnboardingPayment';
+            const propId = btn.getAttribute('data-property-id') || '';
+            const guestName = btn.getAttribute('data-guest-name') || '-';
+            const roomBed = btn.getAttribute('data-room-bed') || '-';
+            const amount = btn.getAttribute('data-amount') || '0.00';
+            const screenshotUrl = btn.getAttribute('data-screenshot-url') || '';
+            const utr = btn.getAttribute('data-utr') || '';
+
+            const imgEl = document.getElementById('verifyScreenshotImg');
+            const emptyEl = document.getElementById('verifyScreenshotEmpty');
+            if (imgEl && emptyEl) {
+                imgEl.src = screenshotUrl;
+                imgEl.classList.toggle('d-none', !screenshotUrl);
+                emptyEl.classList.toggle('d-none', Boolean(screenshotUrl));
+            }
+            const gEl = document.getElementById('verifyGuestName');
+            if (gEl) gEl.textContent = guestName;
+            const rbEl = document.getElementById('verifyRoomBed');
+            if (rbEl) rbEl.textContent = roomBed;
+            const amtEl = document.getElementById('verifyExpectedAmount');
+            if (amtEl) amtEl.textContent = `INR ${Number(amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+            const psMap = window.PGMS_PAYMENT_SETTINGS || {};
+            const ps = propId ? (psMap[String(propId)] || psMap[Number(propId)] || null) : null;
+            const polEl = document.getElementById('verifyDepositPolicy');
+            if (polEl) {
+                polEl.textContent = ps ? formatDepositPolicyText(ps) : 'Refundable';
+            }
+
+            const vForm = document.getElementById('verifyScreenshotForm');
+            const rForm = document.getElementById('rejectScreenshotForm');
+            if (vForm) vForm.action = `/ops/payments/${encodeURIComponent(id)}/verify-screenshot`;
+            if (rForm) rForm.action = `/ops/payments/${encodeURIComponent(id)}/reject-screenshot`;
+
+            const vSrc = document.getElementById('verifySourceType');
+            const rSrc = document.getElementById('rejectSourceType');
+            if (vSrc) vSrc.value = sourceType;
+            if (rSrc) rSrc.value = sourceType;
+
+            const utrEl = document.getElementById('verifyUtrInput');
+            if (utrEl) utrEl.value = utr;
         });
     }
 
@@ -490,17 +647,25 @@ document.addEventListener('DOMContentLoaded', () => {
         applyStaffFilters();
     }
 
-    // Payment Mode Step (Online vs Cash + Cash Received toggle)
+    // Payment Mode Step (Cashfree vs Direct UPI vs Cash)
     document.querySelectorAll('[data-payment-mode-group]').forEach((group) => {
         const cashBox = group.querySelector('[data-cash-received-box]');
         const onlineBox = group.querySelector('[data-online-info-box]');
+        const directUpiBox = group.querySelector('[data-direct-upi-box]');
+        const methodInput = group.querySelector('[data-payment-method-input]');
         const radios = group.querySelectorAll('[data-payment-mode-radio]');
 
         const syncMode = () => {
-            const selected = Array.from(radios).find(r => r.checked)?.value || 'Cash';
+            const checkedRadio = Array.from(radios).find(r => r.checked);
+            const selected = checkedRadio?.value || 'Cash';
             const isOnline = selected === 'Online';
-            if (cashBox) cashBox.classList.toggle('d-none', isOnline);
+            const isDirectUpi = selected === 'DirectUpi';
+            if (cashBox) cashBox.classList.toggle('d-none', isOnline || isDirectUpi);
             if (onlineBox) onlineBox.classList.toggle('d-none', !isOnline);
+            if (directUpiBox) directUpiBox.classList.toggle('d-none', !isDirectUpi);
+            if (methodInput) {
+                methodInput.value = checkedRadio?.getAttribute('data-method-name') || (isOnline ? 'Cashfree' : (isDirectUpi ? 'DirectUpi' : 'Cash'));
+            }
         };
 
         radios.forEach(r => r.addEventListener('change', syncMode));
@@ -748,10 +913,15 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    document.querySelectorAll('[data-send-bulk-wa-reminders-btn]').forEach((btn) => {
+    document.querySelectorAll('[data-send-bulk-wa-reminders-btn], #confirmSendOverdueRemindersBtn').forEach((btn) => {
         btn.addEventListener('click', async () => {
             const endpoint = btn.getAttribute('data-endpoint');
             const propertyId = btn.getAttribute('data-property-id');
+            const isOverdueConfirm = btn.id === 'confirmSendOverdueRemindersBtn';
+            const overdueOnly = isOverdueConfirm || btn.getAttribute('data-overdue-only') === 'true';
+            const applyLateFee = isOverdueConfirm
+                ? (document.querySelector('input[name="overdueApplyLateFee"]:checked')?.value === 'true')
+                : false;
             if (!endpoint) return;
 
             const origHtml = btn.innerHTML;
@@ -762,7 +932,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const resp = await fetch(endpoint, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                    body: JSON.stringify({ propertyId: propertyId ? Number(propertyId) : null })
+                    body: JSON.stringify({ propertyId: propertyId ? Number(propertyId) : null, overdueOnly, applyLateFee })
                 });
                 if (resp.status === 401) {
                     window.location.href = '/login?msg=session_expired';
@@ -786,9 +956,20 @@ document.addEventListener('DOMContentLoaded', () => {
                         ? 'warning'
                         : 'success';
                 showToast(
-                    `Rent reminders: ${data.sentCount} sent, ${data.failedCount} failed (${data.totalUnpaid} unpaid).`,
+                    overdueOnly
+                        ? `Overdue reminders: ${data.sentCount} sent, ${data.failedCount} failed (${data.totalUnpaid} overdue).`
+                        : `Rent reminders: ${data.sentCount} sent, ${data.failedCount} failed (${data.totalUnpaid} unpaid).`,
                     variant
                 );
+                if (isOverdueConfirm) {
+                    const modalEl = document.getElementById('overdueReminderConfirmModal');
+                    if (modalEl && window.bootstrap) {
+                        window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                    }
+                    if (applyLateFee) {
+                        setTimeout(() => window.location.reload(), 650);
+                    }
+                }
             } catch {
                 showToast('Network error sending bulk WhatsApp reminders.', 'danger');
             } finally {
@@ -1331,6 +1512,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const walkInHref = `${drawerCtx.basePath || '/owner'}?tab=onboarding&propertyId=${encodeURIComponent(propertyId)}&roomId=${encodeURIComponent(roomId)}&bedId=${encodeURIComponent(bedId)}&mode=walkin`;
                     actionsPanel.appendChild(makeNavActionButton(walkInHref, 'btn btn-primary w-100 fw-semibold', 'Direct Walk-In Check-In'));
                     actionsPanel.appendChild(makeModalButton('#bookBedModal', {
+                        'data-property-id': propertyId,
                         'data-bed-id': bedId,
                         'data-bed-label': bedLabel,
                         'data-base-rent': baseRent,

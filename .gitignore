@@ -5,6 +5,7 @@ backend/bin/
 backend/obj/
 backend/logs/
 backend/App_Data/
+backend/wwwroot/uploads/
 backend/appsettings.*.local.json
 *.user
 *.suo

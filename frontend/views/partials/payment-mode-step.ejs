@@ -5,29 +5,38 @@
 %>
 <div class="border rounded-3 p-<%= isCompact ? '2' : '3' %> bg-light-subtle" data-payment-mode-group>
     <div class="d-flex justify-content-between align-items-center mb-2">
-        <span class="small fw-bold text-dark"><i class="bi bi-credit-card-2-front me-1 text-primary"></i>Payment Mode</span>
+        <span class="small fw-bold"><i class="bi bi-credit-card-2-front me-1 text-primary"></i>Payment Mode</span>
         <span class="badge bg-primary-subtle text-primary" style="font-size: 0.68rem;">Step Before Submit</span>
     </div>
+    <input type="hidden" name="paymentMethod" value="<%= selectedDefault === 'Online' ? 'Cashfree' : (selectedDefault === 'DirectUpi' ? 'DirectUpi' : 'Cash') %>" data-payment-method-input />
     <div class="row g-2">
-        <div class="col-6">
+        <div class="col-4" data-mode-col="Cashfree">
             <input type="radio" class="btn-check" name="paymentMode" id="<%= idPrefix %>_Online" value="Online"
-                autocomplete="off" <%= selectedDefault === 'Online' ? 'checked' : '' %> data-payment-mode-radio />
+                autocomplete="off" <%= selectedDefault === 'Online' ? 'checked' : '' %> data-payment-mode-radio data-method-name="Cashfree" />
             <label class="btn btn-outline-primary btn-sm w-100 text-start py-2" for="<%= idPrefix %>_Online">
-                <div class="fw-semibold"><i class="bi bi-lightning-fill me-1"></i>Online</div>
-                <div class="opacity-75" style="font-size: 0.7rem;">Cashfree Sandbox Link</div>
+                <div class="fw-semibold"><i class="bi bi-lightning-fill me-1"></i>Cashfree</div>
+                <div class="opacity-75" style="font-size: 0.68rem;">Gateway Link</div>
             </label>
         </div>
-        <div class="col-6">
+        <div class="col-4" data-mode-col="DirectUpi">
+            <input type="radio" class="btn-check" name="paymentMode" id="<%= idPrefix %>_DirectUpi" value="DirectUpi"
+                autocomplete="off" <%= selectedDefault === 'DirectUpi' ? 'checked' : '' %> data-payment-mode-radio data-method-name="DirectUpi" />
+            <label class="btn btn-outline-info btn-sm w-100 text-start py-2" for="<%= idPrefix %>_DirectUpi">
+                <div class="fw-semibold"><i class="bi bi-qr-code me-1"></i>Direct UPI</div>
+                <div class="opacity-75" style="font-size: 0.68rem;">Zero Fee QR</div>
+            </label>
+        </div>
+        <div class="col-4" data-mode-col="Cash">
             <input type="radio" class="btn-check" name="paymentMode" id="<%= idPrefix %>_Cash" value="Cash"
-                autocomplete="off" <%= selectedDefault === 'Cash' ? 'checked' : '' %> data-payment-mode-radio />
+                autocomplete="off" <%= selectedDefault === 'Cash' ? 'checked' : '' %> data-payment-mode-radio data-method-name="Cash" />
             <label class="btn btn-outline-success btn-sm w-100 text-start py-2" for="<%= idPrefix %>_Cash">
                 <div class="fw-semibold"><i class="bi bi-cash-stack me-1"></i>Cash</div>
-                <div class="opacity-75" style="font-size: 0.7rem;">Record Cash Payment</div>
+                <div class="opacity-75" style="font-size: 0.68rem;">Cash Payment</div>
             </label>
         </div>
     </div>
 
-    <div class="mt-2 pt-2 border-top <%= selectedDefault === 'Online' ? 'd-none' : '' %>" data-cash-received-box>
+    <div class="mt-2 pt-2 border-top <%= selectedDefault === 'Cash' ? '' : 'd-none' %>" data-cash-received-box>
         <div class="form-check form-switch mb-0">
             <input class="form-check-input" type="checkbox" role="switch" name="cashReceived" id="<%= idPrefix %>_CashReceived" />
             <label class="form-check-label small fw-semibold" for="<%= idPrefix %>_CashReceived">
@@ -37,6 +46,25 @@
     </div>
 
     <div class="mt-2 pt-2 border-top small text-primary <%= selectedDefault === 'Online' ? '' : 'd-none' %>" data-online-info-box>
-        <i class="bi bi-link-45deg me-1"></i>A Cashfree Sandbox Payment Link will be generated so you can copy/open it to complete payment.
+        <i class="bi bi-link-45deg me-1"></i>A Cashfree Payment Link will be generated so you can copy/open it to complete payment.
+    </div>
+
+    <div class="mt-2 pt-2 border-top <%= selectedDefault === 'DirectUpi' ? '' : 'd-none' %>" data-direct-upi-box>
+        <div class="d-flex flex-wrap gap-3 align-items-center mb-2">
+            <img src="" alt="UPI QR Code" class="rounded border d-none" style="width: 96px; height: 96px; object-fit: contain; background: #fff;" data-upi-qr-img />
+            <div class="small flex-grow-1">
+                <div><strong>UPI ID:</strong> <code data-upi-id>-</code>
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 ms-1" data-upi-copy-btn title="Copy UPI ID"><i class="bi bi-clipboard"></i></button>
+                </div>
+                <div><strong>UPI Number:</strong> <span data-upi-mobile>-</span></div>
+                <div><strong>Exact Banking Name:</strong> <span class="fw-semibold text-success" data-upi-bank-name>-</span></div>
+                <a href="#" class="btn btn-outline-info btn-sm mt-1 d-none" data-upi-deep-link><i class="bi bi-phone me-1"></i>Open UPI App</a>
+            </div>
+        </div>
+        <div>
+            <label class="form-label small fw-semibold mb-1">UTR / Ref # (optional)</label>
+            <input type="text" name="utrReference" class="form-control form-control-sm" maxlength="120"
+                placeholder="Enter UTR if already paid, or leave blank to await WhatsApp screenshot" />
+        </div>
     </div>
 </div>

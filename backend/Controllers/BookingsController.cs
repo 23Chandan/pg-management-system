@@ -148,16 +148,56 @@ public class BookingsController : ControllerBase
             return Conflict(new { message = $"Bed '{bed.BedLabel}' already has an active advance booking." });
         }
 
-        if (request.PaymentMode == OnboardingPaymentMode.Online && request.TokenAmount <= 0m)
+        if (request.TokenAmount <= 0m)
         {
-            return BadRequest(new { message = "Token amount must be greater than zero for Online (Cashfree) payment." });
+            return BadRequest(new { message = "Reservation / Security Deposit (INR) is mandatory and must be greater than 0." });
         }
+
+        var settings = await _db.PropertyPaymentSettings
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.PropertyId == bed.PropertyId);
+
+        var enableCashfree = settings?.EnableCashfree ?? true;
+        var enableDirectUpi = settings?.EnableDirectUpi ?? false;
+        var enableCash = settings?.EnableCash ?? true;
+
+        var resolvedMethod = !string.IsNullOrWhiteSpace(request.PaymentMethod)
+            ? request.PaymentMethod.Trim()
+            : (request.PaymentMode == OnboardingPaymentMode.Online ? "Cashfree" : "Cash");
+
+        if (string.Equals(resolvedMethod, "Cashfree", StringComparison.OrdinalIgnoreCase) && !enableCashfree)
+        {
+            return BadRequest(new { message = "Cashfree gateway is disabled for this property in Rules & Payment Settings." });
+        }
+        if (string.Equals(resolvedMethod, "DirectUpi", StringComparison.OrdinalIgnoreCase) && !enableDirectUpi)
+        {
+            return BadRequest(new { message = "Direct UPI is disabled for this property in Rules & Payment Settings." });
+        }
+        if (string.Equals(resolvedMethod, "Cash", StringComparison.OrdinalIgnoreCase) && !enableCash)
+        {
+            return BadRequest(new { message = "Cash payment is disabled for this property in Rules & Payment Settings." });
+        }
+
+        var effectiveMode = string.Equals(resolvedMethod, "Cashfree", StringComparison.OrdinalIgnoreCase)
+            ? OnboardingPaymentMode.Online
+            : OnboardingPaymentMode.Cash;
+
+        var isDirectUpi = string.Equals(resolvedMethod, "DirectUpi", StringComparison.OrdinalIgnoreCase);
+        var hasUtr = !string.IsNullOrWhiteSpace(request.UtrReference);
 
         bed.Status = BedStatus.Reserved;
 
-        var effectivePaymentStatus = request.PaymentMode == OnboardingPaymentMode.Online
+        var effectivePaymentStatus = effectiveMode == OnboardingPaymentMode.Online
             ? AdvancePaymentStatus.Pending
-            : (request.CashReceived ? AdvancePaymentStatus.Paid : request.PaymentStatus);
+            : (isDirectUpi
+                ? (hasUtr ? AdvancePaymentStatus.Paid : AdvancePaymentStatus.Pending)
+                : (request.CashReceived ? AdvancePaymentStatus.Paid : request.PaymentStatus));
+
+        var verificationStatus = effectiveMode == OnboardingPaymentMode.Online
+            ? "Pending"
+            : (isDirectUpi
+                ? (hasUtr ? "Paid" : "AwaitingScreenshot")
+                : (effectivePaymentStatus == AdvancePaymentStatus.Paid ? "Paid" : "Pending"));
 
         var booking = new AdvanceBooking
         {
@@ -168,7 +208,10 @@ public class BookingsController : ControllerBase
             GuestPhone = request.GuestPhone.Trim(),
             ExpectedCheckInDate = request.ExpectedCheckInDate,
             TokenAmount = request.TokenAmount,
-            PaymentMode = request.PaymentMode,
+            PaymentMode = effectiveMode,
+            PaymentMethod = resolvedMethod,
+            VerificationStatus = verificationStatus,
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
             PaymentStatus = effectivePaymentStatus,
             BookingStatus = effectivePaymentStatus == AdvancePaymentStatus.Paid
                 ? BookingStatus.Confirmed
@@ -194,9 +237,20 @@ public class BookingsController : ControllerBase
                 bed.Unit.Name,
                 bed.BedLabel,
                 booking.TokenAmount,
-                request.PaymentMode,
-                request.CashReceived,
+                effectiveMode,
+                effectivePaymentStatus == AdvancePaymentStatus.Paid,
                 request.ReturnUrl);
+
+            payment.PaymentMethod = resolvedMethod;
+            payment.VerificationStatus = verificationStatus;
+            if (hasUtr)
+            {
+                payment.UtrReference = request.UtrReference!.Trim();
+                payment.TransactionId = payment.UtrReference;
+                payment.VerifiedAt = DateTimeOffset.UtcNow;
+                payment.VerifiedByUserId = _tenantContext.CurrentUserId;
+            }
+            await _db.SaveChangesAsync();
         }
         catch (InvalidOperationException ex)
         {
@@ -205,8 +259,8 @@ public class BookingsController : ControllerBase
 
         await transaction.CommitAsync();
 
-        if (payment.PaymentMode == OnboardingPaymentMode.Online &&
-            !string.IsNullOrWhiteSpace(payment.PaymentLink))
+        if ((payment.PaymentMode == OnboardingPaymentMode.Online && !string.IsNullOrWhiteSpace(payment.PaymentLink)) ||
+            (isDirectUpi && !hasUtr))
         {
             await _paymentService.TrySendPaymentLinkWhatsAppAsync(payment);
         }

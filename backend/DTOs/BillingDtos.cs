@@ -62,7 +62,12 @@ public record PaymentTransactionDto(
     string? ProofScreenshotUrl,
     PaymentApprovalStatus ApprovalStatus,
     string? RejectionReason,
-    DateTime? ReviewedAt);
+    DateTime? ReviewedAt,
+    string PaymentMethod = "Cash",
+    string VerificationStatus = "Paid",
+    string? ScreenshotImageUrl = null,
+    DateTimeOffset? ScreenshotReceivedAt = null,
+    string? UtrReference = null);
 
 public record SubmitUpiProofRequest(
     [Range(0.01, 5000000)] decimal Amount,
@@ -174,7 +179,9 @@ public record CashfreePaymentVerificationDto(
     DateTime? PaidAt = null);
 
 public record BulkRentRemindersRequest(
-    int? PropertyId = null);
+    int? PropertyId = null,
+    bool OverdueOnly = false,
+    bool ApplyLateFee = false);
 
 public record BulkRentReminderItemDto(
     int InvoiceId,
@@ -183,7 +190,8 @@ public record BulkRentReminderItemDto(
     decimal Amount,
     bool Success,
     string? ErrorMessage = null,
-    DateTime? LastReminderSentAt = null);
+    DateTime? LastReminderSentAt = null,
+    string? WhatsappShareUrl = null);
 
 public record BulkRentReminderResultDto(
     int TotalUnpaid,

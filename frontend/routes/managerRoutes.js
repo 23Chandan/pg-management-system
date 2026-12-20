@@ -89,10 +89,28 @@ router.get('/', async (req, res) => {
             }).catch(() => ({ data: [] }))
         ]);
 
+        const propertiesList = Array.isArray(propertiesRes.data) ? propertiesRes.data : [];
+        const settingsEntries = await Promise.all(
+            propertiesList.map(async (p) => {
+                try {
+                    const r = await api.get(`/api/properties/${p.id}/payment-settings`);
+                    return [p.id, r.data];
+                } catch {
+                    return [p.id, null];
+                }
+            })
+        );
+        const paymentSettingsMap = Object.fromEntries(settingsEntries.filter(([, v]) => Boolean(v)));
+        const activeSettingsPropId = propertyId || (propertiesList[0] && propertiesList[0].id) || null;
+        const paymentSettings = activeSettingsPropId ? (paymentSettingsMap[activeSettingsPropId] || null) : null;
+
         return res.render('manager/dashboard', {
             title: 'Manager Operations',
             activeTab,
-            properties: propertiesRes.data,
+            properties: propertiesList,
+            selectedPropertyId: activeSettingsPropId,
+            paymentSettings,
+            paymentSettingsMap,
             occupancy: occupancyRes.data,
             bookings: bookingsRes.data,
             guests: guestsRes.data,
@@ -118,6 +136,9 @@ router.get('/', async (req, res) => {
             title: 'Manager Operations',
             activeTab,
             properties: [],
+            selectedPropertyId: null,
+            paymentSettings: null,
+            paymentSettingsMap: {},
             occupancy: {
                 summary: { totalRooms: 0, totalBeds: 0, availableBeds: 0, reservedBeds: 0, occupiedBeds: 0, maintenanceBeds: 0, occupancyRatePercent: 0 },
                 rooms: []

@@ -77,7 +77,12 @@ public static class DomainMappers
             payment.TransactionId,
             payment.PaidDate,
             payment.CreatedAt,
-            payment.UpdatedAt);
+            payment.UpdatedAt,
+            payment.PaymentMethod,
+            payment.VerificationStatus,
+            payment.ScreenshotImageUrl,
+            payment.ScreenshotReceivedAt,
+            payment.UtrReference);
 
     public static AdvanceBookingDto ToAdvanceBookingDto(AdvanceBooking booking) =>
         new(
@@ -98,7 +103,10 @@ public static class DomainMappers
             booking.BookingStatus,
             booking.CreatedAt,
             booking.PaymentMode,
-            booking.OnboardingPayment is null ? null : ToOnboardingPaymentDto(booking.OnboardingPayment));
+            booking.OnboardingPayment is null ? null : ToOnboardingPaymentDto(booking.OnboardingPayment),
+            booking.PaymentMethod,
+            booking.VerificationStatus,
+            booking.Notes);
 
     public static GuestStayDto ToGuestStayDto(GuestStay stay) =>
         ToGuestStayDto(stay, null);
@@ -157,7 +165,12 @@ public static class DomainMappers
             tx.ProofScreenshotUrl,
             tx.ApprovalStatus,
             tx.RejectionReason,
-            tx.ReviewedAt);
+            tx.ReviewedAt,
+            tx.PaymentMethod,
+            tx.VerificationStatus,
+            tx.ScreenshotImageUrl,
+            tx.ScreenshotReceivedAt,
+            tx.UtrReference);
 
     public static RentInvoiceDto ToRentInvoiceDto(RentInvoice invoice)
     {
