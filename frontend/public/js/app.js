@@ -39,6 +39,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (labelEl) {
                 labelEl.textContent = btn.getAttribute('data-bed-label') || '';
             }
+            const tokenInput = bookModal.querySelector('[name="tokenAmount"]');
+            if (tokenInput) {
+                const secDep = Number(btn.getAttribute('data-security-deposit') || 0);
+                const baseRent = Number(btn.getAttribute('data-base-rent') || 0);
+                tokenInput.value = secDep > 0 ? secDep : (baseRent > 0 ? baseRent : 2000);
+            }
         });
     }
 
@@ -1072,11 +1078,33 @@ document.addEventListener('DOMContentLoaded', () => {
             b.type = 'button';
             b.className = btnClass;
             b.textContent = btnText;
-            b.setAttribute('data-bs-toggle', 'modal');
-            b.setAttribute('data-bs-target', modalSelector);
             Object.entries(attrs).forEach(([k, v]) => b.setAttribute(k, v));
-            b.addEventListener('click', () => bedDrawer.hide());
+            b.addEventListener('click', () => {
+                const targetEl = document.querySelector(modalSelector);
+                if (!targetEl || !window.bootstrap) return;
+                const openModal = () => {
+                    window.bootstrap.Modal.getOrCreateInstance(targetEl).show(b);
+                };
+                if (bedDrawerEl && bedDrawerEl.classList.contains('show')) {
+                    bedDrawerEl.addEventListener('hidden.bs.offcanvas', openModal, { once: true });
+                    bedDrawer.hide();
+                } else {
+                    openModal();
+                }
+            });
             return b;
+        };
+        const makeNavActionButton = (href, btnClass, btnText) => {
+            const a = document.createElement('a');
+            a.href = href;
+            a.className = btnClass;
+            a.textContent = btnText;
+            a.addEventListener('click', () => {
+                if (bedDrawerEl && bedDrawerEl.classList.contains('show')) {
+                    bedDrawer.hide();
+                }
+            });
+            return a;
         };
         const makeWhatsAppAction = (phone, message, label) => {
             const url = window.buildWhatsAppLink(phone, message);
@@ -1182,6 +1210,8 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         const openBedDrawer = (tile) => {
+            const propertyId = tile.getAttribute('data-property-id') || '';
+            const roomId = tile.getAttribute('data-room-id') || '';
             const bedId = tile.getAttribute('data-bed-id') || '';
             const bedLabel = tile.getAttribute('data-bed-label') || '';
             const status = tile.getAttribute('data-bed-status') || 'Vacant';
@@ -1265,14 +1295,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (actionsPanel) {
                         const waBtn = makeWhatsAppAction(bPhone, `Hi ${bGuest}, your advance booking for ${propertyName} (Bed ${bedLabel}) is confirmed for ${bDate}.`, 'Send WhatsApp Link');
                         if (waBtn) actionsPanel.appendChild(waBtn);
-                        actionsPanel.appendChild(makeModalButton('#convertBookingModal', {
-                            'data-booking-id': bookingId,
-                            'data-bed-label': bedLabel,
-                            'data-guest-name': bGuest,
-                            'data-guest-phone': bPhone,
-                            'data-base-rent': baseRent,
-                            'data-token-amount': bToken
-                        }, 'btn btn-primary w-100', 'Convert Booking to Check-In'));
+                        const completeHref = `${drawerCtx.basePath || '/owner'}?tab=onboarding&propertyId=${encodeURIComponent(propertyId)}&roomId=${encodeURIComponent(roomId)}&bedId=${encodeURIComponent(bedId)}&bookingId=${encodeURIComponent(bookingId)}&guestName=${encodeURIComponent(bGuest)}&whatsAppNumber=${encodeURIComponent(bPhone)}&checkInDate=${encodeURIComponent(bDate)}&paidDeposit=${encodeURIComponent(bToken)}&mode=walkin`;
+                        actionsPanel.appendChild(makeNavActionButton(completeHref, 'btn btn-primary w-100 fw-semibold', 'Complete Check-In'));
                         actionsPanel.appendChild(makePostForm(`/ops/bookings/${bookingId}/cancel`, { returnTo }, 'btn btn-outline-danger w-100', 'Cancel Booking'));
                     }
                 } else if (inviteId) {
@@ -1304,16 +1328,14 @@ document.addEventListener('DOMContentLoaded', () => {
             } else if (status === 'Vacant' || status === 'Available') {
                 if (occPanel) occPanel.classList.add('d-none');
                 if (actionsPanel) {
-                    actionsPanel.appendChild(makeModalButton('#walkInCheckInModal', {
+                    const walkInHref = `${drawerCtx.basePath || '/owner'}?tab=onboarding&propertyId=${encodeURIComponent(propertyId)}&roomId=${encodeURIComponent(roomId)}&bedId=${encodeURIComponent(bedId)}&mode=walkin`;
+                    actionsPanel.appendChild(makeNavActionButton(walkInHref, 'btn btn-primary w-100 fw-semibold', 'Direct Walk-In Check-In'));
+                    actionsPanel.appendChild(makeModalButton('#bookBedModal', {
                         'data-bed-id': bedId,
                         'data-bed-label': bedLabel,
                         'data-base-rent': baseRent,
                         'data-security-deposit': deposit
-                    }, 'btn btn-primary w-100', 'Direct Walk-In Check-In'));
-                    actionsPanel.appendChild(makeModalButton('#bookBedModal', {
-                        'data-bed-id': bedId,
-                        'data-bed-label': bedLabel
-                    }, 'btn btn-warning w-100', 'Reserve Bed (Advance Booking)'));
+                    }, 'btn btn-warning w-100 fw-semibold', 'Reserve Bed (Advance Booking)'));
                     actionsPanel.appendChild(makePostForm(`/ops/beds/${bedId}/status`, { returnTo, status: 'Maintenance' }, 'btn btn-outline-secondary w-100', 'Mark Under Maintenance'));
                 }
             } else {

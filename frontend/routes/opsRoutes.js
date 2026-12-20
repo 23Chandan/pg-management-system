@@ -1026,6 +1026,8 @@ router.post('/onboarding/manual', async (req, res) => {
             agreedMonthlyRent: Number(req.body.agreedMonthlyRent || 0),
             securityDepositAmount: Number(req.body.securityDepositAmount || 0),
             initialPaymentOption: req.body.initialPaymentOption || 'RentAndDeposit',
+            billingCycleType: req.body.billingCycleType || 'Anniversary',
+            bookingId: req.body.bookingId ? Number(req.body.bookingId) : null,
             dateOfBirth: req.body.dateOfBirth || null,
             gender: req.body.gender || null,
             permanentAddress: req.body.permanentAddress || null,
@@ -1158,6 +1160,7 @@ router.post('/onboarding/invite', async (req, res) => {
             agreedMonthlyRent: Number(req.body.agreedMonthlyRent || 0),
             securityDepositAmount: Number(req.body.securityDepositAmount || 0),
             initialPaymentOption: req.body.initialPaymentOption || 'RentAndDeposit',
+            billingCycleType: req.body.billingCycleType || 'Anniversary',
             frontendBaseUrl
         });
         applyInviteDispatchFeedback(res, data, false);

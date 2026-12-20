@@ -609,6 +609,13 @@ namespace PgManagement.Api.Migrations
                     b.Property<int>("BedId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("BillingCycleType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Anniversary");
+
                     b.Property<DateTime?>("CancelledAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -660,6 +667,16 @@ namespace PgManagement.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<decimal?>("InitialProrataAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int?>("InitialProrataDays")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("NextDueDate")
+                        .HasColumnType("date");
 
                     b.Property<string>("OnboardingStatus")
                         .IsRequired()
@@ -764,6 +781,13 @@ namespace PgManagement.Api.Migrations
                     b.Property<int?>("BedId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("BillingCycleType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Anniversary");
+
                     b.Property<DateOnly>("CheckInDate")
                         .HasColumnType("date");
 
@@ -788,6 +812,9 @@ namespace PgManagement.Api.Migrations
                     b.Property<decimal?>("DepositRefundedAmount")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly?>("DueDayReminderSentForDueDate")
+                        .HasColumnType("date");
 
                     b.Property<string>("EmergencyContactName")
                         .HasMaxLength(150)
@@ -832,8 +859,18 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<decimal?>("InitialProrataAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int?>("InitialProrataDays")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<DateOnly>("NextDueDate")
+                        .HasColumnType("date");
 
                     b.Property<DateOnly?>("NoticeGivenDate")
                         .HasColumnType("date");
@@ -848,6 +885,9 @@ namespace PgManagement.Api.Migrations
 
                     b.Property<int>("PgOwnerId")
                         .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("PreDueReminderSentForDueDate")
+                        .HasColumnType("date");
 
                     b.Property<int>("PropertyId")
                         .HasColumnType("integer");

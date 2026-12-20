@@ -186,9 +186,73 @@
             </a>
         </div>
     <% } else { %>
-        <div class="row g-3">
-            <% properties.forEach(p => { %>
-                <div class="col-md-6 col-xl-4">
+        <%
+            const sortedProperties = [...properties].sort((a, b) => {
+                const locA = `${a.city || ''} ${a.address || ''}`.trim().toLowerCase();
+                const locB = `${b.city || ''} ${b.address || ''}`.trim().toLowerCase();
+                const locCmp = locA.localeCompare(locB, undefined, { sensitivity: 'base' });
+                if (locCmp !== 0) return locCmp;
+                return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+            });
+            const locationOptionMap = new Map();
+            sortedProperties.forEach(p => {
+                const rawTokens = [];
+                if (p.city) rawTokens.push(p.city);
+                if (p.address) {
+                    String(p.address).split(',').forEach(part => {
+                        const t = part.trim();
+                        if (t.length >= 3) rawTokens.push(t);
+                    });
+                }
+                rawTokens.forEach(tok => {
+                    const clean = String(tok).trim();
+                    const key = clean.toLowerCase();
+                    if (clean && !locationOptionMap.has(key)) {
+                        locationOptionMap.set(key, clean);
+                    }
+                });
+            });
+            const locationOptions = Array.from(locationOptionMap.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        %>
+
+        <!-- Location & Name Filter Bar -->
+        <div class="pro-card p-3 mb-3">
+            <div class="row g-2 align-items-center">
+                <div class="col-12 col-md-4">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
+                        <select id="propLocationFilter" class="form-select form-select-sm" aria-label="Filter by Location">
+                            <option value="">All Locations</option>
+                            <% locationOptions.forEach(loc => { %>
+                                <option value="<%= loc.toLowerCase() %>"><%= loc %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                </div>
+                <div class="col-12 col-md-5">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text"><i class="bi bi-search"></i></span>
+                        <input type="search" id="propNameFilter" class="form-control form-control-sm"
+                            placeholder="Search by PG name..." aria-label="Filter by PG name" />
+                    </div>
+                </div>
+                <div class="col-12 col-md-3 d-flex align-items-center justify-content-between justify-content-md-end gap-2">
+                    <span id="propFilterCount" class="badge bg-secondary-subtle text-body border">
+                        Showing <%= sortedProperties.length %> of <%= sortedProperties.length %> propert<%= sortedProperties.length === 1 ? 'y' : 'ies' %>
+                    </span>
+                    <button type="button" id="propFilterClearBtn" class="btn btn-outline-secondary btn-sm d-none">
+                        Clear
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3" id="ownerPropertiesGrid">
+            <% sortedProperties.forEach(p => { %>
+                <div class="col-md-6 col-xl-4"
+                     data-prop-card
+                     data-location="<%= `${p.city || ''} ${p.address || ''}`.trim().toLowerCase() %>"
+                     data-name="<%= (p.name || '').trim().toLowerCase() %>">
                     <div class="pro-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between gap-3">
                         <div>
                             <% if (p.coverImageUrl) { %>
@@ -256,6 +320,63 @@
                 </div>
             <% }) %>
         </div>
+
+        <div id="propFilterEmptyState" class="pro-card p-4 p-md-5 text-center d-none mt-3">
+            <i class="bi bi-search fs-2 text-muted d-block mb-2"></i>
+            <h6 class="fw-bold mb-1">No properties match your filter</h6>
+            <p class="text-muted small mb-3">Try choosing a different location or clearing the PG name search.</p>
+            <button type="button" id="propFilterResetBtn" class="btn btn-outline-primary btn-sm fw-semibold">
+                Reset Filters
+            </button>
+        </div>
+
+        <script>
+        (() => {
+            const locSel = document.getElementById('propLocationFilter');
+            const nameInput = document.getElementById('propNameFilter');
+            const countBadge = document.getElementById('propFilterCount');
+            const clearBtn = document.getElementById('propFilterClearBtn');
+            const resetBtn = document.getElementById('propFilterResetBtn');
+            const emptyState = document.getElementById('propFilterEmptyState');
+            const cards = Array.from(document.querySelectorAll('[data-prop-card]'));
+            if (!cards.length) return;
+
+            const applyFilter = () => {
+                const loc = (locSel?.value || '').trim().toLowerCase();
+                const name = (nameInput?.value || '').trim().toLowerCase();
+                const hasFilter = Boolean(loc || name);
+                let visible = 0;
+
+                cards.forEach((card) => {
+                    const cardLoc = card.dataset.location || '';
+                    const cardName = card.dataset.name || '';
+                    const matchLoc = !loc || cardLoc.includes(loc);
+                    const matchName = !name || cardName.includes(name);
+                    const show = matchLoc && matchName;
+                    card.classList.toggle('d-none', !show);
+                    if (show) visible += 1;
+                });
+
+                if (countBadge) {
+                    const noun = cards.length === 1 ? 'property' : 'properties';
+                    countBadge.textContent = `Showing ${visible} of ${cards.length} ${noun}`;
+                }
+                if (clearBtn) clearBtn.classList.toggle('d-none', !hasFilter);
+                if (emptyState) emptyState.classList.toggle('d-none', visible > 0);
+            };
+
+            const resetFilters = () => {
+                if (locSel) locSel.value = '';
+                if (nameInput) nameInput.value = '';
+                applyFilter();
+            };
+
+            locSel?.addEventListener('change', applyFilter);
+            nameInput?.addEventListener('input', applyFilter);
+            clearBtn?.addEventListener('click', resetFilters);
+            resetBtn?.addEventListener('click', resetFilters);
+        })();
+        </script>
     <% } %>
 <% } else if (activeTab === 'team') { %>
     <div class="row g-4">

@@ -181,12 +181,36 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         await ReleaseExpiredHoldOnBedIfAnyAsync(bed, cancellationToken);
 
-        if (bed.Status != BedStatus.Vacant)
+        AdvanceBooking? convertingBooking = null;
+        if (request.BookingId.HasValue)
         {
-            throw new InvalidOperationException($"Bed '{bed.BedLabel}' is not vacant (current status: {bed.Status}).");
+            convertingBooking = await _db.AdvanceBookings
+                .Include(ab => ab.OnboardingPayment)
+                .FirstOrDefaultAsync(ab => ab.Id == request.BookingId.Value && ab.BedId == bed.Id, cancellationToken)
+                ?? throw new KeyNotFoundException("Selected advance booking was not found for this bed.");
+
+            if (convertingBooking.BookingStatus is BookingStatus.Cancelled or BookingStatus.CheckedIn)
+            {
+                throw new InvalidOperationException($"Booking #{convertingBooking.Id} is already {convertingBooking.BookingStatus}.");
+            }
         }
 
-        await EnsureNoActiveBookingOrInviteAsync(bed, cancellationToken);
+        if (convertingBooking is not null)
+        {
+            if (bed.Status is not (BedStatus.Reserved or BedStatus.Vacant))
+            {
+                throw new InvalidOperationException($"Bed '{bed.BedLabel}' is not available for booking check-in (current status: {bed.Status}).");
+            }
+        }
+        else
+        {
+            if (bed.Status != BedStatus.Vacant)
+            {
+                throw new InvalidOperationException($"Bed '{bed.BedLabel}' is not vacant (current status: {bed.Status}).");
+            }
+
+            await EnsureNoActiveBookingOrInviteAsync(bed, cancellationToken);
+        }
 
         string? fileKey = TrimToNull(request.IdProofFileKey);
         if (!string.IsNullOrWhiteSpace(request.IdProofBase64))
@@ -196,6 +220,7 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         var agreedRent = Math.Round(request.AgreedMonthlyRent, 2, MidpointRounding.AwayFromZero);
         var deposit = Math.Round(request.SecurityDepositAmount, 2, MidpointRounding.AwayFromZero);
+        var cycleTerms = RentCalculationService.ComputeBillingCycleTerms(checkInDate, agreedRent, request.BillingCycleType);
 
         var guestUser = await ResolveOrCreateGuestUserAsync(
             bed.Property,
@@ -224,6 +249,10 @@ public class GuestOnboardingService : IGuestOnboardingService
             EmergencyContactName = TrimToNull(request.EmergencyContactName),
             EmergencyContactPhone = TrimToNull(request.EmergencyContactPhone),
             InitialPaymentOption = request.InitialPaymentOption,
+            BillingCycleType = cycleTerms.BillingCycleType,
+            NextDueDate = cycleTerms.NextDueDate,
+            InitialProrataDays = cycleTerms.ProrataDays,
+            InitialProrataAmount = cycleTerms.ProrataAmount,
             StayStatus = GuestStayStatus.Active,
             IsActive = true,
             CreatedAt = DateTime.UtcNow
@@ -235,12 +264,26 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         var billingMonth = _rentService.FormatBillingMonth(checkInDate.Year, checkInDate.Month);
         var otherCharges = request.InitialPaymentOption == InitialPaymentOption.RentAndDeposit ? deposit : 0m;
-        var totalAmount = _rentService.CalculateInvoiceTotal(agreedRent, 0m, otherCharges, 0m, 0m);
+        var initialBaseRent = cycleTerms.InitialRent;
+        var totalAmount = _rentService.CalculateInvoiceTotal(initialBaseRent, 0m, otherCharges, 0m, 0m);
         var today = _rentService.GetBillingToday();
-        var dueDate = checkInDate.AddDays(3);
+        var dueDate = cycleTerms.NextDueDate;
+        if (dueDate < today)
+        {
+            dueDate = today.AddDays(3);
+        }
 
         var isPaid = request.ManualPaymentMode != OnboardingManualPaymentMode.NotPaid;
-        var amountPaid = isPaid ? totalAmount : 0m;
+        var creditedBookingAmount = convertingBooking is not null && convertingBooking.PaymentStatus == AdvancePaymentStatus.Paid
+            ? Math.Min(totalAmount, Math.Round(convertingBooking.TokenAmount, 2, MidpointRounding.AwayFromZero))
+            : 0m;
+        var amountPaid = isPaid ? totalAmount : creditedBookingAmount;
+
+        if (convertingBooking is not null)
+        {
+            convertingBooking.BookingStatus = BookingStatus.CheckedIn;
+            stay.DepositPaid = Math.Max(stay.DepositPaid, creditedBookingAmount);
+        }
 
         var invoice = new RentInvoice
         {
@@ -248,7 +291,7 @@ public class GuestOnboardingService : IGuestOnboardingService
             PropertyId = bed.PropertyId,
             StayId = stay.Id,
             BillingMonth = billingMonth,
-            BaseRent = agreedRent,
+            BaseRent = initialBaseRent,
             ElectricityCharges = 0m,
             OtherCharges = otherCharges,
             LateFee = 0m,
@@ -264,7 +307,25 @@ public class GuestOnboardingService : IGuestOnboardingService
         _db.RentInvoices.Add(invoice);
         await _db.SaveChangesAsync(cancellationToken);
 
-        if (isPaid && totalAmount > 0m)
+        if (creditedBookingAmount > 0m)
+        {
+            _db.PaymentTransactions.Add(new PaymentTransaction
+            {
+                PgOwnerId = bed.PgOwnerId,
+                PropertyId = bed.PropertyId,
+                InvoiceId = invoice.Id,
+                GatewayOrderId = convertingBooking!.OnboardingPayment?.CashfreeLinkId,
+                GatewayPaymentId = convertingBooking.OnboardingPayment?.TransactionId ?? $"BOOK-{convertingBooking.Id}",
+                Amount = creditedBookingAmount,
+                PaymentMode = convertingBooking.PaymentMode == OnboardingPaymentMode.Online ? PaymentMode.Cashfree : PaymentMode.Cash,
+                ApprovalStatus = PaymentApprovalStatus.Approved,
+                PaidAt = DateTime.UtcNow
+            });
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        var remainingToCollect = Math.Max(0m, Math.Round(totalAmount - creditedBookingAmount, 2, MidpointRounding.AwayFromZero));
+        if (isPaid && remainingToCollect > 0m)
         {
             var mappedMode = request.ManualPaymentMode switch
             {
@@ -280,7 +341,7 @@ public class GuestOnboardingService : IGuestOnboardingService
                 PropertyId = bed.PropertyId,
                 InvoiceId = invoice.Id,
                 GatewayPaymentId = TrimToNull(request.PaymentReference),
-                Amount = totalAmount,
+                Amount = remainingToCollect,
                 PaymentMode = mappedMode,
                 ApprovalStatus = PaymentApprovalStatus.Approved,
                 PaidAt = DateTime.UtcNow
@@ -295,6 +356,18 @@ public class GuestOnboardingService : IGuestOnboardingService
         stay.GuestUser = guestUser;
         invoice.Property = bed.Property;
         invoice.Stay = stay;
+
+        if (invoice.Status == InvoiceStatus.Paid)
+        {
+            try
+            {
+                await _invoiceReceiptService.TrySendPaymentReceiptAsync(invoice, baseUrl, cancellationToken);
+            }
+            catch (Exception pdfEx)
+            {
+                _logger.LogWarning(pdfEx, "Non-blocking receipt PDF dispatch failed for Manual Onboarding Invoice #{InvoiceId}.", invoice.Id);
+            }
+        }
 
         var payToken = _publicPaymentTokenService.CreateInvoiceToken(invoice.Id, invoice.PgOwnerId);
         var directPayUrl = $"{baseUrl}/pay/{invoice.Id}";
@@ -413,6 +486,8 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         var agreedRent = Math.Round(request.AgreedMonthlyRent, 2, MidpointRounding.AwayFromZero);
         var deposit = Math.Round(request.SecurityDepositAmount, 2, MidpointRounding.AwayFromZero);
+        var effectiveCheckIn = request.CheckInDate == default ? DateOnly.FromDateTime(now) : request.CheckInDate;
+        var cycleTerms = RentCalculationService.ComputeBillingCycleTerms(effectiveCheckIn, agreedRent, request.BillingCycleType);
 
         var invite = new GuestOnboardingInvite
         {
@@ -425,10 +500,14 @@ public class GuestOnboardingService : IGuestOnboardingService
             AgreedMonthlyRent = agreedRent,
             SecurityDepositAmount = deposit,
             InitialPaymentOption = request.InitialPaymentOption,
+            BillingCycleType = cycleTerms.BillingCycleType,
+            NextDueDate = cycleTerms.NextDueDate,
+            InitialProrataDays = cycleTerms.ProrataDays,
+            InitialProrataAmount = cycleTerms.ProrataAmount,
             OnboardingToken = null,
             TokenHash = tokenHash,
             OnboardingStatus = GuestOnboardingStatus.LinkSent,
-            CheckInDate = request.CheckInDate == default ? DateOnly.FromDateTime(now) : request.CheckInDate,
+            CheckInDate = effectiveCheckIn,
             ExpiresAtUtc = now.AddHours(holdHours),
             CreatedByUserId = createdByUserId,
             CreatedAt = now
@@ -1015,6 +1094,9 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         var agreedRent = Math.Round(invite.AgreedMonthlyRent, 2, MidpointRounding.AwayFromZero);
         var deposit = Math.Round(invite.SecurityDepositAmount, 2, MidpointRounding.AwayFromZero);
+        var cycleTerms = RentCalculationService.ComputeBillingCycleTerms(invite.CheckInDate, agreedRent, invite.BillingCycleType);
+        var effectiveInitialRent = invite.InitialProrataAmount ?? cycleTerms.InitialRent;
+        var effectiveNextDue = invite.NextDueDate ?? cycleTerms.NextDueDate;
 
         GuestStay stay;
         if (invite.GuestStayId.HasValue)
@@ -1035,6 +1117,10 @@ public class GuestOnboardingService : IGuestOnboardingService
                 AgreedMonthlyRent = agreedRent,
                 DepositPaid = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit ? deposit : 0m,
                 InitialPaymentOption = invite.InitialPaymentOption,
+                BillingCycleType = cycleTerms.BillingCycleType,
+                NextDueDate = effectiveNextDue,
+                InitialProrataDays = invite.InitialProrataDays ?? cycleTerms.ProrataDays,
+                InitialProrataAmount = invite.InitialProrataAmount ?? cycleTerms.ProrataAmount,
                 StayStatus = GuestStayStatus.PendingVerification,
                 IsActive = false,
                 CreatedAt = DateTime.UtcNow
@@ -1058,15 +1144,15 @@ public class GuestOnboardingService : IGuestOnboardingService
 
         var billingMonth = _rentService.FormatBillingMonth(invite.CheckInDate.Year, invite.CheckInDate.Month);
         var otherCharges = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit ? deposit : 0m;
-        var totalAmount = ComputeInitialPayable(agreedRent, deposit, invite.InitialPaymentOption);
-        var computedCheck = _rentService.CalculateInvoiceTotal(agreedRent, 0m, otherCharges, 0m, 0m);
+        var totalAmount = ComputeInitialPayable(effectiveInitialRent, deposit, invite.InitialPaymentOption);
+        var computedCheck = _rentService.CalculateInvoiceTotal(effectiveInitialRent, 0m, otherCharges, 0m, 0m);
         if (Math.Abs(totalAmount - computedCheck) > 0.01m)
         {
             throw new InvalidOperationException(
                 $"Onboarding billing mismatch: expected INR {totalAmount:F2} from invite, computed INR {computedCheck:F2}.");
         }
         var today = _rentService.GetBillingToday();
-        var dueDate = invite.CheckInDate.AddDays(3);
+        var dueDate = effectiveNextDue;
         if (dueDate < today)
         {
             // Prevent backdated onboarding check-in dates from accruing late fees before activation
@@ -1088,7 +1174,7 @@ public class GuestOnboardingService : IGuestOnboardingService
                 PropertyId = invite.PropertyId,
                 StayId = stay.Id,
                 BillingMonth = billingMonth,
-                BaseRent = agreedRent,
+                BaseRent = effectiveInitialRent,
                 ElectricityCharges = 0m,
                 OtherCharges = otherCharges,
                 LateFee = 0m,
@@ -1809,7 +1895,8 @@ public class GuestOnboardingService : IGuestOnboardingService
         string? receiptToken = null,
         string? whatsappReceiptUrl = null)
     {
-        var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
+        var effectiveRent = invite.InitialProrataAmount ?? invite.AgreedMonthlyRent;
+        var payable = ComputeInitialPayable(effectiveRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
         var guestPhone = invite.GuestStay?.GuestUser?.Phone ?? invite.WhatsAppNumber;
         var maskedWhatsApp = OnboardingSecurityHelper.MaskPhone(invite.WhatsAppNumber);
         var maskedGuestPhone = OnboardingSecurityHelper.MaskPhone(guestPhone);
@@ -1850,7 +1937,11 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.GatewayOrderId,
             receiptPdfUrl,
             receiptToken,
-            whatsappReceiptUrl);
+            whatsappReceiptUrl,
+            invite.BillingCycleType,
+            invite.NextDueDate,
+            invite.InitialProrataDays,
+            invite.InitialProrataAmount);
     }
 
     public static GuestOnboardingInviteDto ToInviteDto(
@@ -1859,7 +1950,8 @@ public class GuestOnboardingService : IGuestOnboardingService
         WhatsAppDispatchResponseDto? dispatch = null,
         string? rawToken = null)
     {
-        var payable = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
+        var effectiveRent = invite.InitialProrataAmount ?? invite.AgreedMonthlyRent;
+        var payable = ComputeInitialPayable(effectiveRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
         var effectiveRawToken = !string.IsNullOrWhiteSpace(rawToken) ? rawToken : invite.OnboardingToken;
         var onboardingUrl = !string.IsNullOrWhiteSpace(effectiveRawToken)
             ? $"{frontendBaseUrl.TrimEnd('/')}/onboard/{effectiveRawToken}"
@@ -1908,7 +2000,11 @@ public class GuestOnboardingService : IGuestOnboardingService
             invite.RefundRequired,
             invite.RefundReason,
             invite.Unit.Floor?.Label,
-            sharingLabel);
+            sharingLabel,
+            invite.BillingCycleType,
+            invite.NextDueDate,
+            invite.InitialProrataDays,
+            invite.InitialProrataAmount);
     }
 
     private static decimal ComputeInitialPayable(

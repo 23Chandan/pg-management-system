@@ -26,7 +26,9 @@ public record ManualGuestOnboardingRequest(
     string? IdProofBase64 = null,
     OnboardingManualPaymentMode ManualPaymentMode = OnboardingManualPaymentMode.NotPaid,
     [MaxLength(150)] string? PaymentReference = null,
-    string? FrontendBaseUrl = null);
+    string? FrontendBaseUrl = null,
+    string BillingCycleType = "Anniversary",
+    int? BookingId = null);
 
 public record CreateGuestOnboardingInviteRequest(
     [Required] int BedId,
@@ -36,7 +38,8 @@ public record CreateGuestOnboardingInviteRequest(
     [Range(0.01, 1000000)] decimal AgreedMonthlyRent,
     [Range(0, 5000000)] decimal SecurityDepositAmount,
     [Required] InitialPaymentOption InitialPaymentOption = InitialPaymentOption.RentAndDeposit,
-    string? FrontendBaseUrl = null);
+    string? FrontendBaseUrl = null,
+    string BillingCycleType = "Anniversary");
 
 public record GuestOnboardingInviteDto(
     int Id,
@@ -74,7 +77,11 @@ public record GuestOnboardingInviteDto(
     bool RefundRequired = false,
     string? RefundReason = null,
     string? FloorLabel = null,
-    string? SharingLabel = null);
+    string? SharingLabel = null,
+    string BillingCycleType = "Anniversary",
+    DateOnly? NextDueDate = null,
+    int? InitialProrataDays = null,
+    decimal? InitialProrataAmount = null);
 
 public record ManualOnboardingCashfreeDto(
     string OrderId,
@@ -134,7 +141,11 @@ public record PublicOnboardingInviteDetailDto(
     string? GatewayOrderId = null,
     string? ReceiptPdfUrl = null,
     string? ReceiptToken = null,
-    string? WhatsappReceiptUrl = null);
+    string? WhatsappReceiptUrl = null,
+    string BillingCycleType = "Anniversary",
+    DateOnly? NextDueDate = null,
+    int? InitialProrataDays = null,
+    decimal? InitialProrataAmount = null);
 
 public record OnboardingPaymentVerificationDto(
     string Status,
