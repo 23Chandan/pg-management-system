@@ -19,9 +19,9 @@ public record RunDailyNotificationsRequest(
 public record CommunicationLogDto(
     int Id,
     int PgOwnerId,
-    int PropertyId,
+    int? PropertyId,
     string PropertyName,
-    int GuestId,
+    int? GuestId,
     string GuestName,
     string GuestPhone,
     string GuestEmail,
@@ -29,7 +29,10 @@ public record CommunicationLogDto(
     CommunicationChannel Channel,
     string MessageBody,
     CommunicationStatus Status,
-    DateTime SentAt);
+    DateTime SentAt,
+    string? RecipientPhone = null,
+    string? TemplateName = null,
+    string? ErrorMessage = null);
 
 public record FestivalBroadcastResultDto(
     string FestivalName,

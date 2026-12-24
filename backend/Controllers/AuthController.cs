@@ -39,11 +39,31 @@ public class AuthController : ControllerBase
     [EnableRateLimiting("AuthStrict")]
     public async Task<ActionResult<LoginResponse>> Login([FromBody] LoginRequest request)
     {
-        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var rawIdentifier = request.Email.Trim();
+        var normalizedEmail = rawIdentifier.ToLowerInvariant();
 
         var user = await _db.Users
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail);
+
+        if (user is null && !rawIdentifier.Contains('@'))
+        {
+            var digits = new string(rawIdentifier.Where(char.IsDigit).ToArray());
+            var last10 = digits.Length > 10 ? digits[^10..] : digits;
+            if (last10.Length == 10)
+            {
+                var candidates = await _db.Users
+                    .IgnoreQueryFilters()
+                    .Where(u => u.IsActive && u.Phone != null && u.Phone != "")
+                    .ToListAsync();
+                user = candidates.FirstOrDefault(u =>
+                {
+                    var uDigits = new string(u.Phone.Where(char.IsDigit).ToArray());
+                    var uLast10 = uDigits.Length > 10 ? uDigits[^10..] : uDigits;
+                    return uLast10 == last10;
+                });
+            }
+        }
 
         if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         {

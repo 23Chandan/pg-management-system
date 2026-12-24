@@ -781,6 +781,13 @@ public class InvoicesController : ControllerBase
             PgOwnerId = invoice.PgOwnerId,
             PropertyId = invoice.PropertyId,
             GuestId = guest.Id,
+            GuestName = guest.FullName,
+            RecipientPhone = result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(guest.Phone),
+            TemplateName = overdueOnly
+                ? (waOpts.Templates?.OverduePaymentReminder ?? "pg_overdue_payment_reminder")
+                : (waOpts.Templates?.RentPaymentReminder ?? waOpts.RentReminderTemplateName),
+            ExternalMessageId = result.ExternalId,
+            ErrorMessage = result.Success ? null : result.ErrorMessage,
             Type = CommunicationType.RentReminder,
             Channel = CommunicationChannel.WhatsApp,
             MessageBody = message,

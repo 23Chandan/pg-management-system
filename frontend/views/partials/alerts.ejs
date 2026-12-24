@@ -1,9 +1,28 @@
-<% if (flash && flash.message) { %>
-    <div class="alert alert-<%= flash.type || 'info' %> alert-dismissible fade show shadow-sm" role="alert">
+<% if (flash && flash.message) {
+    const isWelcomeFlash = /welcome back/i.test(String(flash.message));
+%>
+    <div class="alert alert-<%= flash.type || 'info' %> alert-dismissible fade show shadow-sm" role="alert" <%- isWelcomeFlash ? 'id="pgmsWelcomeAlert"' : '' %>>
         <i class="bi <%= flash.type === 'success' ? 'bi-check-circle-fill' : ((flash.type === 'danger' || flash.type === 'warning') ? 'bi-exclamation-triangle-fill' : 'bi-info-circle-fill') %> me-2"></i>
         <%= flash.message %>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
+    <% if (isWelcomeFlash) { %>
+        <script>
+            (() => {
+                const el = document.getElementById('pgmsWelcomeAlert');
+                if (!el) return;
+                setTimeout(() => {
+                    if (!document.body.contains(el)) return;
+                    if (window.bootstrap && window.bootstrap.Alert) {
+                        window.bootstrap.Alert.getOrCreateInstance(el).close();
+                    } else {
+                        el.classList.remove('show');
+                        setTimeout(() => el.remove(), 200);
+                    }
+                }, 10000);
+            })();
+        </script>
+    <% } %>
 <% } %>
 <% if (typeof whatsAppWarning !== 'undefined' && whatsAppWarning && whatsAppWarning.message) { %>
     <div class="alert alert-warning alert-dismissible fade show shadow-sm d-flex align-items-start gap-2" role="status">

@@ -98,7 +98,11 @@ public class AppDbContext : DbContext
         ConfigureTenantFilter<GuestStay>(modelBuilder);
         ConfigureTenantFilter<RentInvoice>(modelBuilder);
         ConfigureTenantFilter<PaymentTransaction>(modelBuilder);
-        ConfigureTenantFilter<CommunicationLog>(modelBuilder);
+        modelBuilder.Entity<CommunicationLog>().HasQueryFilter(e =>
+            IsAuthenticated &&
+            (IsSuperAdminUnscoped ||
+             (e.PgOwnerId == EffectiveOwnerIdValue &&
+              (!RestrictByProperties || !e.PropertyId.HasValue || AllowedPropertyIdsList.Contains(e.PropertyId.Value)))));
         ConfigureTenantFilter<OnboardingPayment>(modelBuilder);
         ConfigureTenantFilter<PropertyExpense>(modelBuilder);
         ConfigureTenantFilter<StaffSalaryPayment>(modelBuilder);
@@ -556,12 +560,18 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<CommunicationLog>(entity =>
         {
             entity.HasKey(c => c.Id);
+            entity.Property(c => c.GuestName).HasMaxLength(120);
+            entity.Property(c => c.RecipientPhone).HasMaxLength(32);
+            entity.Property(c => c.TemplateName).HasMaxLength(120);
+            entity.Property(c => c.ExternalMessageId).HasMaxLength(120);
+            entity.Property(c => c.ErrorMessage).HasMaxLength(500);
             entity.Property(c => c.Type).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(c => c.Channel).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(c => c.MessageBody).HasMaxLength(2000).IsRequired();
             entity.Property(c => c.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
 
             entity.HasIndex(c => new { c.PgOwnerId, c.PropertyId });
+            entity.HasIndex(c => c.ExternalMessageId);
 
             entity.HasOne(c => c.PgOwner)
                 .WithMany()
@@ -571,11 +581,13 @@ public class AppDbContext : DbContext
             entity.HasOne(c => c.Property)
                 .WithMany(p => p.CommunicationLogs)
                 .HasForeignKey(c => c.PropertyId)
+                .IsRequired(false)
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(c => c.Guest)
                 .WithMany(u => u.CommunicationLogs)
                 .HasForeignKey(c => c.GuestId)
+                .IsRequired(false)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }

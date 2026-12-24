@@ -4,7 +4,7 @@ using PgManagement.Api.Domain.Enums;
 namespace PgManagement.Api.DTOs;
 
 public record LoginRequest(
-    [Required, EmailAddress] string Email,
+    [Required, MaxLength(200)] string Email,
     [Required] string Password);
 
 public record GuestOtpRequestDto(

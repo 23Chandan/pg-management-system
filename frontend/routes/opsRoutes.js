@@ -1405,7 +1405,15 @@ router.post('/properties/:propertyId/payment-settings', requireRole('SuperAdmin'
             enableCash: req.body.enableCash === 'true' || req.body.enableCash === true,
             upiId: req.body.upiId || null,
             upiMobileNumber: req.body.upiMobileNumber || null,
-            bankAccountHolderName: req.body.bankAccountHolderName || null
+            bankAccountHolderName: req.body.bankAccountHolderName || null,
+            houseRules: req.body.houseRules !== undefined ? req.body.houseRules : null,
+            gstin: req.body.gstin !== undefined ? req.body.gstin : null,
+            cashfreeAppId: req.body.cashfreeAppId !== undefined ? req.body.cashfreeAppId : null,
+            cashfreeSecretKey: req.body.cashfreeSecretKey || null,
+            cashfreeWebhookSecret: req.body.cashfreeWebhookSecret || null,
+            razorpayKeyId: req.body.razorpayKeyId !== undefined ? req.body.razorpayKeyId : null,
+            razorpayKeySecret: req.body.razorpayKeySecret || null,
+            razorpayWebhookSecret: req.body.razorpayWebhookSecret || null
         };
 
         await api.put(`/api/properties/${propertyId}/payment-settings`, payload);
