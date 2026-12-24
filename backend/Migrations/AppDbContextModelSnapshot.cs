@@ -420,8 +420,20 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
-                    b.Property<int>("GuestId")
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ExternalMessageId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int?>("GuestId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("GuestName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<string>("MessageBody")
                         .IsRequired()
@@ -431,8 +443,12 @@ namespace PgManagement.Api.Migrations
                     b.Property<int>("PgOwnerId")
                         .HasColumnType("integer");
 
-                    b.Property<int>("PropertyId")
+                    b.Property<int?>("PropertyId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("RecipientPhone")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<DateTime>("SentAt")
                         .HasColumnType("timestamp with time zone");
@@ -442,12 +458,18 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("TemplateName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ExternalMessageId");
 
                     b.HasIndex("GuestId");
 
@@ -2048,8 +2070,7 @@ namespace PgManagement.Api.Migrations
                     b.HasOne("PgManagement.Api.Domain.Entities.User", "Guest")
                         .WithMany("CommunicationLogs")
                         .HasForeignKey("GuestId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
                         .WithMany()
@@ -2060,8 +2081,7 @@ namespace PgManagement.Api.Migrations
                     b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
                         .WithMany("CommunicationLogs")
                         .HasForeignKey("PropertyId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Guest");
 

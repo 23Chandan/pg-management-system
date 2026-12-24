@@ -32,15 +32,18 @@ public class PropertyPaymentSettingsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IWebHostEnvironment _env;
+    private readonly IPropertySecretProtector _secretProtector;
 
     public PropertyPaymentSettingsController(
         AppDbContext db,
         ITenantContext tenantContext,
-        IWebHostEnvironment env)
+        IWebHostEnvironment env,
+        IPropertySecretProtector secretProtector)
     {
         _db = db;
         _tenantContext = tenantContext;
         _env = env;
+        _secretProtector = secretProtector;
     }
 
     [HttpGet]
@@ -122,6 +125,39 @@ public class PropertyPaymentSettingsController : ControllerBase
             settings.UpiQrImageUrl = request.UpiQrImageUrl.Trim();
         }
         settings.UpdatedAt = DateTime.UtcNow;
+
+        if (request.HouseRules is not null)
+        {
+            property.HouseRules = string.IsNullOrWhiteSpace(request.HouseRules) ? null : request.HouseRules.Trim();
+        }
+        if (request.Gstin is not null)
+        {
+            property.Gstin = string.IsNullOrWhiteSpace(request.Gstin) ? null : request.Gstin.Trim().ToUpperInvariant();
+        }
+        if (request.CashfreeAppId is not null)
+        {
+            property.CashfreeAppId = string.IsNullOrWhiteSpace(request.CashfreeAppId) ? null : request.CashfreeAppId.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(request.CashfreeSecretKey))
+        {
+            property.CashfreeSecretKey = _secretProtector.Protect(request.CashfreeSecretKey.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(request.CashfreeWebhookSecret))
+        {
+            property.CashfreeWebhookSecret = _secretProtector.Protect(request.CashfreeWebhookSecret.Trim());
+        }
+        if (request.RazorpayKeyId is not null)
+        {
+            property.RazorpayKeyId = string.IsNullOrWhiteSpace(request.RazorpayKeyId) ? null : request.RazorpayKeyId.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(request.RazorpayKeySecret))
+        {
+            property.RazorpayKeySecret = _secretProtector.Protect(request.RazorpayKeySecret.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(request.RazorpayWebhookSecret))
+        {
+            property.RazorpayWebhookSecret = _secretProtector.Protect(request.RazorpayWebhookSecret.Trim());
+        }
 
         await _db.SaveChangesAsync(ct);
 
@@ -218,7 +254,13 @@ public class PropertyPaymentSettingsController : ControllerBase
             settings?.UpiMobileNumber,
             settings?.BankAccountHolderName,
             settings?.UpiQrImageUrl,
-            settings?.UpdatedAt);
+            settings?.UpdatedAt,
+            property.HouseRules,
+            property.Gstin,
+            property.CashfreeAppId,
+            !string.IsNullOrWhiteSpace(property.CashfreeAppId) && !string.IsNullOrWhiteSpace(property.CashfreeSecretKey),
+            property.RazorpayKeyId,
+            !string.IsNullOrWhiteSpace(property.RazorpayKeyId) && !string.IsNullOrWhiteSpace(property.RazorpayKeySecret));
 
     private static string? NormalizePolicy(string? raw)
     {

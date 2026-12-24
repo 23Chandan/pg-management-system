@@ -1,18 +1,61 @@
+<%
+    const allLogs = Array.isArray(communications) ? communications : [];
+    const waTotalCount = allLogs.filter(c => String(c.channel || '').toLowerCase() === 'whatsapp').length;
+    const waSentCount = allLogs.filter(c =>
+        String(c.channel || '').toLowerCase() === 'whatsapp' &&
+        ['sent', 'delivered', 'read'].includes(String(c.status || '').toLowerCase())
+    ).length;
+    const waFailedCount = allLogs.filter(c =>
+        String(c.channel || '').toLowerCase() === 'whatsapp' &&
+        String(c.status || '').toLowerCase() === 'failed'
+    ).length;
+
+    const statusBadgeClass = (status) => {
+        const s = String(status || '').toLowerCase();
+        if (s === 'delivered' || s === 'read' || s === 'sent') return 'pill-Available';
+        if (s === 'failed') return 'pill-Overdue';
+        return 'pill-Reserved';
+    };
+%>
+
+<!-- Header Summary -->
+<div class="pro-card p-3 p-md-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h5 class="fw-bold mb-1"><i class="bi bi-megaphone text-primary me-2"></i>Broadcast &amp; Communication Logs</h5>
+            <div class="small text-muted">Send test messages, run festival broadcasts, manage daily reminders, and audit every outbound WhatsApp &amp; Email dispatch.</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                <i class="bi bi-whatsapp me-1"></i>WhatsApp Sent: <strong><%= waSentCount %></strong> / <%= waTotalCount %>
+            </span>
+            <% if (waFailedCount > 0) { %>
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2">
+                    Failed: <strong><%= waFailedCount %></strong>
+                </span>
+            <% } %>
+            <span class="badge bg-secondary-subtle text-secondary border px-3 py-2">
+                Total Logs: <strong><%= allLogs.length %></strong>
+            </span>
+        </div>
+    </div>
+</div>
+
 <!-- Quick Test WhatsApp Card (Meta Cloud API Sandbox) -->
-<div class="panel-card p-4 mb-4">
+<div class="pro-card p-3 p-md-4 mb-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-            <h6 class="fw-bold mb-0"><i class="bi bi-whatsapp me-2 text-success"></i>Send Test WhatsApp (Meta Cloud API Sandbox)</h6>
-            <div class="small text-muted">Verify live Meta Graph API delivery (<code>v25.0</code>), automatic <code>91</code> Indian prefixing, and <code>131047</code> template fallback.</div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-whatsapp me-2 text-success"></i>Send Test WhatsApp</h6>
+            <div class="small text-muted">Verify live Meta Graph API delivery, automatic <code>91</code> Indian prefixing, and <code>131047</code> template fallback.</div>
         </div>
     </div>
     <form method="POST" action="/ops/communications/test-whatsapp" class="row g-2 align-items-end">
         <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-        <div class="col-md-3">
+        <div class="col-12 col-md-3">
             <label class="form-label small fw-semibold mb-1">Test Phone Number</label>
-            <input type="text" name="phone" class="form-control form-control-sm" placeholder="8416965093 or +91..." required />
+            <input type="text" name="phone" class="form-control form-control-sm" placeholder="9876543210 or +91..." required />
         </div>
-        <div class="col-md-3">
+        <div class="col-12 col-md-3">
             <label class="form-label small fw-semibold mb-1">Mode</label>
             <select name="mode" class="form-select form-select-sm">
                 <option value="auto" selected>Auto (Text -&gt; Template on 131047)</option>
@@ -20,14 +63,14 @@
                 <option value="text">Free-Form Text Only</option>
             </select>
         </div>
-        <div class="col-md-4">
+        <div class="col-12 col-md-4">
             <label class="form-label small fw-semibold mb-1">Message</label>
             <input type="text" name="message" class="form-control form-control-sm"
-                value="Hello from PGMS! Meta WhatsApp Cloud API sandbox test." />
+                value="Hello from PGMS! Meta WhatsApp Cloud API test." />
         </div>
-        <div class="col-md-2">
-            <button type="submit" class="btn btn-success btn-sm w-100">
-                <i class="bi bi-whatsapp me-1"></i>Send Test WhatsApp
+        <div class="col-12 col-md-2">
+            <button type="submit" class="btn btn-success btn-sm w-100 fw-semibold">
+                <i class="bi bi-whatsapp me-1"></i>Send Test
             </button>
         </div>
     </form>
@@ -35,7 +78,7 @@
 
 <div class="row g-4 mb-4">
     <div class="col-12 col-lg-7">
-        <div class="panel-card p-4 h-100">
+        <div class="pro-card p-3 p-md-4 h-100">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <h6 class="fw-bold mb-0"><i class="bi bi-megaphone me-2 text-primary"></i>Festival &amp; Occasion Broadcast</h6>
                 <div class="d-flex flex-wrap gap-1">
@@ -80,7 +123,7 @@
                     </div>
                 </div>
                 <div class="col-md-5 text-md-end">
-                    <button type="submit" class="btn btn-primary btn-sm w-100 w-md-auto">
+                    <button type="submit" class="btn btn-primary btn-sm w-100 w-md-auto fw-semibold">
                         <i class="bi bi-send-fill me-1"></i>Send Festival Broadcast
                     </button>
                 </div>
@@ -89,15 +132,15 @@
     </div>
 
     <div class="col-12 col-lg-5">
-        <div class="panel-card p-4 h-100 d-flex flex-column justify-content-between">
+        <div class="pro-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
             <div>
                 <h6 class="fw-bold mb-2"><i class="bi bi-robot me-2 text-success"></i>Automated Daily Notification Worker</h6>
                 <p class="small text-muted mb-3">
-                    Runs automatically once daily for <strong>T-3 due-date rent reminders</strong>, <strong>overdue rent alerts</strong>, and <strong>guest birthday wishes</strong> across Meta WhatsApp Cloud API &amp; SMTP Email.
+                    Runs automatically once daily for <strong>T-2 due-date rent reminders</strong>, <strong>overdue rent alerts</strong>, and <strong>guest birthday wishes</strong> across Meta WhatsApp Cloud API &amp; SMTP Email.
                 </p>
-                <div class="small mb-3">
-                    <div class="mb-1"><i class="bi bi-check2-circle text-success me-1"></i>Due-date reminders at <code>DueDate - 3 days</code></div>
-                    <div class="mb-1"><i class="bi bi-check2-circle text-warning me-1"></i>Overdue reminders when <code>DueDate &lt; Today</code></div>
+                <div class="small mb-3 d-flex flex-column gap-1">
+                    <div><i class="bi bi-check2-circle text-success me-1"></i>Pre-due reminders at <code>DueDate - 2 days</code></div>
+                    <div><i class="bi bi-check2-circle text-warning me-1"></i>Overdue alerts when <code>DueDate &lt; Today</code></div>
                     <div><i class="bi bi-check2-circle text-primary me-1"></i>Birthday wishes matching guest <code>DateOfBirth</code></div>
                 </div>
             </div>
@@ -108,7 +151,7 @@
                     <input type="date" name="asOfDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" />
                 </div>
                 <div class="col-5">
-                    <button type="submit" class="btn btn-outline-success btn-sm w-100">
+                    <button type="submit" class="btn btn-outline-success btn-sm w-100 fw-semibold">
                         <i class="bi bi-play-circle me-1"></i>Run Now
                     </button>
                 </div>
@@ -117,39 +160,67 @@
     </div>
 </div>
 
-<div class="panel-card overflow-hidden">
-    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-        <h6 class="fw-bold mb-0"><i class="bi bi-chat-left-text me-2"></i>Communication Logs (<%= (communications || []).length %>)</h6>
+<div class="pro-card overflow-hidden">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-chat-left-text me-2 text-primary"></i>Communication Logs (<%= allLogs.length %>)</h6>
+            <div class="small text-muted">Latest 100 outbound WhatsApp &amp; Email dispatches. Hover over failed statuses for error details.</div>
+        </div>
+        <span class="badge bg-success-subtle text-success border border-success-subtle">
+            <i class="bi bi-whatsapp me-1"></i><%= waTotalCount %> WhatsApp Logged
+        </span>
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0 small">
-            <thead class="table-light">
+            <thead>
                 <tr>
-                    <th>Sent At</th>
+                    <th class="ps-3">Sent At</th>
                     <th>Type</th>
                     <th>Channel</th>
-                    <th>Guest</th>
-                    <th>Property</th>
-                    <th>Message</th>
-                    <th>Status</th>
+                    <th>Guest &amp; Property</th>
+                    <th>Recipient Phone</th>
+                    <th>Message / Template</th>
+                    <th class="pe-3">Status</th>
                 </tr>
             </thead>
             <tbody>
-                <% if (!communications || communications.length === 0) { %>
+                <% if (allLogs.length === 0) { %>
                     <tr><td colspan="7" class="text-center text-muted py-4">No communications dispatched yet.</td></tr>
                 <% } else { %>
-                    <% communications.forEach(c => { %>
+                    <% allLogs.forEach(c => {
+                        const phoneDisplay = c.recipientPhone || c.guestPhone || '—';
+                        const isFailed = String(c.status || '').toLowerCase() === 'failed';
+                    %>
                         <tr>
-                            <td class="text-nowrap"><%= new Date(c.sentAt).toLocaleString() %></td>
+                            <td class="ps-3 text-nowrap text-muted"><%= new Date(c.sentAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) %></td>
                             <td><span class="status-pill pill-<%= c.type %>"><%= c.type %></span></td>
-                            <td><span class="badge bg-light text-dark border"><%= c.channel %></span></td>
                             <td>
-                                <div class="fw-semibold"><%= c.guestName %></div>
-                                <div class="text-muted"><%= c.guestPhone %></div>
+                                <% if (String(c.channel || '').toLowerCase() === 'whatsapp') { %>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-whatsapp me-1"></i>WhatsApp</span>
+                                <% } else { %>
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle"><i class="bi bi-envelope me-1"></i><%= c.channel %></span>
+                                <% } %>
                             </td>
-                            <td><%= c.propertyName %></td>
-                            <td style="max-width: 360px;"><%= c.messageBody %></td>
-                            <td><span class="status-pill pill-<%= c.status %>"><%= c.status %></span></td>
+                            <td>
+                                <div class="fw-semibold"><%= c.guestName || 'Recipient' %></div>
+                                <div class="text-muted"><%= c.propertyName || 'All / General' %></div>
+                            </td>
+                            <td class="font-monospace text-nowrap"><%= phoneDisplay %></td>
+                            <td style="max-width: 340px;">
+                                <% if (c.templateName) { %>
+                                    <span class="badge bg-secondary-subtle text-secondary me-1 font-monospace"><%= c.templateName %></span>
+                                <% } %>
+                                <span class="text-break"><%= c.messageBody %></span>
+                            </td>
+                            <td class="pe-3">
+                                <span class="status-pill <%= statusBadgeClass(c.status) %>"
+                                    <% if (isFailed && c.errorMessage) { %>title="<%= c.errorMessage %>" data-bs-toggle="tooltip"<% } %>>
+                                    <%= c.status %>
+                                    <% if (isFailed && c.errorMessage) { %>
+                                        <i class="bi bi-info-circle ms-1"></i>
+                                    <% } %>
+                                </span>
+                            </td>
                         </tr>
                     <% }) %>
                 <% } %>

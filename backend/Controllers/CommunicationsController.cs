@@ -85,10 +85,10 @@ public class CommunicationsController : ControllerBase
 
         var dtos = logs.Select(l => DomainMappers.ToCommunicationLogDto(
             l,
-            l.Property.Name,
-            l.Guest.FullName,
-            l.Guest.Phone,
-            l.Guest.Email ?? string.Empty)).ToList();
+            l.Property?.Name ?? "All / General",
+            l.Guest?.FullName ?? l.GuestName ?? "Recipient",
+            l.RecipientPhone ?? l.Guest?.Phone ?? string.Empty,
+            l.Guest?.Email ?? string.Empty)).ToList();
 
         return Ok(dtos);
     }
@@ -197,10 +197,40 @@ public class CommunicationsController : ControllerBase
             modeUsed = delivery.UsedTemplateFallback ? $"auto->template:{templateName}" : "auto:text";
         }
 
+        var normalizedPhone = delivery.NormalizedPhone ?? MetaWhatsAppService.NormalizePhoneNumber(request.Phone);
+        var ownerId = _tenantContext.EffectiveOwnerId ?? _tenantContext.CurrentUserId ?? 0;
+        if (ownerId > 0)
+        {
+            try
+            {
+                _db.CommunicationLogs.Add(new PgManagement.Api.Domain.Entities.CommunicationLog
+                {
+                    PgOwnerId = ownerId,
+                    PropertyId = null,
+                    GuestId = null,
+                    GuestName = "Test Recipient",
+                    RecipientPhone = normalizedPhone,
+                    TemplateName = mode == "template" || delivery.UsedTemplateFallback ? templateName : null,
+                    ExternalMessageId = delivery.ExternalId,
+                    ErrorMessage = delivery.Success ? null : delivery.ErrorMessage,
+                    Type = CommunicationType.Test,
+                    Channel = CommunicationChannel.WhatsApp,
+                    MessageBody = mode == "template" ? $"[Template:{templateName}] {body}" : body,
+                    Status = delivery.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    SentAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync();
+            }
+            catch
+            {
+                // Keep test-whatsapp non-blocking even if log persistence fails
+            }
+        }
+
         return Ok(new TestWhatsAppResultDto(
             delivery.Success,
             delivery.Simulated,
-            delivery.NormalizedPhone ?? MetaWhatsAppService.NormalizePhoneNumber(request.Phone),
+            normalizedPhone,
             delivery.HttpStatusCode,
             delivery.ExternalId,
             delivery.UsedTemplateFallback,

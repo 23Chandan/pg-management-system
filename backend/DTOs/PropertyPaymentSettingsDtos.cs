@@ -12,7 +12,13 @@ public record PropertyPaymentSettingsDto(
     string? UpiMobileNumber,
     string? BankAccountHolderName,
     string? UpiQrImageUrl,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    string? HouseRules = null,
+    string? Gstin = null,
+    string? CashfreeAppId = null,
+    bool HasCashfreeCredentials = false,
+    string? RazorpayKeyId = null,
+    bool HasRazorpayCredentials = false);
 
 public record UpdatePropertyPaymentSettingsRequest(
     string DepositRefundPolicy = "Refundable",
@@ -23,4 +29,12 @@ public record UpdatePropertyPaymentSettingsRequest(
     string? UpiId = null,
     string? UpiMobileNumber = null,
     string? BankAccountHolderName = null,
-    string? UpiQrImageUrl = null);
+    string? UpiQrImageUrl = null,
+    string? HouseRules = null,
+    string? Gstin = null,
+    string? CashfreeAppId = null,
+    string? CashfreeSecretKey = null,
+    string? CashfreeWebhookSecret = null,
+    string? RazorpayKeyId = null,
+    string? RazorpayKeySecret = null,
+    string? RazorpayWebhookSecret = null);

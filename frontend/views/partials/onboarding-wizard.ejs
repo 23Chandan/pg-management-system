@@ -377,22 +377,11 @@
                 </div>
             </div>
 
-            <!-- Mode B: Guest Fills Details -->
-            <div id="selfOnboardingInfoSection" class="pro-card p-3 p-md-4">
-                <div class="d-flex align-items-start gap-3">
-                    <div class="pgms-mode-icon text-success"><i class="bi bi-shield-check"></i></div>
-                    <div>
-                        <h6 class="fw-bold mb-1">48-Hour Bed Hold &amp; Self-Onboarding Flow</h6>
-                        <p class="small text-muted mb-2">
-                            Clicking <strong>Hold bed &amp; send WhatsApp link</strong> reserves the selected bed for <strong>48 hours</strong> using a single-use encrypted link.
-                        </p>
-                        <ul class="small text-muted mb-0 ps-3">
-                            <li>Guest opens link on phone &amp; verifies via WhatsApp/mobile OTP</li>
-                            <li>Confirms room &amp; bed, submits KYC (last 4 ID digits + private ID file) &amp; accepts PG house rules</li>
-                            <li>Pays initial Rent/Deposit via Cashfree — stay activates automatically after verified webhook</li>
-                        </ul>
-                    </div>
-                </div>
+            <!-- Mode B: Guest Fills Details (compact 10-sec auto-dismiss banner) -->
+            <div id="selfOnboardingInfoSection" class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2 py-2 px-3 small mb-0" role="alert">
+                <i class="bi bi-shield-check flex-shrink-0"></i>
+                <span class="flex-fill">Selected bed is held for 48 hours via a single-use WhatsApp link until payment is verified.</span>
+                <button type="button" class="btn-close btn-sm position-static p-1 ms-1" id="selfOnboardingInfoClose" aria-label="Close"></button>
             </div>
         </div>
 
@@ -442,159 +431,18 @@
     </div>
 </form>
 
-<!-- Active & Recent Self-Onboarding Invites -->
-<div class="pro-card mt-4 overflow-hidden">
-    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-            <h6 class="fw-bold mb-0"><i class="bi bi-whatsapp text-success me-2"></i>WhatsApp Self-Onboarding Invites</h6>
-            <div class="small text-muted">Track guest progress from link sent -> opened -> KYC submitted -> Cashfree paid -> active stay.</div>
-        </div>
-    </div>
-
-    <% if (invites.length === 0) { %>
-        <div class="p-4 text-center text-muted small">
-            No self-onboarding invites sent yet. Select <strong>"Guest fills the details"</strong> above to hold a bed and send a WhatsApp link.
-        </div>
-    <% } else { %>
-        <!-- Desktop Table -->
-        <div class="table-responsive d-none d-lg-block">
-            <table class="table table-hover align-middle mb-0 small">
-                <thead>
-                    <tr>
-                        <th class="ps-3">Guest &amp; WhatsApp</th>
-                        <th>Property &amp; Bed</th>
-                        <th>Payable</th>
-                        <th>Status</th>
-                        <th>Hold Expires</th>
-                        <th class="text-end pe-3">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <% invites.forEach(inv => {
-                        const meta = statusBadgeMeta(inv.onboardingStatus, inv.refundRequired);
-                        const actionable = isActionableStatus(inv.onboardingStatus);
-                        const waMsg = inv.onboardingUrl
-                            ? `Welcome to ${inv.propertyName}, ${inv.guestName}! Your bed (${inv.roomNumber}-${inv.bedLabel}) is held for 48 hours. Complete onboarding here: ${inv.onboardingUrl}`
-                            : '';
-                        const waHref = inv.whatsappShareUrl || (waMsg ? buildWhatsAppLink(inv.whatsAppNumber, waMsg) : '');
-                    %>
-                        <tr>
-                            <td class="ps-3">
-                                <div class="fw-semibold"><%= inv.guestName %></div>
-                                <div class="text-muted font-monospace"><%= inv.whatsAppNumber %></div>
-                            </td>
-                            <td>
-                                <div class="fw-semibold"><%= inv.propertyName %></div>
-                                <div class="text-muted">
-                                    <%= inv.floorLabel ? `${inv.floorLabel} · ` : '' %><%= inv.roomNumber %> · Bed <%= inv.bedLabel %>
-                                    <% if (inv.sharingLabel) { %>(<%= inv.sharingLabel %>)<% } %>
-                                </div>
-                            </td>
-                            <td>
-                                <div class="fw-semibold">INR <%= Number(inv.initialPayableAmount || 0).toLocaleString('en-IN') %></div>
-                                <div class="text-muted">Rent ₹<%= Number(inv.agreedMonthlyRent || 0).toLocaleString('en-IN') %> · Dep ₹<%= Number(inv.securityDepositAmount || 0).toLocaleString('en-IN') %></div>
-                            </td>
-                            <td>
-                                <span class="status-pill <%= meta.cls %>"><%= meta.label %></span>
-                                <% if (inv.refundRequired) { %>
-                                    <div class="text-danger small fw-semibold mt-1"><%= inv.refundReason || 'Payment received after cancel/expiry — refund manually' %></div>
-                                <% } %>
-                            </td>
-                            <td class="text-muted">
-                                <% if (inv.expiresAtUtc) { %>
-                                    <%= new Date(inv.expiresAtUtc).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) %>
-                                <% } else { %>
-                                    —
-                                <% } %>
-                            </td>
-                            <td class="text-end pe-3">
-                                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
-                                    <% if (inv.onboardingUrl) { %>
-                                        <button type="button" class="btn btn-outline-secondary btn-sm" data-copy-url="<%= inv.onboardingUrl %>">
-                                            <i class="bi bi-clipboard"></i> Copy
-                                        </button>
-                                    <% } %>
-                                    <% if (waHref && actionable) { %>
-                                        <a href="<%= waHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm">
-                                            <i class="bi bi-whatsapp"></i> Open
-                                        </a>
-                                    <% } %>
-                                    <% if (actionable) { %>
-                                        <form method="POST" action="/ops/onboarding/<%= inv.id %>/resend" class="d-inline">
-                                            <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
-                                            <button type="submit" class="btn btn-outline-primary btn-sm">Resend</button>
-                                        </form>
-                                        <form method="POST" action="/ops/onboarding/<%= inv.id %>/cancel" class="d-inline"
-                                            onsubmit="return confirm('Release this held bed back to Free? If payment was already received, it will be flagged for refund.');">
-                                            <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
-                                            <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
-                                        </form>
-                                    <% } %>
-                                </div>
-                            </td>
-                        </tr>
-                    <% }) %>
-                </tbody>
-            </table>
-        </div>
-
-        <!-- Mobile Cards -->
-        <div class="d-lg-none p-3 d-flex flex-column gap-3">
-            <% invites.forEach(inv => {
-                const meta = statusBadgeMeta(inv.onboardingStatus, inv.refundRequired);
-                const actionable = isActionableStatus(inv.onboardingStatus);
-                const waMsg = inv.onboardingUrl
-                    ? `Welcome to ${inv.propertyName}, ${inv.guestName}! Your bed (${inv.roomNumber}-${inv.bedLabel}) is held for 48 hours. Complete onboarding here: ${inv.onboardingUrl}`
-                    : '';
-                const waHref = inv.whatsappShareUrl || (waMsg ? buildWhatsAppLink(inv.whatsAppNumber, waMsg) : '');
-            %>
-                <div class="p-3 rounded-3 border" style="background: var(--bg-subtle);">
-                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                        <div>
-                            <div class="fw-bold"><%= inv.guestName %></div>
-                            <div class="small text-muted font-monospace"><%= inv.whatsAppNumber %></div>
-                        </div>
-                        <span class="status-pill <%= meta.cls %>"><%= meta.label %></span>
-                    </div>
-                    <div class="small mb-2">
-                        <span class="fw-semibold"><%= inv.propertyName %></span> · <%= inv.roomNumber %> · Bed <%= inv.bedLabel %>
-                    </div>
-                    <div class="small text-muted mb-2">
-                        Payable: <strong>INR <%= Number(inv.initialPayableAmount || 0).toLocaleString('en-IN') %></strong>
-                    </div>
-                    <% if (inv.refundRequired) { %>
-                        <div class="alert alert-danger py-1 px-2 small mb-2">
-                            <i class="bi bi-exclamation-triangle-fill me-1"></i><%= inv.refundReason || 'Flagged for refund' %>
-                        </div>
-                    <% } %>
-                    <% if (actionable || inv.onboardingUrl) { %>
-                        <div class="d-flex gap-2 flex-wrap pt-2 border-top">
-                            <% if (inv.onboardingUrl) { %>
-                                <button type="button" class="btn btn-outline-secondary btn-sm" data-copy-url="<%= inv.onboardingUrl %>">Copy link</button>
-                            <% } %>
-                            <% if (waHref && actionable) { %>
-                                <a href="<%= waHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm"><i class="bi bi-whatsapp me-1"></i>WhatsApp</a>
-                            <% } %>
-                            <% if (actionable) { %>
-                                <form method="POST" action="/ops/onboarding/<%= inv.id %>/resend" class="d-inline">
-                                    <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
-                                    <button type="submit" class="btn btn-outline-primary btn-sm">Resend</button>
-                                </form>
-                                <form method="POST" action="/ops/onboarding/<%= inv.id %>/cancel" class="d-inline"
-                                    onsubmit="return confirm('Release this held bed back to Free?');">
-                                    <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
-                                    <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
-                                </form>
-                            <% } %>
-                        </div>
-                    <% } %>
-                </div>
-            <% }) %>
-        </div>
-    <% } %>
-</div>
-
 <script>
     window.__PGMS_ONBOARDING_DATA__ = <%- JSON.stringify(wizardPayload).replace(/</g, '\\u003c') %>;
+    (function () {
+        const banner = document.getElementById('selfOnboardingInfoSection');
+        const closeBtn = document.getElementById('selfOnboardingInfoClose');
+        if (!banner) return;
+        const dismissBanner = () => {
+            banner.dataset.dismissed = '1';
+            banner.classList.add('d-none');
+        };
+        if (closeBtn) closeBtn.addEventListener('click', dismissBanner);
+        setTimeout(dismissBanner, 10000);
+    })();
 </script>
 <script src="/js/onboarding-wizard.js"></script>

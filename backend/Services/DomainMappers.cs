@@ -229,7 +229,10 @@ public static class DomainMappers
             log.Channel,
             log.MessageBody,
             log.Status,
-            log.SentAt);
+            log.SentAt,
+            log.RecipientPhone ?? guestPhone,
+            log.TemplateName,
+            log.ErrorMessage);
 
     public static StaffDto ToStaffDto(Staff staff) =>
         new(

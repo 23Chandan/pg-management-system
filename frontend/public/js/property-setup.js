@@ -1370,7 +1370,8 @@
         showBoxError(bulkAddError, '');
         const base = floor.level > 0 ? floor.level * 100 : 100;
         bulkStartInput.value = String(base + 1);
-        bulkEndInput.value = String(base + 6);
+        bulkEndInput.value = String(base + 3);
+        bulkBedCountInput.value = '3';
         bulkAcCheck.checked = true;
         bulkBathCheck.checked = false;
         if (bulkCommonBathCheck) bulkCommonBathCheck.checked = false;

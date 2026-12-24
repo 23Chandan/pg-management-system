@@ -55,116 +55,208 @@
             <input type="hidden" name="qrContentType" id="qrContentTypeInput" value="" />
             <input type="hidden" name="qrFileName" id="qrFileNameInput" value="" />
 
-            <div class="row g-4">
-                <!-- Section 1: Deposit & Cancellation Rules -->
-                <div class="col-12 col-lg-6">
-                    <div class="p-3 p-md-4 rounded-3 border h-100" style="background: var(--bg-subtle);">
-                        <h6 class="fw-bold mb-1"><i class="bi bi-shield-check text-primary me-2"></i>1. Deposit &amp; Cancellation Rules</h6>
-                        <p class="text-muted small mb-3">Shown as a live policy badge on Reserve Bed, Guest Onboarding, Monthly Billing, and PDF receipts.</p>
+            <!-- Horizontal Tabs -->
+            <ul class="nav nav-tabs mb-4" id="paymentRulesTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active fw-semibold" id="rules-reg-tab" data-bs-toggle="tab"
+                        data-bs-target="#tabRulesRegulations" type="button" role="tab"
+                        aria-controls="tabRulesRegulations" aria-selected="true">
+                        <i class="bi bi-shield-check me-1"></i>Rules &amp; Regulations
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link fw-semibold" id="payment-settings-tab" data-bs-toggle="tab"
+                        data-bs-target="#tabPaymentSettings" type="button" role="tab"
+                        aria-controls="tabPaymentSettings" aria-selected="false">
+                        <i class="bi bi-credit-card me-1"></i>Payment Settings
+                    </button>
+                </li>
+            </ul>
 
-                        <div class="mb-3">
-                            <label for="depositRefundPolicy" class="form-label small fw-semibold">Deposit Refund Policy *</label>
-                            <select id="depositRefundPolicy" name="depositRefundPolicy" class="form-select" <%= isReadOnly ? 'disabled' : '' %>>
-                                <option value="Refundable" <%= ps.depositRefundPolicy === 'Refundable' ? 'selected' : '' %>>Refundable (Full refund on check-out)</option>
-                                <option value="PartiallyRefundable" <%= ps.depositRefundPolicy === 'PartiallyRefundable' ? 'selected' : '' %>>Partially Refundable</option>
-                                <option value="NonRefundable" <%= ps.depositRefundPolicy === 'NonRefundable' ? 'selected' : '' %>>Non-Refundable</option>
-                            </select>
-                        </div>
+            <div class="tab-content" id="paymentRulesTabContent">
+                <!-- Tab 1: Rules & Regulations -->
+                <div class="tab-pane fade show active" id="tabRulesRegulations" role="tabpanel" aria-labelledby="rules-reg-tab">
+                    <div class="row g-4">
+                        <div class="col-12 col-lg-6">
+                            <div class="p-3 p-md-4 rounded-3 border h-100" style="background: var(--bg-subtle);">
+                                <h6 class="fw-bold mb-1"><i class="bi bi-shield-check text-primary me-2"></i>Deposit &amp; Cancellation Rules</h6>
+                                <p class="text-muted small mb-3">Shown as a live policy badge on Reserve Bed, Guest Onboarding, Monthly Billing, and PDF receipts.</p>
 
-                        <div class="mb-0">
-                            <label for="depositPolicyNote" class="form-label small fw-semibold">Policy Note (shown to guests)</label>
-                            <textarea id="depositPolicyNote" name="depositPolicyNote" rows="3" maxlength="500" class="form-control"
-                                placeholder="e.g., Security deposit is non-refundable upon cancellation or early vacate."
-                                <%= isReadOnly ? 'readonly' : '' %>><%= ps.depositPolicyNote || '' %></textarea>
-                        </div>
-                    </div>
-                </div>
+                                <div class="mb-3">
+                                    <label for="depositRefundPolicy" class="form-label small fw-semibold">Deposit Refund Policy *</label>
+                                    <select id="depositRefundPolicy" name="depositRefundPolicy" class="form-select" <%= isReadOnly ? 'disabled' : '' %>>
+                                        <option value="Refundable" <%= ps.depositRefundPolicy === 'Refundable' ? 'selected' : '' %>>Refundable (Full refund on check-out)</option>
+                                        <option value="PartiallyRefundable" <%= ps.depositRefundPolicy === 'PartiallyRefundable' ? 'selected' : '' %>>Partially Refundable</option>
+                                        <option value="NonRefundable" <%= ps.depositRefundPolicy === 'NonRefundable' ? 'selected' : '' %>>Non-Refundable</option>
+                                    </select>
+                                </div>
 
-                <!-- Section 2: Accepted Payment Modes & Gateway Routing -->
-                <div class="col-12 col-lg-6">
-                    <div class="p-3 p-md-4 rounded-3 border h-100" style="background: var(--bg-subtle);">
-                        <h6 class="fw-bold mb-1"><i class="bi bi-diagram-3 text-primary me-2"></i>2. Accepted Payment Modes &amp; Gateway Routing</h6>
-                        <p class="text-muted small mb-3">Controls both on-screen payment buttons and exclusive WhatsApp payment routing.</p>
-
-                        <div class="p-3 rounded-3 border mb-3" style="background: var(--bg-surface);">
-                            <div class="form-check form-switch mb-2">
-                                <input class="form-check-input" type="checkbox" role="switch" id="enableCashfreeSwitch"
-                                    name="enableCashfree" value="true" <%= ps.enableCashfree ? 'checked' : '' %> <%= isReadOnly ? 'disabled' : '' %> />
-                                <label class="form-check-label fw-bold" for="enableCashfreeSwitch">
-                                    Enable Payment Gateway (Cashfree)
-                                </label>
-                            </div>
-                            <div class="small text-muted">
-                                <div><span class="badge bg-success-subtle text-success me-1">ON</span> WhatsApp sends <strong>only</strong> the Cashfree payment link.</div>
-                                <div class="mt-1"><span class="badge bg-warning-subtle text-warning-emphasis me-1">OFF</span> WhatsApp sends <strong>only</strong> the UPI QR Code + UPI ID + UPI Number + Exact Banking Name + screenshot verification request.</div>
-                            </div>
-                        </div>
-
-                        <div class="d-flex flex-column gap-2">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" id="enableDirectUpiCheck"
-                                    name="enableDirectUpi" value="true" <%= ps.enableDirectUpi ? 'checked' : '' %> <%= isReadOnly ? 'disabled' : '' %> />
-                                <label class="form-check-label fw-semibold" for="enableDirectUpiCheck">
-                                    Direct UPI (Zero Fee)
-                                </label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" id="enableCashCheck"
-                                    name="enableCash" value="true" <%= ps.enableCash ? 'checked' : '' %> <%= isReadOnly ? 'disabled' : '' %> />
-                                <label class="form-check-label fw-semibold" for="enableCashCheck">
-                                    Cash
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Section 3: Direct UPI Details -->
-                <div class="col-12">
-                    <div class="p-3 p-md-4 rounded-3 border" style="background: var(--bg-subtle);">
-                        <h6 class="fw-bold mb-1"><i class="bi bi-qr-code-scan text-primary me-2"></i>3. Direct UPI Details &amp; QR Code</h6>
-                        <p class="text-muted small mb-3">Used when Direct UPI is selected on-screen or when Cashfree is OFF for WhatsApp payment requests.</p>
-
-                        <div class="row g-3 align-items-start">
-                            <div class="col-12 col-md-8">
-                                <div class="row g-3">
-                                    <div class="col-12 col-md-6">
-                                        <label for="upiIdInput" class="form-label small fw-semibold">UPI ID</label>
-                                        <input type="text" id="upiIdInput" name="upiId" class="form-control" maxlength="120"
-                                            placeholder="e.g., chandanpg@okicici" value="<%= ps.upiId || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
-                                    </div>
-                                    <div class="col-12 col-md-6">
-                                        <label for="upiMobileNumberInput" class="form-label small fw-semibold">UPI Mobile Number</label>
-                                        <input type="text" id="upiMobileNumberInput" name="upiMobileNumber" class="form-control" maxlength="20"
-                                            placeholder="e.g., 9876543210" value="<%= ps.upiMobileNumber || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
-                                    </div>
-                                    <div class="col-12 col-md-6">
-                                        <label for="bankAccountHolderNameInput" class="form-label small fw-semibold">Exact Banking Name</label>
-                                        <input type="text" id="bankAccountHolderNameInput" name="bankAccountHolderName" class="form-control" maxlength="150"
-                                            placeholder="e.g., Chandan Kumar" value="<%= ps.bankAccountHolderName || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
-                                        <div class="form-text">Guests are instructed to verify this exact banking name before paying.</div>
-                                    </div>
-                                    <% if (!isReadOnly) { %>
-                                        <div class="col-12 col-md-6">
-                                            <label for="upiQrFileInput" class="form-label small fw-semibold">Upload UPI QR Code (PNG/JPEG/WebP, max 5 MB)</label>
-                                            <input type="file" id="upiQrFileInput" class="form-control" accept="image/png,image/jpeg,image/webp" />
-                                            <div id="upiQrFileError" class="text-danger small mt-1 d-none"></div>
-                                        </div>
-                                    <% } %>
+                                <div class="mb-0">
+                                    <label for="depositPolicyNote" class="form-label small fw-semibold">Policy Note (shown to guests)</label>
+                                    <textarea id="depositPolicyNote" name="depositPolicyNote" rows="4" maxlength="500" class="form-control"
+                                        placeholder="e.g., Security deposit is non-refundable upon cancellation or early vacate."
+                                        <%= isReadOnly ? 'readonly' : '' %>><%= ps.depositPolicyNote || '' %></textarea>
                                 </div>
                             </div>
+                        </div>
 
-                            <div class="col-12 col-md-4">
-                                <div class="p-3 rounded-3 border text-center" style="background: var(--bg-surface);">
-                                    <div class="small fw-semibold mb-2">UPI QR Preview</div>
-                                    <img id="upiQrPreviewImg"
-                                         src="<%= ps.upiQrImageUrl || '' %>"
-                                         alt="UPI QR Code"
-                                         class="img-fluid rounded border <%= ps.upiQrImageUrl ? '' : 'd-none' %>"
-                                         style="max-height: 180px; object-fit: contain;" />
-                                    <div id="upiQrEmptyState" class="text-muted small py-4 <%= ps.upiQrImageUrl ? 'd-none' : '' %>">
-                                        <i class="bi bi-qr-code fs-2 d-block mb-1"></i>
-                                        No QR code uploaded yet
+                        <div class="col-12 col-lg-6">
+                            <div class="p-3 p-md-4 rounded-3 border h-100" style="background: var(--bg-subtle);">
+                                <h6 class="fw-bold mb-1"><i class="bi bi-journal-text text-primary me-2"></i>House Rules</h6>
+                                <p class="text-muted small mb-3">Displayed to guests during self-onboarding before they submit KYC and payment.</p>
+
+                                <div class="mb-0">
+                                    <label for="rulesHouseRulesInput" class="form-label small fw-semibold">House Rules (shown to self-onboarding guests)</label>
+                                    <textarea id="rulesHouseRulesInput" name="houseRules" rows="7" maxlength="4000" class="form-control"
+                                        placeholder="Leave blank for default PG house rules (rent due date, quiet hours, ID policy)..."
+                                        <%= isReadOnly ? 'readonly' : '' %>><%= ps.houseRules || '' %></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 2: Payment Settings -->
+                <div class="tab-pane fade" id="tabPaymentSettings" role="tabpanel" aria-labelledby="payment-settings-tab">
+                    <div class="row g-4">
+                        <!-- Accepted Payment Modes & Gateway Routing -->
+                        <div class="col-12 col-lg-5">
+                            <div class="p-3 p-md-4 rounded-3 border h-100" style="background: var(--bg-subtle);">
+                                <h6 class="fw-bold mb-1"><i class="bi bi-diagram-3 text-primary me-2"></i>Accepted Payment Modes &amp; Gateway Routing</h6>
+                                <p class="text-muted small mb-3">Controls both on-screen payment buttons and exclusive WhatsApp payment routing.</p>
+
+                                <div class="p-3 rounded-3 border mb-3" style="background: var(--bg-surface);">
+                                    <div class="form-check form-switch mb-2">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="enableCashfreeSwitch"
+                                            name="enableCashfree" value="true" <%= ps.enableCashfree ? 'checked' : '' %> <%= isReadOnly ? 'disabled' : '' %> />
+                                        <label class="form-check-label fw-bold" for="enableCashfreeSwitch">
+                                            Enable Payment Gateway (Cashfree)
+                                        </label>
+                                    </div>
+                                    <div class="small text-muted">
+                                        <div><span class="badge bg-success-subtle text-success me-1">ON</span> WhatsApp sends <strong>only</strong> the Cashfree payment link.</div>
+                                        <div class="mt-1"><span class="badge bg-warning-subtle text-warning-emphasis me-1">OFF</span> WhatsApp sends <strong>only</strong> the UPI QR Code + UPI ID + UPI Number + Exact Banking Name + screenshot verification request.</div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex flex-column gap-2">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="enableDirectUpiCheck"
+                                            name="enableDirectUpi" value="true" <%= ps.enableDirectUpi ? 'checked' : '' %> <%= isReadOnly ? 'disabled' : '' %> />
+                                        <label class="form-check-label fw-semibold" for="enableDirectUpiCheck">
+                                            Direct UPI (Zero Fee)
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="enableCashCheck"
+                                            name="enableCash" value="true" <%= ps.enableCash ? 'checked' : '' %> <%= isReadOnly ? 'disabled' : '' %> />
+                                        <label class="form-check-label fw-semibold" for="enableCashCheck">
+                                            Cash
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Direct UPI Details & QR Code -->
+                        <div class="col-12 col-lg-7">
+                            <div class="p-3 p-md-4 rounded-3 border h-100" style="background: var(--bg-subtle);">
+                                <h6 class="fw-bold mb-1"><i class="bi bi-qr-code-scan text-primary me-2"></i>Direct UPI Details &amp; QR Code</h6>
+                                <p class="text-muted small mb-3">Used when Direct UPI is selected on-screen or when Cashfree is OFF for WhatsApp payment requests.</p>
+
+                                <div class="row g-3 align-items-start">
+                                    <div class="col-12 col-md-8">
+                                        <div class="row g-3">
+                                            <div class="col-12 col-md-6">
+                                                <label for="upiIdInput" class="form-label small fw-semibold">UPI ID</label>
+                                                <input type="text" id="upiIdInput" name="upiId" class="form-control" maxlength="120"
+                                                    placeholder="e.g., chandanpg@okicici" value="<%= ps.upiId || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
+                                            </div>
+                                            <div class="col-12 col-md-6">
+                                                <label for="upiMobileNumberInput" class="form-label small fw-semibold">UPI Mobile Number</label>
+                                                <input type="text" id="upiMobileNumberInput" name="upiMobileNumber" class="form-control" maxlength="20"
+                                                    placeholder="e.g., 9876543210" value="<%= ps.upiMobileNumber || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
+                                            </div>
+                                            <div class="col-12">
+                                                <label for="bankAccountHolderNameInput" class="form-label small fw-semibold">Exact Banking Name</label>
+                                                <input type="text" id="bankAccountHolderNameInput" name="bankAccountHolderName" class="form-control" maxlength="150"
+                                                    placeholder="e.g., Chandan Kumar" value="<%= ps.bankAccountHolderName || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
+                                                <div class="form-text">Guests are instructed to verify this exact banking name before paying.</div>
+                                            </div>
+                                            <% if (!isReadOnly) { %>
+                                                <div class="col-12">
+                                                    <label for="upiQrFileInput" class="form-label small fw-semibold">Upload UPI QR Code (PNG/JPEG/WebP, max 5 MB)</label>
+                                                    <input type="file" id="upiQrFileInput" class="form-control" accept="image/png,image/jpeg,image/webp" />
+                                                    <div id="upiQrFileError" class="text-danger small mt-1 d-none"></div>
+                                                </div>
+                                            <% } %>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-12 col-md-4">
+                                        <div class="p-3 rounded-3 border text-center" style="background: var(--bg-surface);">
+                                            <div class="small fw-semibold mb-2">UPI QR Preview</div>
+                                            <img id="upiQrPreviewImg"
+                                                 src="<%= ps.upiQrImageUrl || '' %>"
+                                                 alt="UPI QR Code"
+                                                 class="img-fluid rounded border <%= ps.upiQrImageUrl ? '' : 'd-none' %>"
+                                                 style="max-height: 180px; object-fit: contain;" />
+                                            <div id="upiQrEmptyState" class="text-muted small py-4 <%= ps.upiQrImageUrl ? 'd-none' : '' %>">
+                                                <i class="bi bi-qr-code fs-2 d-block mb-1"></i>
+                                                No QR code uploaded yet
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Gateway Credentials & Tax / GSTIN -->
+                        <div class="col-12">
+                            <div class="p-3 p-md-4 rounded-3 border" style="background: var(--bg-subtle);">
+                                <h6 class="fw-bold mb-1"><i class="bi bi-key text-primary me-2"></i>Cashfree, Razorpay &amp; Tax / GSTIN (Optional)</h6>
+                                <p class="text-muted small mb-3">Configure per-property Cashfree/Razorpay credentials and tax GSTIN.</p>
+
+                                <div class="row g-3">
+                                    <div class="col-12 col-md-4">
+                                        <label for="rulesCfAppIdInput" class="form-label small fw-semibold">Cashfree App ID</label>
+                                        <input type="text" id="rulesCfAppIdInput" name="cashfreeAppId" class="form-control" maxlength="100"
+                                            placeholder="<%= ps.hasCashfreeCredentials ? 'Configured (enter to rotate)' : 'Per-PG App ID' %>"
+                                            value="<%= ps.cashfreeAppId || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
+                                    </div>
+                                    <div class="col-12 col-md-4">
+                                        <label for="rulesCfSecretInput" class="form-label small fw-semibold">Cashfree Secret Key</label>
+                                        <input type="password" id="rulesCfSecretInput" name="cashfreeSecretKey" class="form-control" maxlength="200"
+                                            placeholder="<%= ps.hasCashfreeCredentials ? 'Configured (enter to rotate)' : 'Per-PG Secret Key' %>"
+                                            autocomplete="off" <%= isReadOnly ? 'readonly' : '' %> />
+                                    </div>
+                                    <div class="col-12 col-md-4">
+                                        <label for="rulesCfWebhookInput" class="form-label small fw-semibold">Cashfree Webhook Secret</label>
+                                        <input type="password" id="rulesCfWebhookInput" name="cashfreeWebhookSecret" class="form-control" maxlength="200"
+                                            placeholder="Optional per-PG webhook signing secret"
+                                            autocomplete="off" <%= isReadOnly ? 'readonly' : '' %> />
+                                    </div>
+                                    <div class="col-12 col-md-4">
+                                        <label for="rulesRzpKeyInput" class="form-label small fw-semibold">Razorpay Key ID</label>
+                                        <input type="text" id="rulesRzpKeyInput" name="razorpayKeyId" class="form-control"
+                                            placeholder="Optional" value="<%= ps.razorpayKeyId || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
+                                    </div>
+                                    <div class="col-12 col-md-4">
+                                        <label for="rulesRzpSecretInput" class="form-label small fw-semibold">Razorpay Secret</label>
+                                        <input type="password" id="rulesRzpSecretInput" name="razorpayKeySecret" class="form-control"
+                                            placeholder="<%= ps.hasRazorpayCredentials ? 'Configured (enter to rotate)' : 'Optional' %>"
+                                            autocomplete="off" <%= isReadOnly ? 'readonly' : '' %> />
+                                    </div>
+                                    <div class="col-12 col-md-4">
+                                        <label for="rulesRzpWebhookInput" class="form-label small fw-semibold">Razorpay Webhook Secret</label>
+                                        <input type="password" id="rulesRzpWebhookInput" name="razorpayWebhookSecret" class="form-control"
+                                            placeholder="Optional per-PG Razorpay webhook secret"
+                                            autocomplete="off" <%= isReadOnly ? 'readonly' : '' %> />
+                                    </div>
+                                    <div class="col-12 col-md-4">
+                                        <label for="rulesGstinInput" class="form-label small fw-semibold">Tax / GSTIN</label>
+                                        <input type="text" id="rulesGstinInput" name="gstin" class="form-control" maxlength="20"
+                                            placeholder="29ABCDE1234F1Z5" value="<%= ps.gstin || '' %>" <%= isReadOnly ? 'readonly' : '' %> />
                                     </div>
                                 </div>
                             </div>

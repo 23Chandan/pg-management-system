@@ -80,7 +80,7 @@
                     { tab: 'onboarding', href: '/owner?tab=onboarding', icon: 'user-plus', text: 'Guest Onboarding' },
                     { tab: 'bookings', href: '/owner?tab=bookings', icon: 'calendar-check', text: 'Bookings & Guests' },
                     { tab: 'team', href: '/owner?tab=team', icon: 'user-cog', text: 'PG Managers' },
-                    { tab: 'staff', href: '/owner?tab=staff', icon: 'id-card', text: 'Staff & Payroll' }
+                    { tab: 'staff', href: '/owner?tab=staff', icon: 'id-card', text: 'Staff & Payroll', disabled: true, comingSoon: true }
                 ]
             },
             {
@@ -175,15 +175,25 @@
             <% navGroups.forEach(group => { %>
                 <div class="pgms-nav-group-label"><%= group.label %></div>
                 <% group.items.forEach(item => {
-                    const isActive = item.tab === currentTab || (role === 'Guest' && currentTab === 'guest-home' && item.tab === 'stay');
+                    const isActive = !item.disabled && (item.tab === currentTab || (role === 'Guest' && currentTab === 'guest-home' && item.tab === 'stay'));
                 %>
-                    <a href="<%= item.href %>" class="pgms-nav-link <%= isActive ? 'active' : '' %>" title="<%= item.text %>">
-                        <i data-lucide="<%= item.icon %>"></i>
-                        <span class="pgms-sidebar-text flex-fill"><%= item.text %></span>
-                        <% if (item.badge && item.badge > 0) { %>
-                            <span class="badge rounded-pill bg-warning text-dark pgms-sidebar-badge"><%= item.badge %></span>
-                        <% } %>
-                    </a>
+                    <% if (item.disabled) { %>
+                        <a href="#" class="pgms-nav-link disabled" aria-disabled="true" tabindex="-1"
+                            style="opacity: 0.55; pointer-events: none; cursor: not-allowed;"
+                            onclick="return false;" title="<%= item.text %> (Coming Soon)">
+                            <i data-lucide="<%= item.icon %>"></i>
+                            <span class="pgms-sidebar-text flex-fill"><%= item.text %></span>
+                            <span class="badge rounded-pill bg-secondary-subtle text-secondary pgms-sidebar-badge" style="font-size: 0.65rem;">Coming Soon</span>
+                        </a>
+                    <% } else { %>
+                        <a href="<%= item.href %>" class="pgms-nav-link <%= isActive ? 'active' : '' %>" title="<%= item.text %>">
+                            <i data-lucide="<%= item.icon %>"></i>
+                            <span class="pgms-sidebar-text flex-fill"><%= item.text %></span>
+                            <% if (item.badge && item.badge > 0) { %>
+                                <span class="badge rounded-pill bg-warning text-dark pgms-sidebar-badge"><%= item.badge %></span>
+                            <% } %>
+                        </a>
+                    <% } %>
                 <% }) %>
             <% }) %>
         </nav>
@@ -220,13 +230,23 @@
                 <% navGroups.forEach(group => { %>
                     <div class="pgms-nav-group-label"><%= group.label %></div>
                     <% group.items.forEach(item => { %>
-                        <a href="<%= item.href %>" class="pgms-nav-link <%= item.tab === currentTab ? 'active' : '' %>">
-                            <i data-lucide="<%= item.icon %>"></i>
-                            <span class="flex-fill"><%= item.text %></span>
-                            <% if (item.badge && item.badge > 0) { %>
-                                <span class="badge rounded-pill bg-warning text-dark"><%= item.badge %></span>
-                            <% } %>
-                        </a>
+                        <% if (item.disabled) { %>
+                            <a href="#" class="pgms-nav-link disabled" aria-disabled="true" tabindex="-1"
+                                style="opacity: 0.55; pointer-events: none; cursor: not-allowed;"
+                                onclick="return false;">
+                                <i data-lucide="<%= item.icon %>"></i>
+                                <span class="flex-fill"><%= item.text %></span>
+                                <span class="badge rounded-pill bg-secondary-subtle text-secondary" style="font-size: 0.65rem;">Coming Soon</span>
+                            </a>
+                        <% } else { %>
+                            <a href="<%= item.href %>" class="pgms-nav-link <%= item.tab === currentTab ? 'active' : '' %>">
+                                <i data-lucide="<%= item.icon %>"></i>
+                                <span class="flex-fill"><%= item.text %></span>
+                                <% if (item.badge && item.badge > 0) { %>
+                                    <span class="badge rounded-pill bg-warning text-dark"><%= item.badge %></span>
+                                <% } %>
+                            </a>
+                        <% } %>
                     <% }) %>
                 <% }) %>
             </div>
@@ -287,10 +307,6 @@
             </div>
 
             <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                <div class="d-none d-md-inline-flex">
-                    <%- include('./theme-toggle', { compactTheme: true }) %>
-                </div>
-
                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 d-none d-lg-inline-flex align-items-center gap-1">
                     <i data-lucide="shield-check" style="width:12px;height:12px;"></i><%= role %>
                 </span>
@@ -302,11 +318,6 @@
                         title="Register a new PG Owner">
                         <i data-lucide="building-2" style="width:15px;height:15px;"></i>
                         <span class="d-none d-sm-inline">+ Register PG</span>
-                    </a>
-                <% } else if (role === 'PgOwner' || role === 'PgManager') { %>
-                    <a href="<%= shellBasePath %>?tab=onboarding" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-medium">
-                        <i data-lucide="user-plus" style="width:15px;height:15px;"></i>
-                        <span class="d-none d-sm-inline">+ Onboard Guest</span>
                     </a>
                 <% } else if (role === 'Guest') { %>
                     <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-medium"
@@ -335,6 +346,7 @@
                             <li><a class="dropdown-item py-2" href="/guest?tab=profile"><i class="bi bi-person-badge me-2"></i>My Profile &amp; KYC</a></li>
                         <% } %>
                         <li><a class="dropdown-item py-2" href="/find-pg"><i class="bi bi-search me-2"></i>Public PG Directory</a></li>
+                        <li><button type="button" class="dropdown-item py-2" data-bs-toggle="modal" data-bs-target="#userSettingsModal"><i class="bi bi-gear me-2"></i>Settings</button></li>
                         <li><hr class="dropdown-divider my-1"></li>
                         <li>
                             <form method="POST" action="/logout" class="m-0">
@@ -350,3 +362,22 @@
 
         <main class="pgms-content">
             <%- include('./alerts') %>
+
+<!-- User Settings Modal (Theme Switcher) -->
+<div class="modal fade" id="userSettingsModal" tabindex="-1" aria-labelledby="userSettingsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold" id="userSettingsModalLabel"><i class="bi bi-gear me-2 text-primary"></i>Settings</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="small fw-semibold text-muted mb-2">Appearance Theme</div>
+                <div class="d-flex justify-content-between align-items-center gap-2 p-2 rounded-3 border" style="background: var(--bg-subtle);">
+                    <span class="small fw-medium">Mode</span>
+                    <%- include('./theme-toggle', { compactTheme: false }) %>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

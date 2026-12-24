@@ -484,6 +484,31 @@ public class GuestOnboardingService : IGuestOnboardingService
                 baseUrl,
                 cancellationToken);
 
+            try
+            {
+                _db.CommunicationLogs.Add(new CommunicationLog
+                {
+                    PgOwnerId = stay.PgOwnerId,
+                    PropertyId = stay.PropertyId,
+                    GuestId = guestUser.Id,
+                    GuestName = guestUser.FullName,
+                    RecipientPhone = exclResult.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(guestUser.Phone),
+                    TemplateName = exclResult.UsedTemplateFallback ? "exclusive_payment_request" : null,
+                    ExternalMessageId = exclResult.ExternalId,
+                    ErrorMessage = exclResult.Success ? null : exclResult.ErrorMessage,
+                    Type = CommunicationType.RentReminder,
+                    Channel = CommunicationChannel.WhatsApp,
+                    MessageBody = $"Payment request (INR {amountDue:0.##}) for {bed.Property.Name} ({roomBedLabel})",
+                    Status = exclResult.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    SentAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception logEx)
+            {
+                _logger.LogWarning(logEx, "Failed to persist ExclusivePaymentRequest CommunicationLog for Stay #{StayId}.", stay.Id);
+            }
+
             waResult = new WhatsAppDispatchResponseDto(
                 exclResult.Success,
                 exclResult.Simulated,
@@ -1813,7 +1838,12 @@ public class GuestOnboardingService : IGuestOnboardingService
                     {
                         PgOwnerId = invite.PgOwnerId,
                         PropertyId = invite.PropertyId,
-                        GuestId = invite.GuestStay?.GuestUserId ?? invite.CreatedByUserId ?? invite.PgOwnerId,
+                        GuestId = invite.GuestStay?.GuestUserId,
+                        GuestName = invite.GuestName,
+                        RecipientPhone = result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(invite.WhatsAppNumber),
+                        TemplateName = waOpts.WelcomeTemplateName,
+                        ExternalMessageId = result.ExternalId,
+                        ErrorMessage = result.Success ? null : result.ErrorMessage,
                         Type = CommunicationType.Welcome,
                         Channel = CommunicationChannel.WhatsApp,
                         MessageBody = $"[Template:{waOpts.WelcomeTemplateName}] Welcome {invite.GuestName} to {invite.Property.Name} ({roomOrBed ?? "Assigned Room"}) - {onboardUrl}",
@@ -1834,6 +1864,31 @@ public class GuestOnboardingService : IGuestOnboardingService
                     message,
                     allowTemplateFallback: true,
                     cancellationToken: cancellationToken);
+
+                try
+                {
+                    _db.CommunicationLogs.Add(new CommunicationLog
+                    {
+                        PgOwnerId = invite.PgOwnerId,
+                        PropertyId = invite.PropertyId,
+                        GuestId = invite.GuestStay?.GuestUserId,
+                        GuestName = invite.GuestName,
+                        RecipientPhone = result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(invite.WhatsAppNumber),
+                        TemplateName = result.UsedTemplateFallback ? waOpts.WelcomeTemplateName : null,
+                        ExternalMessageId = result.ExternalId,
+                        ErrorMessage = result.Success ? null : result.ErrorMessage,
+                        Type = CommunicationType.Welcome,
+                        Channel = CommunicationChannel.WhatsApp,
+                        MessageBody = message.Length > 1950 ? message[..1950] : message,
+                        Status = result.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                        SentAt = DateTime.UtcNow
+                    });
+                    await _db.SaveChangesAsync(cancellationToken);
+                }
+                catch (Exception logEx)
+                {
+                    _logger.LogWarning(logEx, "Failed to persist Self-Onboarding WhatsApp CommunicationLog for Invite #{InviteId}.", invite.Id);
+                }
             }
 
             return new WhatsAppDispatchResponseDto(

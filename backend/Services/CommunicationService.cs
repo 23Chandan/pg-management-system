@@ -209,6 +209,15 @@ public class CommunicationService : ICommunicationService
                     PgOwnerId = invoice.PgOwnerId,
                     PropertyId = invoice.PropertyId,
                     GuestId = guest.Id,
+                    GuestName = guest.FullName,
+                    RecipientPhone = channel == CommunicationChannel.WhatsApp
+                        ? (result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(guest.Phone))
+                        : guest.Email,
+                    TemplateName = channel == CommunicationChannel.WhatsApp && !_whatsAppOptions.CurrentValue.IsWaLinkProvider
+                        ? (_whatsAppOptions.CurrentValue.Templates?.RentPaymentReminder ?? _whatsAppOptions.CurrentValue.RentReminderTemplateName)
+                        : null,
+                    ExternalMessageId = result.ExternalId,
+                    ErrorMessage = result.Success ? null : result.ErrorMessage,
                     Type = CommunicationType.RentReminder,
                     Channel = channel,
                     MessageBody = logBody,
@@ -413,6 +422,12 @@ public class CommunicationService : ICommunicationService
                     PgOwnerId = target.OwnerId,
                     PropertyId = target.PropertyId,
                     GuestId = target.Guest.Id,
+                    GuestName = target.Guest.FullName,
+                    RecipientPhone = channel == CommunicationChannel.WhatsApp
+                        ? (result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(target.Guest.Phone))
+                        : target.Guest.Email,
+                    ExternalMessageId = result.ExternalId,
+                    ErrorMessage = result.Success ? null : result.ErrorMessage,
                     Type = CommunicationType.FestivalBroadcast,
                     Channel = channel,
                     MessageBody = renderedMessage,

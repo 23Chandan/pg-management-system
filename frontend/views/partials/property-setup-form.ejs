@@ -119,16 +119,13 @@
                     <div class="invalid-feedback">Address is required.</div>
                 </div>
 
-                <div class="col-md-6">
+                <div class="col-12">
                     <label class="form-label small fw-semibold mb-1" for="propCity">City</label>
                     <input id="propCity" type="text" name="city" class="form-control form-control-sm" maxlength="100"
                         value="<%= isEdit ? property.city : '' %>" placeholder="e.g. Bengaluru" />
-                </div>
-
-                <div class="col-md-6">
-                    <label class="form-label small fw-semibold mb-1" for="propCode">QR Code Slug (optional)</label>
-                    <input id="propCode" type="text" name="propertyCode" class="form-control form-control-sm" maxlength="32"
-                        value="<%= isEdit ? property.propertyCode : '' %>" placeholder="Auto if blank" />
+                    <% if (isEdit && property.propertyCode) { %>
+                        <input type="hidden" name="propertyCode" value="<%= property.propertyCode %>" />
+                    <% } %>
                 </div>
 
                 <div class="col-6">
@@ -145,58 +142,6 @@
 
                 <div class="col-12">
                     <div id="propMapPreview" class="rounded-3 border overflow-hidden d-none" style="height: 180px; background: var(--bg-subtle);"></div>
-                </div>
-
-                <div class="col-12">
-                    <button type="button"
-                        id="advancedPropToggleBtn"
-                        class="btn btn-sm btn-outline-secondary w-100 d-flex align-items-center justify-content-between fw-semibold"
-                        aria-expanded="false"
-                        aria-controls="advancedPropFields">
-                        <span><i class="bi bi-sliders me-2"></i>Cashfree, Tax &amp; House Rules (Optional)</span>
-                        <i class="bi bi-chevron-down" id="advancedPropToggleIcon" style="transition: transform 0.2s ease;"></i>
-                    </button>
-                    <div class="mt-2 d-none" id="advancedPropFields">
-                        <div class="row g-2 pt-2 border-top">
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold mb-1" for="propHouseRules">House Rules (shown to self-onboarding guests)</label>
-                                <textarea id="propHouseRules" name="houseRules" rows="3" class="form-control form-control-sm" maxlength="4000"
-                                    placeholder="Leave blank for default PG house rules (rent due date, quiet hours, ID policy)..."><%= isEdit ? (property.houseRules || '') : '' %></textarea>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1" for="propCfAppId">Cashfree App ID</label>
-                                <input id="propCfAppId" type="text" name="cashfreeAppId" class="form-control form-control-sm" maxlength="100"
-                                    placeholder="<%= isEdit && property.hasCashfreeCredentials ? 'Configured (enter to rotate)' : 'Per-PG App ID' %>" />
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1" for="propCfSecret">Cashfree Secret Key</label>
-                                <input id="propCfSecret" type="password" name="cashfreeSecretKey" class="form-control form-control-sm" maxlength="200"
-                                    placeholder="<%= isEdit && property.hasCashfreeCredentials ? 'Configured (enter to rotate)' : 'Per-PG Secret Key' %>" autocomplete="off" />
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold mb-1" for="propCfWebhook">Cashfree Webhook Secret</label>
-                                <input id="propCfWebhook" type="password" name="cashfreeWebhookSecret" class="form-control form-control-sm" maxlength="200"
-                                    placeholder="Optional per-PG webhook signing secret" autocomplete="off" />
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold mb-1" for="propGstin">GSTIN</label>
-                                <input id="propGstin" type="text" name="gstin" class="form-control form-control-sm" maxlength="20"
-                                    value="<%= isEdit ? (property.gstin || '') : '' %>" placeholder="29ABCDE1234F1Z5" />
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1" for="propRzpKey">Razorpay Key ID</label>
-                                <input id="propRzpKey" type="text" name="razorpayKeyId" class="form-control form-control-sm" placeholder="Optional" />
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1" for="propRzpSecret">Razorpay Secret</label>
-                                <input id="propRzpSecret" type="password" name="razorpayKeySecret" class="form-control form-control-sm" placeholder="Optional" autocomplete="off" />
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold mb-1" for="propRzpWebhook">Razorpay Webhook Secret</label>
-                                <input id="propRzpWebhook" type="password" name="razorpayWebhookSecret" class="form-control form-control-sm" placeholder="Optional per-PG Razorpay webhook secret" autocomplete="off" />
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>

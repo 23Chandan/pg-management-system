@@ -72,7 +72,8 @@ public enum CommunicationType
     Notice,
     BirthdayWish,
     FestivalBroadcast,
-    General
+    General,
+    Test
 }
 
 public enum CommunicationChannel
@@ -87,6 +88,8 @@ public enum CommunicationStatus
 {
     Queued,
     Sent,
+    Delivered,
+    Read,
     Failed
 }
 
