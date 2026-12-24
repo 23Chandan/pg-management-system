@@ -98,7 +98,21 @@
                 <% if (pendingUpiList.length === 0) { %>
                     <tr><td colspan="7" class="text-center text-muted py-3">No pending UPI receipts awaiting approval.</td></tr>
                 <% } else { %>
-                    <% pendingUpiList.forEach(p => { %>
+                    <% pendingUpiList.forEach(p => {
+                        const srcType = p.sourceType || 'PaymentTransaction';
+                        const isWaScreenshot = p.hasDbScreenshot || srcType === 'OnboardingPayment' || p.verificationStatus === 'ScreenshotReceived';
+                        const proofSrc = p.hasDbScreenshot
+                            ? `/api/payments/${p.id}/screenshot?sourceType=${encodeURIComponent(srcType)}`
+                            : (p.proofScreenshotUrl
+                                ? (/^https?:\/\//i.test(p.proofScreenshotUrl) ? p.proofScreenshotUrl : `/ops/payments/${p.id}/proof`)
+                                : '');
+                        const approveAction = isWaScreenshot
+                            ? `/ops/payments/${p.id}/verify-screenshot`
+                            : `/ops/invoices/payments/${p.id}/approve`;
+                        const rejectAction = isWaScreenshot
+                            ? `/ops/payments/${p.id}/reject-screenshot`
+                            : `/ops/invoices/payments/${p.id}/reject`;
+                    %>
                         <tr>
                             <td><strong><%= p.guestName %></strong><div class="text-muted"><%= p.guestPhone %></div></td>
                             <td><%= p.propertyName %><div class="text-muted">Room <%= p.roomNumber %> · <%= p.bedLabel %></div></td>
@@ -106,26 +120,36 @@
                             <td class="fw-bold text-primary">INR <%= Number(p.amount).toFixed(2) %></td>
                             <td><code><%= p.gatewayPaymentId || '-' %></code></td>
                             <td>
-                                <% if (p.proofScreenshotUrl) {
-                                    const proofHref = /^https?:\/\//i.test(p.proofScreenshotUrl) ? p.proofScreenshotUrl : `/ops/payments/${p.id}/proof`;
-                                %>
-                                    <a href="<%= proofHref %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-info btn-sm">
-                                        <i class="bi bi-image me-1"></i>View Proof
-                                    </a>
+                                <% if (proofSrc) { %>
+                                    <button type="button"
+                                        class="btn btn-outline-info btn-sm p-1 d-inline-flex align-items-center gap-2"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#upiProofLightboxModal"
+                                        data-proof-src="<%= proofSrc %>"
+                                        data-proof-guest="<%= p.guestName %>"
+                                        data-proof-amount="INR <%= Number(p.amount).toFixed(2) %>">
+                                        <img src="<%= proofSrc %>" alt="Proof" class="rounded" style="width: 34px; height: 34px; object-fit: cover;" />
+                                        <span>Preview</span>
+                                    </button>
                                 <% } else { %>
                                     <span class="text-muted">No image</span>
                                 <% } %>
                             </td>
                             <td class="text-end">
                                 <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
-                                    <form method="POST" action="/ops/invoices/payments/<%= p.id %>/approve" class="m-0">
-                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                        <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-check-circle me-1"></i>Approve</button>
+                                    <form method="POST" action="<%= approveAction %>" class="d-inline-flex gap-1 m-0">
+                                        <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
+                                        <input type="hidden" name="sourceType" value="<%= srcType %>" />
+                                        <% if (isWaScreenshot) { %>
+                                            <input type="text" name="utrReference" class="form-control form-control-sm" style="width: 115px;" value="<%= p.gatewayPaymentId || '' %>" placeholder="UTR (opt)" />
+                                        <% } %>
+                                        <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-check-circle me-1"></i>Approve &amp; Mark Paid</button>
                                     </form>
-                                    <form method="POST" action="/ops/invoices/payments/<%= p.id %>/reject" class="d-inline-flex gap-1 m-0">
-                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                        <input type="text" name="rejectionReason" class="form-control form-control-sm" style="width: 130px;" placeholder="Reason (opt)" />
-                                        <button type="submit" class="btn btn-outline-danger btn-sm">Reject</button>
+                                    <form method="POST" action="<%= rejectAction %>" class="d-inline-flex gap-1 m-0">
+                                        <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
+                                        <input type="hidden" name="sourceType" value="<%= srcType %>" />
+                                        <input type="text" name="<%= isWaScreenshot ? 'reason' : 'rejectionReason' %>" class="form-control form-control-sm" style="width: 120px;" placeholder="Reason (opt)" />
+                                        <button type="submit" class="btn btn-outline-danger btn-sm">Reject / Request Again</button>
                                     </form>
                                 </div>
                             </td>
@@ -136,6 +160,31 @@
         </table>
     </div>
 </div>
+
+<!-- UPI Proof Lightbox Modal -->
+<div class="modal fade" id="upiProofLightboxModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold"><i class="bi bi-image me-2 text-primary"></i>Payment Screenshot · <span id="upiLightboxTitle">-</span></h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center">
+                <img id="upiLightboxImg" src="" alt="Payment Proof" class="img-fluid rounded border" style="max-height: 75vh; object-fit: contain;" />
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+document.getElementById('upiProofLightboxModal')?.addEventListener('show.bs.modal', function (e) {
+    const btn = e.relatedTarget;
+    if (!btn) return;
+    const img = document.getElementById('upiLightboxImg');
+    const title = document.getElementById('upiLightboxTitle');
+    if (img) img.src = btn.getAttribute('data-proof-src') || '';
+    if (title) title.textContent = `${btn.getAttribute('data-proof-guest') || ''} (${btn.getAttribute('data-proof-amount') || ''})`;
+});
+</script>
 
 <!-- 3. Maintenance Complaints -->
 <div class="row g-4 mb-4">

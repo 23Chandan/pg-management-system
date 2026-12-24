@@ -94,7 +94,11 @@ public record PendingPaymentApprovalDto(
     string? GatewayPaymentId,
     string? ProofScreenshotUrl,
     PaymentApprovalStatus ApprovalStatus,
-    DateTime PaidAt);
+    DateTime PaidAt,
+    string SourceType = "PaymentTransaction",
+    string VerificationStatus = "PendingApproval",
+    string? ScreenshotImageUrl = null,
+    bool HasDbScreenshot = false);
 
 public record RentInvoiceDto(
     int Id,

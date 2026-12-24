@@ -1,5 +1,19 @@
 # Changelog
 
+## [End-to-End DB Screenshot Storage, Self-Onboarding Routing & Auto Receipt PDF] - 2026-12-24
+### Added & Fixed
+- **Persistent DB Screenshot Storage (`PaymentTransaction.cs`, `OnboardingPayment.cs`, `AppDbContext.cs`, `AddDbScreenshotStorageAndPhoneNormalization`, `PaymentsController.cs`, `frontend/server.js`):**
+  - Added `ScreenshotImageData` (`byte[]?`), `ScreenshotContentType` (`string?`), and `GuestPhoneNormalized` (`string?`, last 10 digits) on `PaymentTransaction` and `OnboardingPayment`.
+  - Updated `POST /api/webhooks/whatsapp` to store incoming WhatsApp payment screenshots directly in PostgreSQL (zero `/app/wwwroot` disk writes) and match `OnboardingPayments` / `RentInvoices` by last 10 digits.
+  - Added `[Authorize] GET /api/payments/{id}/screenshot` and proxied `GET /api/payments/:id/screenshot` in `frontend/server.js`.
+- **Self-Onboarding WhatsApp Routing & Meta Media API Upload (`WhatsAppNotificationService.cs`, `GuestOnboardingService.cs`):**
+  - Added `UploadMediaAsync` (`POST /{PhoneNumberId}/media`) so `SendExclusivePaymentRequestAsync` uploads `UpiQrImageData` directly to Meta and attaches `media_id` to `pg_upi_qr_verification_request` (falling back to URL if needed).
+  - Updated `CompleteSelfOnboardingAsync` to dispatch `pg_upi_qr_verification_request` (when `EnableCashfree == false`) or `pg_gateway_payment_link` (when `EnableCashfree == true`) non-blockingly.
+- **Pending UPI Receipt Approvals & Auto `pg_payment_receipt_pdf` (`InvoicesController.cs`, `community-section.ejs`, `PaymentsController.cs`, `InvoiceReceiptService.cs`):**
+  - Updated `GET /api/invoices/pending-approvals` to include both `PaymentTransactions` and `OnboardingPayments` (`ScreenshotReceived`).
+  - Updated `community-section.ejs` with screenshot thumbnail preview + `#upiProofLightboxModal` lightbox, optional `UTR / Ref`, **`Approve & Mark Paid`**, and **`Reject / Request Again`**.
+  - Added `SendPaymentReceiptPdfTemplateAsync` (`pg_payment_receipt_pdf`, `{{1}}–{{7}}`) in `WhatsAppNotificationService.cs`, wired into `InvoiceReceiptService.TrySendPaymentReceiptAsync`, and ensured `VerifyScreenshot` activates stays/beds and marks linked `GuestOnboardingInvites` as `Active`.
+
 ## [DB-Backed UPI QR Storage & Render Dockerfile Permissions] - 2026-12-24
 ### Fixed
 - **Permanent DB Storage for UPI QR Codes (`PropertyPaymentSettings.cs`, `AppDbContext.cs`, `AddPropertyUpiQrBinaryStorage`, `PropertyPaymentSettingsController.cs`, `frontend/server.js`):**

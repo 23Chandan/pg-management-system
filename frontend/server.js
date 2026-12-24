@@ -140,6 +140,37 @@ app.get('/health', (req, res) => {
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use(cookieParser());
+app.get('/api/payments/:id/screenshot', async (req, res) => {
+    const axios = require('axios');
+    const { API_BASE_URL } = require('./services/apiClient');
+    const paymentId = Number(req.params.id);
+    if (!Number.isInteger(paymentId) || paymentId <= 0) {
+        return res.status(400).end();
+    }
+    const token = req.cookies?.pgms_token;
+    if (!token) {
+        return res.status(401).end();
+    }
+    const headers = { Authorization: `Bearer ${token}` };
+    if (req.cookies?.pgms_admin_owner_id) {
+        headers['X-Owner-Id'] = String(req.cookies.pgms_admin_owner_id);
+    }
+    const sourceType = req.query.sourceType ? `?sourceType=${encodeURIComponent(String(req.query.sourceType))}` : '';
+    try {
+        const upstream = await axios.get(`${API_BASE_URL}/api/payments/${paymentId}/screenshot${sourceType}`, {
+            headers,
+            responseType: 'stream',
+            timeout: 15000
+        });
+        if (upstream.headers['content-type']) {
+            res.setHeader('Content-Type', upstream.headers['content-type']);
+        }
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        upstream.data.pipe(res);
+    } catch (err) {
+        res.status(err.response?.status || 404).end();
+    }
+});
 app.get('/api/properties/:propertyId/payment-settings/qr', async (req, res) => {
     const axios = require('axios');
     const { API_BASE_URL } = require('./services/apiClient');

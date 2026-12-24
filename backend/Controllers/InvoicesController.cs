@@ -1075,7 +1075,7 @@ public class InvoicesController : ControllerBase
                 .ThenInclude(i => i.Stay)
                     .ThenInclude(s => s.Bed)
                         .ThenInclude(b => b!.Unit)
-            .Where(pt => pt.ApprovalStatus == PaymentApprovalStatus.PendingApproval);
+            .Where(pt => pt.ApprovalStatus == PaymentApprovalStatus.PendingApproval || pt.VerificationStatus == "ScreenshotReceived");
 
         if (propertyId.HasValue)
         {
@@ -1086,24 +1086,77 @@ public class InvoicesController : ControllerBase
             .OrderByDescending(pt => pt.PaidAt)
             .ToListAsync();
 
-        var result = pending.Select(pt => new PendingPaymentApprovalDto(
-            pt.Id,
-            pt.PropertyId,
-            pt.Property.Name,
-            pt.InvoiceId,
-            pt.Invoice.BillingMonth,
-            pt.Invoice.Stay.GuestUserId,
-            pt.Invoice.Stay.GuestUser.FullName,
-            pt.Invoice.Stay.GuestUser.Phone,
-            pt.Invoice.Stay.Bed?.Unit.Name ?? "-",
-            pt.Invoice.Stay.Bed?.BedLabel ?? "Unassigned",
-            pt.Amount,
-            pt.GatewayPaymentId,
-            pt.ProofScreenshotUrl,
-            pt.ApprovalStatus,
-            pt.PaidAt)).ToList();
+        var result = pending.Select(pt =>
+        {
+            var hasDb = pt.ScreenshotImageData is { Length: > 0 };
+            var url = hasDb
+                ? $"/api/payments/{pt.Id}/screenshot?sourceType=PaymentTransaction"
+                : (pt.ScreenshotImageUrl ?? pt.ProofScreenshotUrl);
+            return new PendingPaymentApprovalDto(
+                pt.Id,
+                pt.PropertyId,
+                pt.Property.Name,
+                pt.InvoiceId,
+                pt.Invoice.BillingMonth,
+                pt.Invoice.Stay.GuestUserId,
+                pt.Invoice.Stay.GuestUser.FullName,
+                pt.Invoice.Stay.GuestUser.Phone,
+                pt.Invoice.Stay.Bed?.Unit.Name ?? "-",
+                pt.Invoice.Stay.Bed?.BedLabel ?? "Unassigned",
+                pt.Amount,
+                pt.UtrReference ?? pt.GatewayPaymentId,
+                url,
+                pt.ApprovalStatus,
+                pt.PaidAt,
+                "PaymentTransaction",
+                pt.VerificationStatus,
+                url,
+                hasDb);
+        }).ToList();
 
-        return Ok(result);
+        var opQuery = _db.OnboardingPayments
+            .AsNoTracking()
+            .Include(op => op.Property)
+            .Where(op => op.VerificationStatus == "ScreenshotReceived" && op.PaymentStatus == OnboardingPaymentStatus.Pending);
+
+        if (propertyId.HasValue)
+        {
+            opQuery = opQuery.Where(op => op.PropertyId == propertyId.Value);
+        }
+
+        var pendingOps = await opQuery
+            .OrderByDescending(op => op.ScreenshotReceivedAt ?? op.CreatedAt)
+            .ToListAsync();
+
+        foreach (var op in pendingOps)
+        {
+            var hasDb = op.ScreenshotImageData is { Length: > 0 };
+            var url = hasDb
+                ? $"/api/payments/{op.Id}/screenshot?sourceType=OnboardingPayment"
+                : op.ScreenshotImageUrl;
+            result.Add(new PendingPaymentApprovalDto(
+                op.Id,
+                op.PropertyId,
+                op.Property?.Name ?? "PG Property",
+                0,
+                op.PaymentType == OnboardingPaymentType.AdvanceBooking ? "Advance Booking" : "Self-Onboarding",
+                op.GuestUserId ?? 0,
+                op.GuestName,
+                op.GuestPhone,
+                op.RoomNumber ?? "-",
+                op.BedLabel ?? "Unassigned",
+                op.Amount,
+                op.UtrReference ?? op.TransactionId,
+                url,
+                PaymentApprovalStatus.PendingApproval,
+                op.ScreenshotReceivedAt?.UtcDateTime ?? op.CreatedAt,
+                "OnboardingPayment",
+                op.VerificationStatus,
+                url,
+                hasDb));
+        }
+
+        return Ok(result.OrderByDescending(r => r.PaidAt).ToList());
     }
 
     [HttpPost("payments/{paymentId:int}/approve")]

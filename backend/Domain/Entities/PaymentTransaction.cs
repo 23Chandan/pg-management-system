@@ -17,8 +17,11 @@ public class PaymentTransaction : ITenantEntity
     public DateTime PaidAt { get; set; } = DateTime.UtcNow;
     public string? ProofScreenshotUrl { get; set; }
     public string? ScreenshotImageUrl { get; set; }
+    public byte[]? ScreenshotImageData { get; set; }
+    public string? ScreenshotContentType { get; set; }
     public DateTimeOffset? ScreenshotReceivedAt { get; set; }
     public string? UtrReference { get; set; }
+    public string? GuestPhoneNormalized { get; set; }
     public PaymentApprovalStatus ApprovalStatus { get; set; } = PaymentApprovalStatus.Approved;
     public string? RejectionReason { get; set; }
     public int? ReviewedByUserId { get; set; }
