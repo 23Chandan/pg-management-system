@@ -195,7 +195,9 @@ public class ExpensesController : ControllerBase
             var endUtc = DateTime.SpecifyKind(endDate.Value.ToDateTime(TimeOnly.MaxValue), DateTimeKind.Utc);
             rentTxQuery = rentTxQuery.Where(pt => pt.PaidAt >= startUtc && pt.PaidAt <= endUtc);
         }
-        var rentTransactions = await rentTxQuery.ToListAsync();
+        var rentTransactions = await rentTxQuery
+            .Select(pt => new { pt.PropertyId, pt.Amount })
+            .ToListAsync();
 
         // 2. Paid onboarding payments
         var onboardingQuery = _db.OnboardingPayments
@@ -211,7 +213,9 @@ public class ExpensesController : ControllerBase
             var endUtc = DateTime.SpecifyKind(endDate.Value.ToDateTime(TimeOnly.MaxValue), DateTimeKind.Utc);
             onboardingQuery = onboardingQuery.Where(op => (op.PaidDate ?? op.CreatedAt) >= startUtc && (op.PaidDate ?? op.CreatedAt) <= endUtc);
         }
-        var onboardingPayments = await onboardingQuery.ToListAsync();
+        var onboardingPayments = await onboardingQuery
+            .Select(op => new { op.PropertyId, op.Amount })
+            .ToListAsync();
 
         // 3. Property Expenses
         var expenseQuery = _db.PropertyExpenses.AsNoTracking().AsQueryable();
@@ -223,7 +227,9 @@ public class ExpensesController : ControllerBase
         {
             expenseQuery = expenseQuery.Where(e => e.ExpenseDate >= startDate.Value && e.ExpenseDate <= endDate.Value);
         }
-        var expenses = await expenseQuery.ToListAsync();
+        var expenses = await expenseQuery
+            .Select(e => new { e.PropertyId, e.Category, e.Amount })
+            .ToListAsync();
 
         // 4. Staff Salary Payments
         var salaryQuery = _db.StaffSalaryPayments.AsNoTracking().AsQueryable();
@@ -235,7 +241,9 @@ public class ExpensesController : ControllerBase
         {
             salaryQuery = salaryQuery.Where(sp => sp.Month == normalizedMonth);
         }
-        var salaryPayments = await salaryQuery.ToListAsync();
+        var salaryPayments = await salaryQuery
+            .Select(sp => new { sp.PropertyId, sp.AmountPaid })
+            .ToListAsync();
 
         var rentRevenue = rentTransactions.Sum(pt => pt.Amount);
         var onboardingRevenue = onboardingPayments.Sum(op => op.Amount);

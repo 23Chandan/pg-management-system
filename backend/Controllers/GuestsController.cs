@@ -185,9 +185,9 @@ public class GuestsController : ControllerBase
 
         var stayIds = orderedStays.Select(s => s.Id).ToList();
 
-        var invoices = stayIds.Count == 0
-            ? new List<RentInvoiceDto>()
-            : (await _db.RentInvoices
+        var rawInvoices = stayIds.Count == 0
+            ? new List<PgManagement.Api.Domain.Entities.RentInvoice>()
+            : await _db.RentInvoices
                 .AsNoTracking()
                 .Include(i => i.Property)
                 .Include(i => i.Stay)
@@ -195,22 +195,35 @@ public class GuestsController : ControllerBase
                 .Include(i => i.Stay)
                     .ThenInclude(s => s.Bed)
                         .ThenInclude(b => b!.Unit)
-                .Include(i => i.PaymentTransactions)
                 .Where(i => stayIds.Contains(i.StayId))
                 .OrderByDescending(i => i.BillingMonth)
                 .ThenByDescending(i => i.Id)
-                .ToListAsync())
-                .Select(DomainMappers.ToRentInvoiceDto)
-                .ToList();
+                .ToListAsync();
 
-        var onboardingPayments = (await _db.OnboardingPayments
+        var invoiceIds = rawInvoices.Select(i => i.Id).ToList();
+        var txLookup = invoiceIds.Count == 0
+            ? new Dictionary<int, List<PaymentTransactionDto>>()
+            : (await _db.PaymentTransactions
+                .AsNoTracking()
+                .Where(pt => invoiceIds.Contains(pt.InvoiceId))
+                .OrderByDescending(pt => pt.PaidAt)
+                .Select(DomainMappers.PaymentTransactionProjection)
+                .ToListAsync())
+                .GroupBy(pt => pt.InvoiceId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+        var invoices = rawInvoices
+            .Select(i => DomainMappers.ToRentInvoiceDto(
+                i,
+                txLookup.TryGetValue(i.Id, out var txs) ? txs : new List<PaymentTransactionDto>()))
+            .ToList();
+
+        var onboardingPayments = await _db.OnboardingPayments
             .AsNoTracking()
-            .Include(p => p.Property)
             .Where(p => p.GuestUserId == guest.Id || (p.GuestStayId.HasValue && stayIds.Contains(p.GuestStayId.Value)))
             .OrderByDescending(p => p.CreatedAt)
-            .ToListAsync())
-            .Select(DomainMappers.ToOnboardingPaymentDto)
-            .ToList();
+            .Select(DomainMappers.OnboardingPaymentProjection)
+            .ToListAsync();
 
         var communications = (await _db.CommunicationLogs
             .AsNoTracking()

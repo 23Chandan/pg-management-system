@@ -52,11 +52,23 @@ router.get('/property-images/:imageId', async (req, res) => {
     }
     try {
         const api = createApiClient();
+        const headers = {};
+        if (req.headers['if-none-match']) {
+            headers['If-None-Match'] = req.headers['if-none-match'];
+        }
         const response = await api.get(`/api/public/property-images/${imageId}`, {
-            responseType: 'arraybuffer'
+            headers,
+            responseType: 'arraybuffer',
+            validateStatus: (s) => (s >= 200 && s < 300) || s === 304
         });
+        if (response.headers['etag']) {
+            res.set('ETag', response.headers['etag']);
+        }
+        res.set('Cache-Control', response.headers['cache-control'] || 'public, max-age=604800, immutable');
+        if (response.status === 304) {
+            return res.status(304).end();
+        }
         res.set('Content-Type', response.headers['content-type'] || 'image/jpeg');
-        res.set('Cache-Control', 'public, max-age=86400');
         return res.send(Buffer.from(response.data));
     } catch {
         return res.status(404).end();

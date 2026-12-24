@@ -56,11 +56,24 @@ public class PublicController : ControllerBase
             .Include(p => p.Units)
                 .ThenInclude(u => u.Beds)
             .Include(p => p.FoodMenus)
-            .Include(p => p.Images)
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
             .OrderBy(p => p.Name)
             .ToListAsync();
+
+        var propIds = properties.Select(p => p.Id).ToList();
+        var publicImageLookup = propIds.Count == 0
+            ? new Dictionary<int, List<int>>()
+            : (await _db.PropertyImages
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(i => propIds.Contains(i.PropertyId))
+                .OrderBy(i => i.SortOrder)
+                .ThenBy(i => i.Id)
+                .Select(i => new { i.PropertyId, i.Id })
+                .ToListAsync())
+                .GroupBy(i => i.PropertyId)
+                .ToDictionary(g => g.Key, g => g.Select(i => i.Id).ToList());
 
         if (!string.IsNullOrWhiteSpace(city))
         {
@@ -125,8 +138,8 @@ public class PublicController : ControllerBase
                 .Select(m => new PublicFoodMenuItemDto(m.DayOfWeek.ToString(), m.Breakfast, m.Lunch, m.Dinner))
                 .ToList();
 
-            var orderedImages = p.Images.OrderBy(i => i.SortOrder).ThenBy(i => i.Id).ToList();
-            var coverUrl = orderedImages.Count > 0 ? $"/property-images/{orderedImages[0].Id}" : null;
+            var orderedImageIds = publicImageLookup.TryGetValue(p.Id, out var imgIds) ? imgIds : new List<int>();
+            var coverUrl = orderedImageIds.Count > 0 ? $"/property-images/{orderedImageIds[0]}" : null;
 
             var amenityNames = p.PropertyAmenities
                 .Where(pa => pa.Amenity != null && !string.IsNullOrWhiteSpace(pa.Amenity.Name))
@@ -147,7 +160,7 @@ public class PublicController : ControllerBase
                 sharingOptions,
                 menuPreview,
                 coverUrl,
-                orderedImages.Count,
+                orderedImageIds.Count,
                 string.IsNullOrWhiteSpace(p.PgType) ? "Co-living" : p.PgType,
                 amenityNames,
                 "Partner"));
@@ -159,18 +172,46 @@ public class PublicController : ControllerBase
     [HttpGet("property-images/{imageId:int}")]
     public async Task<IActionResult> GetPropertyImage(int imageId)
     {
-        var image = await _db.PropertyImages
+        var meta = await _db.PropertyImages
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == imageId);
+            .Where(i => i.Id == imageId)
+            .Select(i => new
+            {
+                i.Id,
+                i.ContentType,
+                i.CreatedAt,
+                HasData = i.ImageData != null && i.ImageData.Length > 0
+            })
+            .FirstOrDefaultAsync();
 
-        if (image is null || image.ImageData.Length == 0)
+        if (meta is null || !meta.HasData)
         {
             return NotFound();
         }
 
-        Response.Headers.CacheControl = "public, max-age=86400";
-        return File(image.ImageData, image.ContentType);
+        var etag = $"\"propimg-{meta.Id}-{meta.CreatedAt.Ticks}\"";
+        Response.Headers.CacheControl = "public, max-age=604800, immutable";
+        Response.Headers.ETag = etag;
+
+        if (Request.Headers.IfNoneMatch.Any(v => string.Equals(v?.Trim(), etag, StringComparison.Ordinal)))
+        {
+            return StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        var imageData = await _db.PropertyImages
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(i => i.Id == imageId)
+            .Select(i => i.ImageData)
+            .FirstOrDefaultAsync();
+
+        if (imageData is null || imageData.Length == 0)
+        {
+            return NotFound();
+        }
+
+        return File(imageData, meta.ContentType);
     }
 
     [HttpGet("pgs/{propertyCode}")]
@@ -185,7 +226,6 @@ public class PublicController : ControllerBase
             .Include(p => p.Units)
                 .ThenInclude(u => u.Beds)
             .Include(p => p.FoodMenus)
-            .Include(p => p.Images)
             .FirstOrDefaultAsync(p => p.PropertyCode.ToUpper() == code);
 
         if (property is null)
@@ -228,8 +268,15 @@ public class PublicController : ControllerBase
             .Select(m => new PublicFoodMenuItemDto(m.DayOfWeek.ToString(), m.Breakfast, m.Lunch, m.Dinner))
             .ToList();
 
-        var orderedImages = property.Images.OrderBy(i => i.SortOrder).ThenBy(i => i.Id).ToList();
-        var coverUrl = orderedImages.Count > 0 ? $"/property-images/{orderedImages[0].Id}" : null;
+        var orderedImageIds = await _db.PropertyImages
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(i => i.PropertyId == property.Id)
+            .OrderBy(i => i.SortOrder)
+            .ThenBy(i => i.Id)
+            .Select(i => i.Id)
+            .ToListAsync();
+        var coverUrl = orderedImageIds.Count > 0 ? $"/property-images/{orderedImageIds[0]}" : null;
 
         return Ok(new PublicPgDetailDto(
             property.Id,
@@ -242,7 +289,7 @@ public class PublicController : ControllerBase
             sharingOptions,
             menu,
             coverUrl,
-            orderedImages.Count));
+            orderedImageIds.Count));
     }
 
     [HttpPost("join/{propertyCode}")]

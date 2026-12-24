@@ -223,22 +223,48 @@ public class PropertyPaymentSettingsController : ControllerBase
 
     [HttpGet("qr")]
     [AllowAnonymous]
-    [ResponseCache(Duration = 3600, Location = ResponseCacheLocation.Any)]
     public async Task<IActionResult> GetQr(int propertyId, CancellationToken ct)
     {
-        var settings = await _db.PropertyPaymentSettings
+        var meta = await _db.PropertyPaymentSettings
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(s => s.PropertyId == propertyId)
-            .Select(s => new { s.UpiQrImageData, s.UpiQrContentType })
+            .Select(s => new
+            {
+                s.Id,
+                s.UpdatedAt,
+                s.UpiQrContentType,
+                HasQr = s.UpiQrImageData != null && s.UpiQrImageData.Length > 0
+            })
             .FirstOrDefaultAsync(ct);
 
-        if (settings?.UpiQrImageData is null || settings.UpiQrImageData.Length == 0)
+        if (meta is null || !meta.HasQr)
         {
             return NotFound();
         }
 
-        return File(settings.UpiQrImageData, settings.UpiQrContentType ?? "image/png");
+        var etag = $"\"qr-{meta.Id}-{meta.UpdatedAt.Ticks}\"";
+        Response.Headers.CacheControl = "public, max-age=86400";
+        Response.Headers.ETag = etag;
+
+        if (Request.Headers.IfNoneMatch.Any(v => string.Equals(v?.Trim(), etag, StringComparison.Ordinal)))
+        {
+            return StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        var imageData = await _db.PropertyPaymentSettings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.PropertyId == propertyId)
+            .Select(s => s.UpiQrImageData)
+            .FirstOrDefaultAsync(ct);
+
+        if (imageData is null || imageData.Length == 0)
+        {
+            return NotFound();
+        }
+
+        return File(imageData, meta.UpiQrContentType ?? "image/png");
     }
 
     public static PropertyPaymentSettingsDto ToDto(PgProperty property, PropertyPaymentSettings? settings) =>

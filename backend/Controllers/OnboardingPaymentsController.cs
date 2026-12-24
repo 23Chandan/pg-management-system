@@ -70,9 +70,11 @@ public class OnboardingPaymentsController : ControllerBase
 
         var payments = await query
             .OrderByDescending(op => op.CreatedAt)
+            .Take(200)
+            .Select(DomainMappers.OnboardingPaymentProjection)
             .ToListAsync();
 
-        return Ok(payments.Select(DomainMappers.ToOnboardingPaymentDto).ToList());
+        return Ok(payments);
     }
 
     [HttpGet("my")]
@@ -94,8 +96,9 @@ public class OnboardingPaymentsController : ControllerBase
 
         var candidates = await _db.OnboardingPayments
             .AsNoTracking()
-            .Include(op => op.Property)
             .OrderByDescending(op => op.CreatedAt)
+            .Take(200)
+            .Select(DomainMappers.OnboardingPaymentProjection)
             .ToListAsync();
 
         var matched = candidates
@@ -105,7 +108,6 @@ public class OnboardingPaymentsController : ControllerBase
                  string.Equals(op.GuestEmail.Trim(), guestEmailLower, StringComparison.OrdinalIgnoreCase)) ||
                 (!string.IsNullOrEmpty(normalizedGuestDigits) &&
                  NormalizeLastTenDigits(op.GuestPhone) == normalizedGuestDigits))
-            .Select(DomainMappers.ToOnboardingPaymentDto)
             .ToList();
 
         return Ok(matched);
@@ -114,22 +116,37 @@ public class OnboardingPaymentsController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<OnboardingPaymentDto>> GetPayment(int id)
     {
-        var payment = await _db.OnboardingPayments
+        var paymentDto = await _db.OnboardingPayments
             .AsNoTracking()
-            .Include(op => op.Property)
-            .FirstOrDefaultAsync(op => op.Id == id);
+            .Where(op => op.Id == id)
+            .Select(DomainMappers.OnboardingPaymentProjection)
+            .FirstOrDefaultAsync();
 
-        if (payment is null)
+        if (paymentDto is null)
         {
             return NotFound(new { message = "Payment record not found in your scope." });
         }
 
-        if (_tenantContext.CurrentRole == UserRole.Guest && !await IsOwnedByCurrentGuestAsync(payment))
+        if (_tenantContext.CurrentRole == UserRole.Guest)
         {
-            return Forbid();
+            var paymentEntity = await _db.OnboardingPayments
+                .AsNoTracking()
+                .Where(op => op.Id == id)
+                .Select(op => new OnboardingPayment
+                {
+                    Id = op.Id,
+                    GuestUserId = op.GuestUserId,
+                    GuestEmail = op.GuestEmail,
+                    GuestPhone = op.GuestPhone
+                })
+                .FirstOrDefaultAsync();
+            if (paymentEntity is null || !await IsOwnedByCurrentGuestAsync(paymentEntity))
+            {
+                return Forbid();
+            }
         }
 
-        return Ok(DomainMappers.ToOnboardingPaymentDto(payment));
+        return Ok(paymentDto);
     }
 
     [HttpPost("{id:int}/verify")]
