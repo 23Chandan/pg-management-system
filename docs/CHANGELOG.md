@@ -13,6 +13,12 @@
   - Updated `GET /api/invoices/pending-approvals` to include both `PaymentTransactions` and `OnboardingPayments` (`ScreenshotReceived`).
   - Updated `community-section.ejs` with screenshot thumbnail preview + `#upiProofLightboxModal` lightbox, optional `UTR / Ref`, **`Approve & Mark Paid`**, and **`Reject / Request Again`**.
   - Added `SendPaymentReceiptPdfTemplateAsync` (`pg_payment_receipt_pdf`, `{{1}}–{{7}}`) in `WhatsAppNotificationService.cs`, wired into `InvoiceReceiptService.TrySendPaymentReceiptAsync`, and ensured `VerifyScreenshot` activates stays/beds and marks linked `GuestOnboardingInvites` as `Active`.
+- **WhatsApp `pg_upi_qr_verification_request` Header Fix (`WhatsAppNotificationService.cs`):**
+  - Removed the `header` image parameter from `pg_upi_qr_verification_request` template payloads (fixing Meta `#132018`) so only the 8 `body` parameters (`{{1}}–{{8}}`) are sent.
+  - Added non-blocking `TrySendFollowUpImageMessageAsync` (`type: "image"`) after template delivery when `UpiQrImageData` / `UpiQrImageUrl` is available, logging a warning if outside the 24-hour window.
+- **Incoming WhatsApp Screenshot Webhook & Matching Hardening (`WebhooksController.cs`, `WhatsAppNotificationService.cs`):**
+  - Added structured logging for incoming message `type`, `from`, normalized last 10 digits, `mediaId`, Meta media download errors, matched record IDs, and unmatched warnings.
+  - Added support for `document` messages with `image/*` MIME type in addition to `image` messages, removed the `.Take(50)` / narrow `VerificationStatus` filter on pending `OnboardingPayments` & `RentInvoices`, and wrapped webhook processing in `try/catch` to always return `200 OK` quickly.
 
 ## [DB-Backed UPI QR Storage & Render Dockerfile Permissions] - 2026-12-24
 ### Fixed
