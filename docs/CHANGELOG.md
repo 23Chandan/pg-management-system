@@ -1,5 +1,14 @@
 # Changelog
 
+## [DB-Backed UPI QR Storage & Render Dockerfile Permissions] - 2026-12-24
+### Fixed
+- **Permanent DB Storage for UPI QR Codes (`PropertyPaymentSettings.cs`, `AppDbContext.cs`, `AddPropertyUpiQrBinaryStorage`, `PropertyPaymentSettingsController.cs`, `frontend/server.js`):**
+  - Added `UpiQrImageData` (`byte[]?`) and `UpiQrContentType` (`string?`) to `PropertyPaymentSettings` so uploaded UPI QR codes are stored permanently in PostgreSQL instead of `/app/wwwroot` on ephemeral container disks.
+  - Updated `POST /api/properties/{propertyId}/payment-settings/qr` to save bytes directly to PostgreSQL and set `UpiQrImageUrl` to `/api/properties/{propertyId}/payment-settings/qr?v={timestamp}`.
+  - Added `[AllowAnonymous] GET /api/properties/{propertyId}/payment-settings/qr` streaming the saved QR image bytes with `Content-Type` and `Cache-Control`, and proxied `/api/properties/:propertyId/payment-settings/qr` in `frontend/server.js`.
+- **Docker Container Permissions (`backend/Dockerfile`):**
+  - Created `/app/wwwroot/uploads/upi-qr` and `/app/wwwroot/uploads/payment-screenshots` and set ownership to `$APP_UID:$APP_UID` so non-root runtime writes never hit `UnauthorizedAccessException`.
+
 ## [Rules & Payment Settings, Exclusive WhatsApp Routing & Screenshot Verification] - 2026-12-20
 ### Added & Changed
 - **Database & EF Core Migration (`AddPropertyPaymentSettingsAndScreenshotVerification`):**

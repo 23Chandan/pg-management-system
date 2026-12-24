@@ -957,6 +957,7 @@ public class AppDbContext : DbContext
             entity.Property(s => s.UpiMobileNumber).HasMaxLength(20);
             entity.Property(s => s.BankAccountHolderName).HasMaxLength(150);
             entity.Property(s => s.UpiQrImageUrl).HasMaxLength(1000);
+            entity.Property(s => s.UpiQrContentType).HasMaxLength(64);
 
             entity.HasIndex(s => s.PropertyId).IsUnique();
             entity.HasIndex(s => new { s.PgOwnerId, s.PropertyId });

@@ -19,8 +19,8 @@ ENV ASPNETCORE_ENVIRONMENT=Production
 EXPOSE 8080
 
 COPY --from=build --chown=$APP_UID:$APP_UID /app/publish ./
-RUN mkdir -p /app/App_Data/private-idproofs /app/dp-keys \
-    && chown -R $APP_UID:$APP_UID /app/App_Data /app/dp-keys
+RUN mkdir -p /app/App_Data/private-idproofs /app/dp-keys /app/wwwroot/uploads/upi-qr /app/wwwroot/uploads/payment-screenshots \
+    && chown -R $APP_UID:$APP_UID /app/App_Data /app/dp-keys /app/wwwroot
 
 USER $APP_UID
 

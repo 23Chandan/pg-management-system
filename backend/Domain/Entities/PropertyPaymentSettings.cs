@@ -19,6 +19,8 @@ public class PropertyPaymentSettings : ITenantEntity
     public string? UpiMobileNumber { get; set; }
     public string? BankAccountHolderName { get; set; }
     public string? UpiQrImageUrl { get; set; }
+    public byte[]? UpiQrImageData { get; set; }
+    public string? UpiQrContentType { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     // Navigation properties

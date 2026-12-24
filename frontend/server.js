@@ -140,6 +140,27 @@ app.get('/health', (req, res) => {
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use(cookieParser());
+app.get('/api/properties/:propertyId/payment-settings/qr', async (req, res) => {
+    const axios = require('axios');
+    const { API_BASE_URL } = require('./services/apiClient');
+    const propertyId = Number(req.params.propertyId);
+    if (!Number.isInteger(propertyId) || propertyId <= 0) {
+        return res.status(400).end();
+    }
+    try {
+        const upstream = await axios.get(`${API_BASE_URL}/api/properties/${propertyId}/payment-settings/qr`, {
+            responseType: 'stream',
+            timeout: 15000
+        });
+        if (upstream.headers['content-type']) {
+            res.setHeader('Content-Type', upstream.headers['content-type']);
+        }
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        upstream.data.pipe(res);
+    } catch {
+        res.status(404).end();
+    }
+});
 app.get(['/uploads/upi-qr/:file', '/uploads/payment-screenshots/:file'], async (req, res) => {
     const axios = require('axios');
     const { API_BASE_URL } = require('./services/apiClient');
