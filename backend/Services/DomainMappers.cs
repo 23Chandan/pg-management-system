@@ -53,6 +53,37 @@ public static class DomainMappers
             bed.MonthlyRent);
     }
 
+    public static readonly System.Linq.Expressions.Expression<Func<OnboardingPayment, OnboardingPaymentDto>> OnboardingPaymentProjection =
+        payment => new OnboardingPaymentDto(
+            payment.Id,
+            payment.PgOwnerId,
+            payment.PropertyId,
+            payment.Property != null ? payment.Property.Name : string.Empty,
+            payment.PaymentType,
+            payment.AdvanceBookingId,
+            payment.GuestStayId,
+            payment.GuestUserId,
+            payment.GuestName,
+            payment.GuestPhone,
+            payment.GuestEmail,
+            payment.RoomNumber,
+            payment.BedLabel,
+            payment.Amount,
+            payment.PaymentMode,
+            payment.PaymentStatus,
+            payment.CashfreeLinkId,
+            payment.CashfreeCfLinkId,
+            payment.PaymentLink,
+            payment.TransactionId,
+            payment.PaidDate,
+            payment.CreatedAt,
+            payment.UpdatedAt,
+            payment.PaymentMethod,
+            payment.VerificationStatus,
+            payment.ScreenshotImageUrl,
+            payment.ScreenshotReceivedAt,
+            payment.UtrReference);
+
     public static OnboardingPaymentDto ToOnboardingPaymentDto(OnboardingPayment payment) =>
         new(
             payment.Id,
@@ -151,6 +182,27 @@ public static class DomainMappers
             stay.IdProofFileKey,
             Gender: stay.Gender);
 
+    public static readonly System.Linq.Expressions.Expression<Func<PaymentTransaction, PaymentTransactionDto>> PaymentTransactionProjection =
+        tx => new PaymentTransactionDto(
+            tx.Id,
+            tx.PgOwnerId,
+            tx.PropertyId,
+            tx.InvoiceId,
+            tx.GatewayOrderId,
+            tx.GatewayPaymentId,
+            tx.Amount,
+            tx.PaymentMode,
+            tx.PaidAt,
+            tx.ProofScreenshotUrl,
+            tx.ApprovalStatus,
+            tx.RejectionReason,
+            tx.ReviewedAt,
+            tx.PaymentMethod,
+            tx.VerificationStatus,
+            tx.ScreenshotImageUrl,
+            tx.ScreenshotReceivedAt,
+            tx.UtrReference);
+
     public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
         new(
             tx.Id,
@@ -172,13 +224,15 @@ public static class DomainMappers
             tx.ScreenshotReceivedAt,
             tx.UtrReference);
 
-    public static RentInvoiceDto ToRentInvoiceDto(RentInvoice invoice)
+    public static RentInvoiceDto ToRentInvoiceDto(RentInvoice invoice, IReadOnlyList<PaymentTransactionDto>? paymentsOverride = null)
     {
         var balanceDue = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
-        var payments = invoice.PaymentTransactions
-            .OrderByDescending(p => p.PaidAt)
-            .Select(ToPaymentTransactionDto)
-            .ToList();
+        var payments = paymentsOverride is not null
+            ? paymentsOverride.OrderByDescending(p => p.PaidAt).ToList()
+            : invoice.PaymentTransactions
+                .OrderByDescending(p => p.PaidAt)
+                .Select(ToPaymentTransactionDto)
+                .ToList();
 
         return new RentInvoiceDto(
             invoice.Id,

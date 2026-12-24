@@ -405,7 +405,7 @@ public class RentCalculationService : IRentCalculationService
             billingMonth,
             createdInvoices.Count,
             skippedCount,
-            createdInvoices.Select(DomainMappers.ToRentInvoiceDto).ToList());
+            createdInvoices.Select(i => DomainMappers.ToRentInvoiceDto(i)).ToList());
     }
 
     public async Task<RentInvoiceDto> GenerateInvoiceForStayAsync(

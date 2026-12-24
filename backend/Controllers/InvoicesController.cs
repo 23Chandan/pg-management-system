@@ -114,7 +114,8 @@ public class InvoicesController : ControllerBase
         [FromQuery] int? propertyId = null,
         [FromQuery] int? stayId = null,
         [FromQuery] string? billingMonth = null,
-        [FromQuery] InvoiceStatus? status = null)
+        [FromQuery] InvoiceStatus? status = null,
+        [FromQuery] int limit = 250)
     {
         if (propertyId.HasValue &&
             _tenantContext.RestrictToAssignedProperties &&
@@ -131,7 +132,6 @@ public class InvoicesController : ControllerBase
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
                     .ThenInclude(b => b.Unit)
-            .Include(i => i.PaymentTransactions)
             .AsQueryable();
 
         if (_tenantContext.CurrentRole == UserRole.Guest)
@@ -160,12 +160,28 @@ public class InvoicesController : ControllerBase
             query = query.Where(i => i.Status == status.Value);
         }
 
+        var safeLimit = Math.Clamp(limit, 1, 500);
         var invoices = await query
             .OrderByDescending(i => i.BillingMonth)
             .ThenByDescending(i => i.Id)
+            .Take(safeLimit)
             .ToListAsync();
 
-        return Ok(invoices.Select(DomainMappers.ToRentInvoiceDto).ToList());
+        var invoiceIds = invoices.Select(i => i.Id).ToList();
+        var txLookup = invoiceIds.Count == 0
+            ? new Dictionary<int, List<PaymentTransactionDto>>()
+            : (await _db.PaymentTransactions
+                .AsNoTracking()
+                .Where(pt => invoiceIds.Contains(pt.InvoiceId))
+                .OrderByDescending(pt => pt.PaidAt)
+                .Select(DomainMappers.PaymentTransactionProjection)
+                .ToListAsync())
+                .GroupBy(pt => pt.InvoiceId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+        return Ok(invoices.Select(i => DomainMappers.ToRentInvoiceDto(
+            i,
+            txLookup.TryGetValue(i.Id, out var txs) ? txs : new List<PaymentTransactionDto>())).ToList());
     }
 
     [HttpGet("{id:int}")]
@@ -179,7 +195,6 @@ public class InvoicesController : ControllerBase
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
                     .ThenInclude(b => b.Unit)
-            .Include(i => i.PaymentTransactions)
             .FirstOrDefaultAsync(i => i.Id == id);
 
         if (invoice is null)
@@ -193,7 +208,14 @@ public class InvoicesController : ControllerBase
             return Forbid();
         }
 
-        return Ok(DomainMappers.ToRentInvoiceDto(invoice));
+        var txs = await _db.PaymentTransactions
+            .AsNoTracking()
+            .Where(pt => pt.InvoiceId == id)
+            .OrderByDescending(pt => pt.PaidAt)
+            .Select(DomainMappers.PaymentTransactionProjection)
+            .ToListAsync();
+
+        return Ok(DomainMappers.ToRentInvoiceDto(invoice, txs));
     }
 
     [HttpPost("calculate-pro-rata")]
@@ -1074,14 +1096,6 @@ public class InvoicesController : ControllerBase
 
         var query = _db.PaymentTransactions
             .AsNoTracking()
-            .Include(pt => pt.Property)
-            .Include(pt => pt.Invoice)
-                .ThenInclude(i => i.Stay)
-                    .ThenInclude(s => s.GuestUser)
-            .Include(pt => pt.Invoice)
-                .ThenInclude(i => i.Stay)
-                    .ThenInclude(s => s.Bed)
-                        .ThenInclude(b => b!.Unit)
             .Where(pt => pt.ApprovalStatus == PaymentApprovalStatus.PendingApproval || pt.VerificationStatus == "ScreenshotReceived");
 
         if (propertyId.HasValue)
@@ -1091,25 +1105,46 @@ public class InvoicesController : ControllerBase
 
         var pending = await query
             .OrderByDescending(pt => pt.PaidAt)
-            .ToListAsync();
-
-        var result = pending.Select(pt =>
-        {
-            var hasDb = pt.ScreenshotImageData is { Length: > 0 };
-            var url = hasDb
-                ? $"/api/payments/{pt.Id}/screenshot?sourceType=PaymentTransaction"
-                : (pt.ScreenshotImageUrl ?? pt.ProofScreenshotUrl);
-            return new PendingPaymentApprovalDto(
+            .Select(pt => new
+            {
                 pt.Id,
                 pt.PropertyId,
-                pt.Property.Name,
+                PropertyName = pt.Property.Name,
                 pt.InvoiceId,
                 pt.Invoice.BillingMonth,
                 pt.Invoice.Stay.GuestUserId,
                 pt.Invoice.Stay.GuestUser.FullName,
                 pt.Invoice.Stay.GuestUser.Phone,
-                pt.Invoice.Stay.Bed?.Unit.Name ?? "-",
-                pt.Invoice.Stay.Bed?.BedLabel ?? "Unassigned",
+                UnitName = pt.Invoice.Stay.Bed != null ? pt.Invoice.Stay.Bed.Unit.Name : "-",
+                BedLabel = pt.Invoice.Stay.Bed != null ? pt.Invoice.Stay.Bed.BedLabel : "Unassigned",
+                pt.Amount,
+                pt.UtrReference,
+                pt.GatewayPaymentId,
+                pt.ScreenshotImageUrl,
+                pt.ProofScreenshotUrl,
+                pt.ApprovalStatus,
+                pt.PaidAt,
+                pt.VerificationStatus,
+                HasDb = pt.ScreenshotImageData != null && pt.ScreenshotImageData.Length > 0
+            })
+            .ToListAsync();
+
+        var result = pending.Select(pt =>
+        {
+            var url = pt.HasDb
+                ? $"/api/payments/{pt.Id}/screenshot?sourceType=PaymentTransaction"
+                : (pt.ScreenshotImageUrl ?? pt.ProofScreenshotUrl);
+            return new PendingPaymentApprovalDto(
+                pt.Id,
+                pt.PropertyId,
+                pt.PropertyName,
+                pt.InvoiceId,
+                pt.BillingMonth,
+                pt.GuestUserId,
+                pt.FullName,
+                pt.Phone,
+                pt.UnitName,
+                pt.BedLabel,
                 pt.Amount,
                 pt.UtrReference ?? pt.GatewayPaymentId,
                 url,
@@ -1118,12 +1153,11 @@ public class InvoicesController : ControllerBase
                 "PaymentTransaction",
                 pt.VerificationStatus,
                 url,
-                hasDb);
+                pt.HasDb);
         }).ToList();
 
         var opQuery = _db.OnboardingPayments
             .AsNoTracking()
-            .Include(op => op.Property)
             .Where(op => op.VerificationStatus == "ScreenshotReceived" && op.PaymentStatus == OnboardingPaymentStatus.Pending);
 
         if (propertyId.HasValue)
@@ -1133,18 +1167,37 @@ public class InvoicesController : ControllerBase
 
         var pendingOps = await opQuery
             .OrderByDescending(op => op.ScreenshotReceivedAt ?? op.CreatedAt)
+            .Select(op => new
+            {
+                op.Id,
+                op.PropertyId,
+                PropertyName = op.Property != null ? op.Property.Name : "PG Property",
+                op.PaymentType,
+                op.GuestUserId,
+                op.GuestName,
+                op.GuestPhone,
+                op.RoomNumber,
+                op.BedLabel,
+                op.Amount,
+                op.UtrReference,
+                op.TransactionId,
+                op.ScreenshotImageUrl,
+                op.ScreenshotReceivedAt,
+                op.CreatedAt,
+                op.VerificationStatus,
+                HasDb = op.ScreenshotImageData != null && op.ScreenshotImageData.Length > 0
+            })
             .ToListAsync();
 
         foreach (var op in pendingOps)
         {
-            var hasDb = op.ScreenshotImageData is { Length: > 0 };
-            var url = hasDb
+            var url = op.HasDb
                 ? $"/api/payments/{op.Id}/screenshot?sourceType=OnboardingPayment"
                 : op.ScreenshotImageUrl;
             result.Add(new PendingPaymentApprovalDto(
                 op.Id,
                 op.PropertyId,
-                op.Property?.Name ?? "PG Property",
+                op.PropertyName,
                 0,
                 op.PaymentType == OnboardingPaymentType.AdvanceBooking ? "Advance Booking" : "Self-Onboarding",
                 op.GuestUserId ?? 0,
@@ -1156,11 +1209,11 @@ public class InvoicesController : ControllerBase
                 op.UtrReference ?? op.TransactionId,
                 url,
                 PaymentApprovalStatus.PendingApproval,
-                op.ScreenshotReceivedAt?.UtcDateTime ?? op.CreatedAt,
+                op.ScreenshotReceivedAt.HasValue ? op.ScreenshotReceivedAt.Value.UtcDateTime : op.CreatedAt,
                 "OnboardingPayment",
                 op.VerificationStatus,
                 url,
-                hasDb));
+                op.HasDb));
         }
 
         return Ok(result.OrderByDescending(r => r.PaidAt).ToList());

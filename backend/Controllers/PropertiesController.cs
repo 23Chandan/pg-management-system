@@ -49,11 +49,27 @@ public class PropertiesController : ControllerBase
             .Include(p => p.Beds)
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
-            .Include(p => p.Images)
             .OrderBy(p => p.Name)
             .ToListAsync();
 
-        return Ok(properties.Select(PropertySetupService.ToPropertySummaryDto).ToList());
+        var propIds = properties.Select(p => p.Id).ToList();
+        var imageLookup = propIds.Count == 0
+            ? new Dictionary<int, List<PropertyImageDto>>()
+            : (await _db.PropertyImages
+                .AsNoTracking()
+                .Where(i => propIds.Contains(i.PropertyId))
+                .OrderBy(i => i.SortOrder)
+                .ThenBy(i => i.Id)
+                .Select(i => new { i.PropertyId, i.Id, i.IsCover, i.SortOrder, i.FileName })
+                .ToListAsync())
+                .GroupBy(i => i.PropertyId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(i => new PropertyImageDto(i.Id, $"/property-images/{i.Id}", i.IsCover, i.SortOrder, i.FileName)).ToList());
+
+        return Ok(properties.Select(p => PropertySetupService.ToPropertySummaryDto(
+            p,
+            imageLookup.TryGetValue(p.Id, out var imgs) ? imgs : new List<PropertyImageDto>())).ToList());
     }
 
     [HttpGet("{id:int}")]
@@ -67,7 +83,6 @@ public class PropertiesController : ControllerBase
             .Include(p => p.Beds)
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
-            .Include(p => p.Images)
             .FirstOrDefaultAsync(p => p.Id == id);
 
         if (property is null)
@@ -75,7 +90,15 @@ public class PropertiesController : ControllerBase
             return NotFound(new { message = "Property not found in your scope." });
         }
 
-        return Ok(PropertySetupService.ToPropertySummaryDto(property));
+        var images = await _db.PropertyImages
+            .AsNoTracking()
+            .Where(i => i.PropertyId == id)
+            .OrderBy(i => i.SortOrder)
+            .ThenBy(i => i.Id)
+            .Select(i => new PropertyImageDto(i.Id, $"/property-images/{i.Id}", i.IsCover, i.SortOrder, i.FileName))
+            .ToListAsync();
+
+        return Ok(PropertySetupService.ToPropertySummaryDto(property, images));
     }
 
     [HttpPost]

@@ -176,27 +176,73 @@ public class PaymentsController : ControllerBase
     {
         if (!string.Equals(sourceType, "PaymentTransaction", StringComparison.OrdinalIgnoreCase))
         {
-            var op = await _db.OnboardingPayments
+            var opMeta = await _db.OnboardingPayments
                 .AsNoTracking()
                 .Where(p => p.Id == id)
-                .Select(p => new { p.ScreenshotImageData, p.ScreenshotContentType })
+                .Select(p => new
+                {
+                    p.Id,
+                    p.ScreenshotContentType,
+                    Timestamp = p.ScreenshotReceivedAt ?? new DateTimeOffset(p.CreatedAt, TimeSpan.Zero),
+                    HasImg = p.ScreenshotImageData != null && p.ScreenshotImageData.Length > 0
+                })
                 .FirstOrDefaultAsync(cancellationToken);
 
-            if (op?.ScreenshotImageData is { Length: > 0 })
+            if (opMeta is { HasImg: true })
             {
-                return File(op.ScreenshotImageData, op.ScreenshotContentType ?? "image/jpeg");
+                var etag = $"\"ss-op-{opMeta.Id}-{opMeta.Timestamp.Ticks}\"";
+                Response.Headers.CacheControl = "private, max-age=86400";
+                Response.Headers.ETag = etag;
+                if (Request.Headers.IfNoneMatch.Any(v => string.Equals(v?.Trim(), etag, StringComparison.Ordinal)))
+                {
+                    return StatusCode(StatusCodes.Status304NotModified);
+                }
+
+                var opData = await _db.OnboardingPayments
+                    .AsNoTracking()
+                    .Where(p => p.Id == id)
+                    .Select(p => p.ScreenshotImageData)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (opData is { Length: > 0 })
+                {
+                    return File(opData, opMeta.ScreenshotContentType ?? "image/jpeg");
+                }
             }
         }
 
-        var tx = await _db.PaymentTransactions
+        var txMeta = await _db.PaymentTransactions
             .AsNoTracking()
             .Where(t => t.Id == id)
-            .Select(t => new { t.ScreenshotImageData, t.ScreenshotContentType })
+            .Select(t => new
+            {
+                t.Id,
+                t.ScreenshotContentType,
+                Timestamp = t.ScreenshotReceivedAt ?? new DateTimeOffset(t.PaidAt, TimeSpan.Zero),
+                HasImg = t.ScreenshotImageData != null && t.ScreenshotImageData.Length > 0
+            })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (tx?.ScreenshotImageData is { Length: > 0 })
+        if (txMeta is { HasImg: true })
         {
-            return File(tx.ScreenshotImageData, tx.ScreenshotContentType ?? "image/jpeg");
+            var etag = $"\"ss-tx-{txMeta.Id}-{txMeta.Timestamp.Ticks}\"";
+            Response.Headers.CacheControl = "private, max-age=86400";
+            Response.Headers.ETag = etag;
+            if (Request.Headers.IfNoneMatch.Any(v => string.Equals(v?.Trim(), etag, StringComparison.Ordinal)))
+            {
+                return StatusCode(StatusCodes.Status304NotModified);
+            }
+
+            var txData = await _db.PaymentTransactions
+                .AsNoTracking()
+                .Where(t => t.Id == id)
+                .Select(t => t.ScreenshotImageData)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (txData is { Length: > 0 })
+            {
+                return File(txData, txMeta.ScreenshotContentType ?? "image/jpeg");
+            }
         }
 
         return NotFound();

@@ -1136,7 +1136,7 @@ public class PropertySetupService : IPropertySetupService
     public static AmenityDto ToAmenityDto(Amenity amenity) =>
         new(amenity.Id, amenity.Key, amenity.Name, amenity.Category.ToString(), amenity.IsPredefined);
 
-    public static PropertySummaryDto ToPropertySummaryDto(PgProperty p)
+    public static PropertySummaryDto ToPropertySummaryDto(PgProperty p, IReadOnlyList<PropertyImageDto>? imagesOverride = null)
     {
         var beds = p.Beds.Count > 0 ? p.Beds : p.Units.SelectMany(u => u.Beds).ToList();
         var amenities = p.PropertyAmenities
@@ -1147,16 +1147,18 @@ public class PropertySetupService : IPropertySetupService
             .ThenBy(a => a.Name)
             .ToList();
 
-        var orderedImages = p.Images
-            .OrderBy(i => i.SortOrder)
-            .ThenBy(i => i.Id)
-            .Select(i => new PropertyImageDto(
-                i.Id,
-                $"/property-images/{i.Id}",
-                i.IsCover,
-                i.SortOrder,
-                i.FileName))
-            .ToList();
+        var orderedImages = imagesOverride is not null
+            ? imagesOverride.OrderBy(i => i.SortOrder).ThenBy(i => i.Id).ToList()
+            : p.Images
+                .OrderBy(i => i.SortOrder)
+                .ThenBy(i => i.Id)
+                .Select(i => new PropertyImageDto(
+                    i.Id,
+                    $"/property-images/{i.Id}",
+                    i.IsCover,
+                    i.SortOrder,
+                    i.FileName))
+                .ToList();
         var coverUrl = orderedImages.FirstOrDefault(i => i.IsCover)?.Url ?? orderedImages.FirstOrDefault()?.Url;
 
         return new PropertySummaryDto(
