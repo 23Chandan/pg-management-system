@@ -415,10 +415,11 @@ public class WebhooksController : ControllerBase
         [FromQuery(Name = "hub.verify_token")] string? verifyToken,
         [FromQuery(Name = "hub.challenge")] string? challenge)
     {
-        var expected = _whatsAppOptions.CurrentValue.WebhookVerifyToken;
-        if (string.Equals(mode, "subscribe", StringComparison.OrdinalIgnoreCase) &&
+        var expected = _whatsAppOptions.CurrentValue.WebhookVerifyToken?.Trim();
+        var received = verifyToken?.Trim();
+        if (string.Equals(mode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(expected) &&
-            string.Equals(verifyToken, expected, StringComparison.Ordinal))
+            string.Equals(received, expected, StringComparison.Ordinal))
         {
             return Content(challenge ?? string.Empty, "text/plain");
         }
@@ -452,123 +453,168 @@ public class WebhooksController : ControllerBase
         }
 
         var processedCount = 0;
-        using (doc)
+        try
         {
-            if (!doc.RootElement.TryGetProperty("entry", out var entries) || entries.ValueKind != JsonValueKind.Array)
+            using (doc)
             {
-                return Ok(new { status = "ok", processedCount });
-            }
-
-            foreach (var entry in entries.EnumerateArray())
-            {
-                if (!entry.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array)
-                    continue;
-
-                foreach (var change in changes.EnumerateArray())
+                if (!doc.RootElement.TryGetProperty("entry", out var entries) || entries.ValueKind != JsonValueKind.Array)
                 {
-                    if (!change.TryGetProperty("value", out var value) ||
-                        !value.TryGetProperty("messages", out var messages) ||
-                        messages.ValueKind != JsonValueKind.Array)
+                    return Ok(new { status = "ok", processedCount });
+                }
+
+                foreach (var entry in entries.EnumerateArray())
+                {
+                    if (!entry.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array)
                         continue;
 
-                    foreach (var msg in messages.EnumerateArray())
+                    foreach (var change in changes.EnumerateArray())
                     {
-                        var msgType = msg.TryGetProperty("type", out var tProp) ? tProp.GetString() : null;
-                        if (!string.Equals(msgType, "image", StringComparison.OrdinalIgnoreCase))
+                        if (!change.TryGetProperty("value", out var value) ||
+                            !value.TryGetProperty("messages", out var messages) ||
+                            messages.ValueKind != JsonValueKind.Array)
                             continue;
 
-                        var fromRaw = msg.TryGetProperty("from", out var fProp) ? fProp.GetString() : null;
-                        var mediaId = msg.TryGetProperty("image", out var imgProp) && imgProp.TryGetProperty("id", out var idProp)
-                            ? idProp.GetString()
-                            : null;
-
-                        var last10 = ExtractLast10Digits(fromRaw);
-                        if (string.IsNullOrWhiteSpace(last10) || string.IsNullOrWhiteSpace(mediaId))
-                            continue;
-
-                        var media = await _whatsAppNotificationService.DownloadMediaAsync(mediaId, cancellationToken);
-                        if (media is null || media.Value.Bytes.Length == 0)
-                            continue;
-
-                        var nowOffset = DateTimeOffset.UtcNow;
-
-                        // 1. Match latest open OnboardingPayment (AwaitingScreenshot / Pending)
-                        var openOnboardingPayments = await _db.OnboardingPayments
-                            .IgnoreQueryFilters()
-                            .Include(op => op.AdvanceBooking)
-                            .Where(op => op.PaymentStatus == OnboardingPaymentStatus.Pending &&
-                                         (op.VerificationStatus == "AwaitingScreenshot" || op.VerificationStatus == "Pending"))
-                            .OrderByDescending(op => op.CreatedAt)
-                            .Take(50)
-                            .ToListAsync(cancellationToken);
-
-                        var matchedOp = openOnboardingPayments.FirstOrDefault(op =>
-                            (op.GuestPhoneNormalized ?? ExtractLast10Digits(op.GuestPhone)) == last10);
-                        if (matchedOp is not null)
+                        foreach (var msg in messages.EnumerateArray())
                         {
-                            matchedOp.ScreenshotImageData = media.Value.Bytes;
-                            matchedOp.ScreenshotContentType = media.Value.ContentType;
-                            matchedOp.GuestPhoneNormalized = last10;
-                            matchedOp.ScreenshotImageUrl = $"/api/payments/{matchedOp.Id}/screenshot?sourceType=OnboardingPayment";
-                            matchedOp.ScreenshotReceivedAt = nowOffset;
-                            matchedOp.VerificationStatus = "ScreenshotReceived";
-                            matchedOp.PaymentMethod = "DirectUpi";
-                            matchedOp.UpdatedAt = DateTime.UtcNow;
-                            if (matchedOp.AdvanceBooking is not null)
+                            var msgType = msg.TryGetProperty("type", out var tProp) ? tProp.GetString() : null;
+                            var fromRaw = msg.TryGetProperty("from", out var fProp) ? fProp.GetString() : null;
+                            var last10 = ExtractLast10Digits(fromRaw);
+
+                            string? mediaId = null;
+                            if (string.Equals(msgType, "image", StringComparison.OrdinalIgnoreCase))
                             {
-                                matchedOp.AdvanceBooking.VerificationStatus = "ScreenshotReceived";
+                                mediaId = msg.TryGetProperty("image", out var imgProp) && imgProp.TryGetProperty("id", out var idProp)
+                                    ? idProp.GetString()
+                                    : null;
                             }
-                            await _db.SaveChangesAsync(cancellationToken);
-                            _logger.LogInformation("[WhatsApp Webhook] Screenshot attached to OnboardingPayment #{Id} for {Phone}", matchedOp.Id, last10);
-                            processedCount++;
-                            continue;
-                        }
-
-                        // 2. Match latest open RentInvoice
-                        var openInvoices = await _db.RentInvoices
-                            .IgnoreQueryFilters()
-                            .Include(i => i.Stay)
-                                .ThenInclude(s => s.GuestUser)
-                            .Where(i => i.Status != InvoiceStatus.Paid)
-                            .OrderByDescending(i => i.DueDate)
-                            .Take(50)
-                            .ToListAsync(cancellationToken);
-
-                        var matchedInvoice = openInvoices.FirstOrDefault(i =>
-                            ExtractLast10Digits(i.Stay?.GuestUser?.Phone) == last10);
-
-                        if (matchedInvoice is not null)
-                        {
-                            var balanceDue = Math.Max(0m, matchedInvoice.TotalAmount - matchedInvoice.AmountPaid);
-                            var tx = new PaymentTransaction
+                            else if (string.Equals(msgType, "document", StringComparison.OrdinalIgnoreCase))
                             {
-                                PgOwnerId = matchedInvoice.PgOwnerId,
-                                PropertyId = matchedInvoice.PropertyId,
-                                InvoiceId = matchedInvoice.Id,
-                                Amount = balanceDue > 0 ? balanceDue : matchedInvoice.TotalAmount,
-                                PaymentMode = PaymentMode.Upi,
-                                PaymentMethod = "DirectUpi",
-                                VerificationStatus = "ScreenshotReceived",
-                                ApprovalStatus = PaymentApprovalStatus.PendingApproval,
-                                ScreenshotImageData = media.Value.Bytes,
-                                ScreenshotContentType = media.Value.ContentType,
-                                GuestPhoneNormalized = last10,
-                                ScreenshotReceivedAt = nowOffset,
-                                PaidAt = DateTime.UtcNow
-                            };
-                            _db.PaymentTransactions.Add(tx);
-                            matchedInvoice.PaymentMethod = "DirectUpi";
-                            matchedInvoice.VerificationStatus = "ScreenshotReceived";
-                            await _db.SaveChangesAsync(cancellationToken);
-                            tx.ProofScreenshotUrl = $"/api/payments/{tx.Id}/screenshot?sourceType=PaymentTransaction";
-                            tx.ScreenshotImageUrl = tx.ProofScreenshotUrl;
-                            await _db.SaveChangesAsync(cancellationToken);
-                            _logger.LogInformation("[WhatsApp Webhook] Screenshot attached to Invoice #{InvoiceId} (Tx #{TxId}) for {Phone}", matchedInvoice.Id, tx.Id, last10);
-                            processedCount++;
+                                var docMime = msg.TryGetProperty("document", out var docProp) && docProp.TryGetProperty("mime_type", out var mProp)
+                                    ? mProp.GetString()
+                                    : null;
+                                if (!string.IsNullOrWhiteSpace(docMime) && docMime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    mediaId = docProp.TryGetProperty("id", out var dIdProp) ? dIdProp.GetString() : null;
+                                }
+                            }
+
+                            _logger.LogInformation(
+                                "[WhatsApp Webhook] Incoming message Type={Type} From={From} Last10={Last10} MediaId={MediaId}",
+                                msgType,
+                                fromRaw,
+                                last10,
+                                mediaId);
+
+                            if (string.IsNullOrWhiteSpace(last10) || string.IsNullOrWhiteSpace(mediaId))
+                            {
+                                continue;
+                            }
+
+                            var media = await _whatsAppNotificationService.DownloadMediaAsync(mediaId, cancellationToken);
+                            if (media is null || media.Value.Bytes.Length == 0)
+                            {
+                                _logger.LogWarning(
+                                    "[WhatsApp Webhook] Media download returned empty/null for MediaId={MediaId} Last10={Last10}",
+                                    mediaId,
+                                    last10);
+                                continue;
+                            }
+
+                            var nowOffset = DateTimeOffset.UtcNow;
+
+                            // 1. Match latest open OnboardingPayment (Pending — includes self-registration & advance bookings)
+                            var openOnboardingPayments = await _db.OnboardingPayments
+                                .IgnoreQueryFilters()
+                                .Include(op => op.AdvanceBooking)
+                                .Where(op => op.PaymentStatus == OnboardingPaymentStatus.Pending)
+                                .OrderByDescending(op => op.CreatedAt)
+                                .ToListAsync(cancellationToken);
+
+                            var matchedOp = openOnboardingPayments.FirstOrDefault(op =>
+                                (!string.IsNullOrWhiteSpace(op.GuestPhoneNormalized) ? op.GuestPhoneNormalized : ExtractLast10Digits(op.GuestPhone)) == last10);
+                            if (matchedOp is not null)
+                            {
+                                matchedOp.ScreenshotImageData = media.Value.Bytes;
+                                matchedOp.ScreenshotContentType = media.Value.ContentType;
+                                matchedOp.GuestPhoneNormalized = last10;
+                                matchedOp.ScreenshotImageUrl = $"/api/payments/{matchedOp.Id}/screenshot?sourceType=OnboardingPayment";
+                                matchedOp.ScreenshotReceivedAt = nowOffset;
+                                matchedOp.VerificationStatus = "ScreenshotReceived";
+                                matchedOp.PaymentMethod = "DirectUpi";
+                                matchedOp.UpdatedAt = DateTime.UtcNow;
+                                if (matchedOp.AdvanceBooking is not null)
+                                {
+                                    matchedOp.AdvanceBooking.VerificationStatus = "ScreenshotReceived";
+                                }
+                                await _db.SaveChangesAsync(cancellationToken);
+                                _logger.LogInformation(
+                                    "[WhatsApp Webhook] Screenshot attached to OnboardingPayment #{Id} for Last10={Phone}",
+                                    matchedOp.Id,
+                                    last10);
+                                processedCount++;
+                                continue;
+                            }
+
+                            // 2. Match latest open RentInvoice (Unpaid, Partial, Overdue, AwaitingScreenshot)
+                            var openInvoices = await _db.RentInvoices
+                                .IgnoreQueryFilters()
+                                .Include(i => i.Stay)
+                                    .ThenInclude(s => s.GuestUser)
+                                .Where(i => i.Status != InvoiceStatus.Paid)
+                                .OrderByDescending(i => i.DueDate)
+                                .ThenByDescending(i => i.Id)
+                                .ToListAsync(cancellationToken);
+
+                            var matchedInvoice = openInvoices.FirstOrDefault(i =>
+                                ExtractLast10Digits(i.Stay?.GuestUser?.Phone) == last10);
+
+                            if (matchedInvoice is not null)
+                            {
+                                var balanceDue = Math.Max(0m, matchedInvoice.TotalAmount - matchedInvoice.AmountPaid);
+                                var tx = new PaymentTransaction
+                                {
+                                    PgOwnerId = matchedInvoice.PgOwnerId,
+                                    PropertyId = matchedInvoice.PropertyId,
+                                    InvoiceId = matchedInvoice.Id,
+                                    Amount = balanceDue > 0 ? balanceDue : matchedInvoice.TotalAmount,
+                                    PaymentMode = PaymentMode.Upi,
+                                    PaymentMethod = "DirectUpi",
+                                    VerificationStatus = "ScreenshotReceived",
+                                    ApprovalStatus = PaymentApprovalStatus.PendingApproval,
+                                    ScreenshotImageData = media.Value.Bytes,
+                                    ScreenshotContentType = media.Value.ContentType,
+                                    GuestPhoneNormalized = last10,
+                                    ScreenshotReceivedAt = nowOffset,
+                                    PaidAt = DateTime.UtcNow
+                                };
+                                _db.PaymentTransactions.Add(tx);
+                                matchedInvoice.PaymentMethod = "DirectUpi";
+                                matchedInvoice.VerificationStatus = "ScreenshotReceived";
+                                await _db.SaveChangesAsync(cancellationToken);
+                                tx.ProofScreenshotUrl = $"/api/payments/{tx.Id}/screenshot?sourceType=PaymentTransaction";
+                                tx.ScreenshotImageUrl = tx.ProofScreenshotUrl;
+                                await _db.SaveChangesAsync(cancellationToken);
+                                _logger.LogInformation(
+                                    "[WhatsApp Webhook] Screenshot attached to Invoice #{InvoiceId} (Tx #{TxId}) for Last10={Phone}",
+                                    matchedInvoice.Id,
+                                    tx.Id,
+                                    last10);
+                                processedCount++;
+                            }
+                            else
+                            {
+                                _logger.LogWarning(
+                                    "[WhatsApp Webhook] No open OnboardingPayment or RentInvoice matched Last10={Phone}",
+                                    last10);
+                            }
                         }
                     }
                 }
             }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[WhatsApp Webhook] Unhandled exception processing incoming webhook.");
         }
 
         return Ok(new { status = "ok", processedCount });

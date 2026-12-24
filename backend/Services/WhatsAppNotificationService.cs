@@ -805,11 +805,73 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             ResolveLanguageForTemplate(templateName, opts.TemplateLanguage),
             bodyParams,
             buttonUrlParameter: null,
-            headerImageUrl: headerImageUrl,
-            headerMediaId: headerMediaId,
+            headerImageUrl: null,
+            headerMediaId: null,
             cancellationToken);
 
+        // Optional follow-up image message for Direct UPI QR (never blocks or fails if 24h window isn't open)
+        if (!useCashfree && result.Success && (headerMediaId is not null || headerImageUrl is not null))
+        {
+            await TrySendFollowUpImageMessageAsync(
+                normalizedPhone,
+                headerMediaId,
+                headerImageUrl,
+                $"UPI QR Code · {safeProp} · {formattedAmount} · Exact Name: {(string.IsNullOrWhiteSpace(settings?.BankAccountHolderName) ? safeProp : settings.BankAccountHolderName.Trim())}",
+                cancellationToken);
+        }
+
         return result with { WhatsAppShareUrl = shareUrl };
+    }
+
+    private async Task TrySendFollowUpImageMessageAsync(
+        string normalizedPhone,
+        string? mediaId,
+        string? imageUrl,
+        string caption,
+        CancellationToken cancellationToken)
+    {
+        var opts = CurrentOptions;
+        if (!opts.Enabled || string.IsNullOrWhiteSpace(opts.PhoneNumberId) || string.IsNullOrWhiteSpace(opts.AccessToken))
+            return;
+
+        try
+        {
+            var apiVersion = string.IsNullOrWhiteSpace(opts.ApiVersion) ? "v21.0" : opts.ApiVersion.Trim();
+            var url = $"https://graph.facebook.com/{apiVersion}/{opts.PhoneNumberId.Trim()}/messages";
+            object imageObj = !string.IsNullOrWhiteSpace(mediaId)
+                ? new { id = mediaId, caption = SanitizeTemplateParameter(caption) }
+                : new { link = imageUrl!, caption = SanitizeTemplateParameter(caption) };
+
+            var payload = new
+            {
+                messaging_product = "whatsapp",
+                to = normalizedPhone,
+                type = "image",
+                image = imageObj
+            };
+
+            var client = _httpClientFactory.CreateClient("MetaWhatsApp");
+            using var req = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.AccessToken.Trim());
+
+            using var resp = await client.SendAsync(req, cancellationToken);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errBody = await resp.Content.ReadAsStringAsync(cancellationToken);
+                _logger.LogWarning(
+                    "[WhatsApp QR Image] Optional follow-up QR image message returned {Status} for {Phone} (may require open 24h window): {Body}",
+                    (int)resp.StatusCode,
+                    normalizedPhone,
+                    errBody);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WhatsApp QR Image] Non-blocking failure sending follow-up QR image to {Phone}.", normalizedPhone);
+        }
     }
 
     public async Task<(byte[] Bytes, string ContentType)?> DownloadMediaAsync(
@@ -819,6 +881,10 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
         var opts = CurrentOptions;
         if (string.IsNullOrWhiteSpace(mediaId) || string.IsNullOrWhiteSpace(opts.AccessToken))
         {
+            _logger.LogWarning(
+                "[WhatsApp Media] Cannot download media {MediaId}: AccessTokenConfigured={HasToken}",
+                mediaId,
+                !string.IsNullOrWhiteSpace(opts.AccessToken));
             return null;
         }
 
@@ -831,7 +897,12 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
         using var metaResp = await client.SendAsync(metaReq, cancellationToken);
         if (!metaResp.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Failed to resolve Meta media URL for {MediaId}: {Status}", mediaId, (int)metaResp.StatusCode);
+            var errBody = await metaResp.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogWarning(
+                "[WhatsApp Media] Failed to resolve Meta media URL for {MediaId}: Status={Status} Body={Body}",
+                mediaId,
+                (int)metaResp.StatusCode,
+                errBody);
             return null;
         }
 
