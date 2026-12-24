@@ -159,26 +159,9 @@ public class PropertyPaymentSettingsController : ControllerBase
             return BadRequest(new { message = "Only PNG, JPEG, or WebP images are supported for the UPI QR code." });
         }
 
-        var ext = file.ContentType.ToLowerInvariant() switch
-        {
-            "image/png" => ".png",
-            "image/webp" => ".webp",
-            _ => ".jpg"
-        };
-
-        var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
-            ? Path.Combine(_env.ContentRootPath, "wwwroot")
-            : _env.WebRootPath;
-        var qrDir = Path.Combine(webRoot, "uploads", "upi-qr");
-        Directory.CreateDirectory(qrDir);
-
-        var fileName = $"{Guid.NewGuid():N}{ext}";
-        var fullPath = Path.Combine(qrDir, fileName);
-
-        await using (var stream = System.IO.File.Create(fullPath))
-        {
-            await file.CopyToAsync(stream, ct);
-        }
+        await using var ms = new MemoryStream();
+        await file.CopyToAsync(ms, ct);
+        var imageBytes = ms.ToArray();
 
         var settings = await _db.PropertyPaymentSettings
             .FirstOrDefaultAsync(s => s.PropertyId == propertyId, ct);
@@ -193,11 +176,33 @@ public class PropertyPaymentSettingsController : ControllerBase
             _db.PropertyPaymentSettings.Add(settings);
         }
 
-        settings.UpiQrImageUrl = $"/uploads/upi-qr/{fileName}";
+        settings.UpiQrImageData = imageBytes;
+        settings.UpiQrContentType = file.ContentType.ToLowerInvariant();
+        settings.UpiQrImageUrl = $"/api/properties/{propertyId}/payment-settings/qr?v={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
         settings.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
 
         return Ok(ToDto(property, settings));
+    }
+
+    [HttpGet("qr")]
+    [AllowAnonymous]
+    [ResponseCache(Duration = 3600, Location = ResponseCacheLocation.Any)]
+    public async Task<IActionResult> GetQr(int propertyId, CancellationToken ct)
+    {
+        var settings = await _db.PropertyPaymentSettings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.PropertyId == propertyId)
+            .Select(s => new { s.UpiQrImageData, s.UpiQrContentType })
+            .FirstOrDefaultAsync(ct);
+
+        if (settings?.UpiQrImageData is null || settings.UpiQrImageData.Length == 0)
+        {
+            return NotFound();
+        }
+
+        return File(settings.UpiQrImageData, settings.UpiQrContentType ?? "image/png");
     }
 
     public static PropertyPaymentSettingsDto ToDto(PgProperty property, PropertyPaymentSettings? settings) =>

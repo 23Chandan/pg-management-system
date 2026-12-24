@@ -1551,6 +1551,13 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("UpiQrContentType")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<byte[]>("UpiQrImageData")
+                        .HasColumnType("bytea");
+
                     b.Property<string>("UpiQrImageUrl")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
