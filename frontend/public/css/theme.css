@@ -490,7 +490,7 @@ textarea.form-control {
 
 /* Mobile Responsive Shell, Safe Areas & Bottom Sheet Drawers */
 @media (max-width: 767.98px) {
-    input,
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]),
     select,
     textarea,
     .form-control,
@@ -499,6 +499,16 @@ textarea.form-control {
     .form-select-sm {
         font-size: 1rem !important;
         min-height: 44px;
+    }
+
+    input[type="checkbox"],
+    input[type="radio"],
+    .form-check-input {
+        width: 18px;
+        height: 18px;
+        min-width: 18px !important;
+        min-height: 18px !important;
+        flex-shrink: 0;
     }
 
     .btn,
@@ -923,4 +933,78 @@ body {
         margin-left: 0;
         padding-bottom: calc(74px + env(safe-area-inset-bottom));
     }
+}
+
+/* Guest Self-Onboarding & Form Polish */
+.pgms-checkbox-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    cursor: pointer;
+    background: rgba(148, 163, 184, 0.06);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 12px 14px;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pgms-checkbox-card:hover {
+    border-color: var(--accent-primary);
+}
+
+.pgms-checkbox-input {
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+    flex-shrink: 0;
+    margin-top: 2px;
+    border-radius: 5px;
+    accent-color: #4f46e5;
+    cursor: pointer;
+}
+
+.pgms-house-rules-box {
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 14px 16px;
+    line-height: 1.55;
+    white-space: pre-line;
+    max-height: 160px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.pgms-house-rules-box::-webkit-scrollbar {
+    width: 5px;
+}
+
+.pgms-house-rules-box::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.pgms-house-rules-box::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 163, 184, 0.35);
+    border-radius: 999px;
+}
+
+.pgms-file-input {
+    padding: 8px 12px;
+    border-radius: 10px;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.pgms-submit-pay-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 50px;
+    border-radius: 12px;
+    font-weight: 600;
 }
