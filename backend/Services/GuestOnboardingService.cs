@@ -397,6 +397,7 @@ public class GuestOnboardingService : IGuestOnboardingService
                 GuestUserId = guestUser.Id,
                 GuestName = guestUser.FullName,
                 GuestPhone = guestUser.Phone,
+                GuestPhoneNormalized = guestUser.Phone.Length > 10 ? guestUser.Phone[^10..] : guestUser.Phone,
                 GuestEmail = guestUser.Email,
                 RoomNumber = bed.Unit.Name,
                 BedLabel = bed.BedLabel,
@@ -1337,6 +1338,7 @@ public class GuestOnboardingService : IGuestOnboardingService
                 GuestUserId = guestUser.Id,
                 GuestName = guestUser.FullName,
                 GuestPhone = guestUser.Phone,
+                GuestPhoneNormalized = guestUser.Phone.Length > 10 ? guestUser.Phone[^10..] : guestUser.Phone,
                 GuestEmail = guestUser.Email,
                 RoomNumber = invite.Unit.Name,
                 BedLabel = invite.Bed.BedLabel,
@@ -1363,19 +1365,27 @@ public class GuestOnboardingService : IGuestOnboardingService
         await transaction.CommitAsync(cancellationToken);
 
         string? waShareUrl = null;
-        if (!allowCashfreeSelf && totalAmount > 0m)
+        if (totalAmount > 0m)
         {
-            var excl = await _whatsAppNotificationService.SendExclusivePaymentRequestAsync(
-                invite.Property,
-                invite.Property.PaymentSettings,
-                guestUser.Phone,
-                guestUser.FullName,
-                $"Room {invite.Unit.Name} - Bed {invite.Bed.BedLabel}",
-                totalAmount,
-                cashfreePaymentLink: null,
-                publicBaseUrl: baseUrl,
-                cancellationToken);
-            waShareUrl = excl.WhatsAppShareUrl;
+            try
+            {
+                var floorLabel = invite.Unit.Floor?.Label ?? $"Floor {invite.Unit.Floor?.Level ?? 0}";
+                var excl = await _whatsAppNotificationService.SendExclusivePaymentRequestAsync(
+                    invite.Property,
+                    invite.Property.PaymentSettings,
+                    guestUser.Phone,
+                    guestUser.FullName,
+                    $"{floorLabel} · {invite.Unit.Name} · Bed {invite.Bed.BedLabel}",
+                    totalAmount,
+                    cashfreePaymentLink: allowCashfreeSelf ? (checkoutUrl ?? directPayUrl) : null,
+                    publicBaseUrl: baseUrl,
+                    cancellationToken);
+                waShareUrl = excl.WhatsAppShareUrl;
+            }
+            catch (Exception waEx)
+            {
+                _logger.LogWarning(waEx, "Non-blocking WhatsApp payment request failed for Invite #{InviteId}.", invite.Id);
+            }
         }
 
         var optionLabel = invite.InitialPaymentOption == InitialPaymentOption.RentAndDeposit

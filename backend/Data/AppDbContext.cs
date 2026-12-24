@@ -519,7 +519,9 @@ public class AppDbContext : DbContext
             entity.Property(pt => pt.VerificationStatus).HasMaxLength(32).IsRequired();
             entity.Property(pt => pt.ProofScreenshotUrl).HasMaxLength(1000);
             entity.Property(pt => pt.ScreenshotImageUrl).HasMaxLength(1000);
+            entity.Property(pt => pt.ScreenshotContentType).HasMaxLength(64);
             entity.Property(pt => pt.UtrReference).HasMaxLength(120);
+            entity.Property(pt => pt.GuestPhoneNormalized).HasMaxLength(15);
             entity.Property(pt => pt.ApprovalStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(pt => pt.RejectionReason).HasMaxLength(300);
 
@@ -626,7 +628,9 @@ public class AppDbContext : DbContext
             entity.Property(op => op.PaymentMethod).HasMaxLength(32).IsRequired();
             entity.Property(op => op.VerificationStatus).HasMaxLength(32).IsRequired();
             entity.Property(op => op.ScreenshotImageUrl).HasMaxLength(1000);
+            entity.Property(op => op.ScreenshotContentType).HasMaxLength(64);
             entity.Property(op => op.UtrReference).HasMaxLength(120);
+            entity.Property(op => op.GuestPhoneNormalized).HasMaxLength(15);
             entity.Property(op => op.CashfreeLinkId).HasMaxLength(100);
             entity.Property(op => op.CashfreeCfLinkId).HasMaxLength(100);
             entity.Property(op => op.PaymentLink).HasMaxLength(500);

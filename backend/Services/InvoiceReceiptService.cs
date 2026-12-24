@@ -113,14 +113,31 @@ public class InvoiceReceiptService : IInvoiceReceiptService
             {
                 var pdfBytes = _pdfService.GenerateReceiptPdf(invoice, receiptPdfUrl);
                 var propertyName = string.IsNullOrWhiteSpace(invoice.Property?.Name) ? "Paying Guest" : invoice.Property.Name.Trim();
-                var caption = $"Payment Receipt INV-{invoice.Id:000} · {propertyName} · INR {invoice.TotalAmount:N2} (PAID)";
+                var guestName = string.IsNullOrWhiteSpace(guest.FullName) ? "Guest" : guest.FullName.Trim();
+                var floorLabel = invoice.Stay?.Bed?.Unit?.Floor?.Label ?? $"Floor {invoice.Stay?.Bed?.Unit?.Floor?.Level ?? 0}";
+                var roomBedLabel = $"{floorLabel} · {invoice.Stay?.Bed?.Unit?.Name ?? "-"} · Bed {invoice.Stay?.Bed?.BedLabel ?? "Unassigned"}";
 
-                delivery = await _whatsAppNotificationService.SendDocumentMessageAsync(
+                delivery = await _whatsAppNotificationService.SendPaymentReceiptPdfTemplateAsync(
                     guest.Phone,
-                    pdfBytes,
-                    fileName,
-                    caption,
+                    guestName,
+                    propertyName,
+                    roomBedLabel,
+                    $"INV-{invoice.Id:000}",
+                    invoice.TotalAmount,
+                    DateTime.UtcNow,
+                    receiptPdfUrl,
                     cancellationToken);
+
+                if (!delivery.Success)
+                {
+                    var caption = $"Payment Receipt INV-{invoice.Id:000} · {propertyName} · INR {invoice.TotalAmount:N2} (PAID)";
+                    delivery = await _whatsAppNotificationService.SendDocumentMessageAsync(
+                        guest.Phone,
+                        pdfBytes,
+                        fileName,
+                        caption,
+                        cancellationToken);
+                }
 
                 _db.CommunicationLogs.Add(new CommunicationLog
                 {

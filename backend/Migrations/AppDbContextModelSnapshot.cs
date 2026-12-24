@@ -1060,6 +1060,10 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("GuestPhoneNormalized")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)");
+
                     b.Property<int?>("GuestStayId")
                         .HasColumnType("integer");
 
@@ -1102,6 +1106,13 @@ namespace PgManagement.Api.Migrations
                     b.Property<string>("RoomNumber")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ScreenshotContentType")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<byte[]>("ScreenshotImageData")
+                        .HasColumnType("bytea");
 
                     b.Property<string>("ScreenshotImageUrl")
                         .HasMaxLength(1000)
@@ -1175,6 +1186,10 @@ namespace PgManagement.Api.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<string>("GuestPhoneNormalized")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)");
+
                     b.Property<int>("InvoiceId")
                         .HasColumnType("integer");
 
@@ -1210,6 +1225,13 @@ namespace PgManagement.Api.Migrations
 
                     b.Property<int?>("ReviewedByUserId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("ScreenshotContentType")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<byte[]>("ScreenshotImageData")
+                        .HasColumnType("bytea");
 
                     b.Property<string>("ScreenshotImageUrl")
                         .HasMaxLength(1000)

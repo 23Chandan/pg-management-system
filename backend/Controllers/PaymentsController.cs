@@ -167,6 +167,41 @@ public class PaymentsController : ControllerBase
     public record VerifyScreenshotRequest(string? UtrReference = null, string? SourceType = null);
     public record RejectScreenshotRequest(string? Reason = null, string? SourceType = null);
 
+    [HttpGet("{id:int}/screenshot")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<IActionResult> GetScreenshot(
+        int id,
+        [FromQuery] string? sourceType = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(sourceType, "PaymentTransaction", StringComparison.OrdinalIgnoreCase))
+        {
+            var op = await _db.OnboardingPayments
+                .AsNoTracking()
+                .Where(p => p.Id == id)
+                .Select(p => new { p.ScreenshotImageData, p.ScreenshotContentType })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (op?.ScreenshotImageData is { Length: > 0 })
+            {
+                return File(op.ScreenshotImageData, op.ScreenshotContentType ?? "image/jpeg");
+            }
+        }
+
+        var tx = await _db.PaymentTransactions
+            .AsNoTracking()
+            .Where(t => t.Id == id)
+            .Select(t => new { t.ScreenshotImageData, t.ScreenshotContentType })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (tx?.ScreenshotImageData is { Length: > 0 })
+        {
+            return File(tx.ScreenshotImageData, tx.ScreenshotContentType ?? "image/jpeg");
+        }
+
+        return NotFound();
+    }
+
     [HttpPost("{id:int}/verify-screenshot")]
     [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
     public async Task<IActionResult> VerifyScreenshot(
@@ -219,6 +254,20 @@ public class PaymentsController : ControllerBase
                     if (op.GuestStay.Bed is not null)
                     {
                         op.GuestStay.Bed.Status = BedStatus.Occupied;
+                    }
+                }
+
+                if (op.GuestStayId.HasValue)
+                {
+                    var linkedInvite = await _db.GuestOnboardingInvites
+                        .IgnoreQueryFilters()
+                        .FirstOrDefaultAsync(g => g.GuestStayId == op.GuestStayId.Value, cancellationToken);
+                    if (linkedInvite is not null)
+                    {
+                        linkedInvite.OnboardingStatus = GuestOnboardingStatus.Active;
+                        linkedInvite.PaidAtUtc ??= now;
+                        linkedInvite.CompletedAt ??= now;
+                        linkedInvite.PaymentReceivedAmount = Math.Max(linkedInvite.PaymentReceivedAmount, op.Amount);
                     }
                 }
 
@@ -313,6 +362,17 @@ public class PaymentsController : ControllerBase
             {
                 invoice.Stay.Bed.Status = BedStatus.Occupied;
             }
+        }
+
+        var invInvite = await _db.GuestOnboardingInvites
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(g => g.InitialInvoiceId == invoice.Id || g.GuestStayId == invoice.StayId, cancellationToken);
+        if (invInvite is not null && invInvite.OnboardingStatus != GuestOnboardingStatus.Active)
+        {
+            invInvite.OnboardingStatus = GuestOnboardingStatus.Active;
+            invInvite.PaidAtUtc ??= now;
+            invInvite.CompletedAt ??= now;
+            invInvite.PaymentReceivedAmount = Math.Max(invInvite.PaymentReceivedAmount, tx.Amount);
         }
 
         await _db.SaveChangesAsync(cancellationToken);

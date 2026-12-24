@@ -490,21 +490,6 @@ public class WebhooksController : ControllerBase
                         if (media is null || media.Value.Bytes.Length == 0)
                             continue;
 
-                        var ext = media.Value.ContentType.ToLowerInvariant() switch
-                        {
-                            "image/png" => ".png",
-                            "image/webp" => ".webp",
-                            _ => ".jpg"
-                        };
-
-                        var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
-                            ? Path.Combine(_env.ContentRootPath, "wwwroot")
-                            : _env.WebRootPath;
-                        var dir = Path.Combine(webRoot, "uploads", "payment-screenshots");
-                        Directory.CreateDirectory(dir);
-                        var fileName = $"{Guid.NewGuid():N}{ext}";
-                        await System.IO.File.WriteAllBytesAsync(Path.Combine(dir, fileName), media.Value.Bytes, cancellationToken);
-                        var screenshotUrl = $"/uploads/payment-screenshots/{fileName}";
                         var nowOffset = DateTimeOffset.UtcNow;
 
                         // 1. Match latest open OnboardingPayment (AwaitingScreenshot / Pending)
@@ -517,18 +502,24 @@ public class WebhooksController : ControllerBase
                             .Take(50)
                             .ToListAsync(cancellationToken);
 
-                        var matchedOp = openOnboardingPayments.FirstOrDefault(op => ExtractLast10Digits(op.GuestPhone) == last10);
+                        var matchedOp = openOnboardingPayments.FirstOrDefault(op =>
+                            (op.GuestPhoneNormalized ?? ExtractLast10Digits(op.GuestPhone)) == last10);
                         if (matchedOp is not null)
                         {
-                            matchedOp.ScreenshotImageUrl = screenshotUrl;
+                            matchedOp.ScreenshotImageData = media.Value.Bytes;
+                            matchedOp.ScreenshotContentType = media.Value.ContentType;
+                            matchedOp.GuestPhoneNormalized = last10;
+                            matchedOp.ScreenshotImageUrl = $"/api/payments/{matchedOp.Id}/screenshot?sourceType=OnboardingPayment";
                             matchedOp.ScreenshotReceivedAt = nowOffset;
                             matchedOp.VerificationStatus = "ScreenshotReceived";
+                            matchedOp.PaymentMethod = "DirectUpi";
                             matchedOp.UpdatedAt = DateTime.UtcNow;
                             if (matchedOp.AdvanceBooking is not null)
                             {
                                 matchedOp.AdvanceBooking.VerificationStatus = "ScreenshotReceived";
                             }
                             await _db.SaveChangesAsync(cancellationToken);
+                            _logger.LogInformation("[WhatsApp Webhook] Screenshot attached to OnboardingPayment #{Id} for {Phone}", matchedOp.Id, last10);
                             processedCount++;
                             continue;
                         }
@@ -559,8 +550,9 @@ public class WebhooksController : ControllerBase
                                 PaymentMethod = "DirectUpi",
                                 VerificationStatus = "ScreenshotReceived",
                                 ApprovalStatus = PaymentApprovalStatus.PendingApproval,
-                                ProofScreenshotUrl = screenshotUrl,
-                                ScreenshotImageUrl = screenshotUrl,
+                                ScreenshotImageData = media.Value.Bytes,
+                                ScreenshotContentType = media.Value.ContentType,
+                                GuestPhoneNormalized = last10,
                                 ScreenshotReceivedAt = nowOffset,
                                 PaidAt = DateTime.UtcNow
                             };
@@ -568,6 +560,10 @@ public class WebhooksController : ControllerBase
                             matchedInvoice.PaymentMethod = "DirectUpi";
                             matchedInvoice.VerificationStatus = "ScreenshotReceived";
                             await _db.SaveChangesAsync(cancellationToken);
+                            tx.ProofScreenshotUrl = $"/api/payments/{tx.Id}/screenshot?sourceType=PaymentTransaction";
+                            tx.ScreenshotImageUrl = tx.ProofScreenshotUrl;
+                            await _db.SaveChangesAsync(cancellationToken);
+                            _logger.LogInformation("[WhatsApp Webhook] Screenshot attached to Invoice #{InvoiceId} (Tx #{TxId}) for {Phone}", matchedInvoice.Id, tx.Id, last10);
                             processedCount++;
                         }
                     }

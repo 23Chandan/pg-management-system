@@ -22,8 +22,11 @@ public class OnboardingPayment : ITenantEntity
     public string PaymentMethod { get; set; } = "Cash";
     public string VerificationStatus { get; set; } = "Pending";
     public string? ScreenshotImageUrl { get; set; }
+    public byte[]? ScreenshotImageData { get; set; }
+    public string? ScreenshotContentType { get; set; }
     public DateTimeOffset? ScreenshotReceivedAt { get; set; }
     public string? UtrReference { get; set; }
+    public string? GuestPhoneNormalized { get; set; }
     public int? VerifiedByUserId { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
     public string? CashfreeLinkId { get; set; }
