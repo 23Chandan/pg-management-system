@@ -1,11 +1,10 @@
-<div class="row g-4 mb-4">
 <%
-    const normalizeBillingWaPhone = (raw) => {
-        let digits = String(raw || '').replace(/\D/g, '');
-        if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-        if (digits.length === 10) return `91${digits}`;
-        return digits;
-    };
+    const propList = Array.isArray(properties) ? properties : [];
+    const selectedPropIdNum = (typeof filters !== 'undefined' && filters && filters.propertyId)
+        ? Number(filters.propertyId)
+        : (propList[0] ? Number(propList[0].id) : 0);
+    const billingBasePath = (typeof basePath !== 'undefined' && basePath) ? basePath : '/owner';
+
     const parseIsoDate = (raw) => {
         if (!raw) return null;
         const m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -37,278 +36,313 @@
             isReminderDue
         };
     };
-    const buildWaReminderText = (inv, dueLabel) => {
-        const amt = Number(inv.balanceDue != null ? inv.balanceDue : inv.totalAmount).toFixed(2);
-        return `Hello ${inv.guestName}, your monthly rent of INR ${amt} for ${inv.propertyName} (Room ${inv.roomNumber}-${inv.bedLabel}) is due on ${dueLabel}. Please pay online here: `;
+
+    const scopedInvoices = (Array.isArray(invoices) ? invoices : []).filter(i =>
+        !selectedPropIdNum || Number(i.propertyId) === selectedPropIdNum
+    );
+    const isOverdueInv = (i) => {
+        if (i.status === 'Paid' || Number(i.balanceDue || 0) <= 0) return false;
+        const dueD = parseIsoDate(i.dueDate);
+        return i.status === 'Overdue' || (dueD && dueD < todayMidnight);
     };
+    const overdueInvoicesList = scopedInvoices.filter(isOverdueInv);
+    const pendingDuesList = scopedInvoices.filter(i => i.status !== 'Paid' && Number(i.balanceDue || 0) > 0 && !isOverdueInv(i));
+    const paidInvoicesList = scopedInvoices.filter(i => i.status === 'Paid');
 %>
-    <div class="col-12">
-        <div class="panel-card p-3 h-100">
-            <h6 class="fw-bold mb-3"><i class="bi bi-calendar2-range me-2 text-primary"></i>Monthly Billing &amp; Late Fees</h6>
-            <div class="d-flex flex-wrap gap-2">
-                <form method="POST" action="/ops/invoices/generate-monthly" class="d-flex gap-2 align-items-center flex-wrap">
-                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                    <input type="month" name="billingMonth" class="form-control form-control-sm" style="width: 155px;" value="<%= new Date().toISOString().slice(0,7) %>" />
-                    <button type="submit" class="btn btn-primary btn-sm">
-                        <i class="bi bi-lightning-charge me-1"></i>Generate Monthly Invoices
-                    </button>
-                </form>
 
-                <form method="POST" action="/ops/invoices/apply-late-fees" class="m-0">
-                    <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                    <button type="submit" class="btn btn-outline-danger btn-sm">
-                        <i class="bi bi-clock-history me-1"></i>Apply Overdue Late Fees
-                    </button>
-                </form>
-
-                <button type="button" class="btn btn-outline-primary btn-sm"
-                    data-bs-toggle="modal" data-bs-target="#configureBillingRulesModal">
-                    <i class="bi bi-sliders me-1"></i>Configure Rules (Rent &amp; Late Fees)
-                </button>
-            </div>
+<!-- Header & PG Property Selector -->
+<div class="pro-card p-3 p-md-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h5 class="fw-bold mb-1"><i class="bi bi-receipt-cutoff text-primary me-2"></i>Billing &amp; Invoices</h5>
+            <div class="small text-muted">Track Pending Dues, Overdue accounts, and Paid receipts per PG property.</div>
         </div>
-    </div>
-</div>
-
-<%- include('./billing-rules-section') %>
-
-<%
-    const unpaidInvoicesCount = Array.isArray(invoices) ? invoices.filter(i => i.status !== 'Paid' && Number(i.balanceDue || 0) > 0).length : 0;
-    const overdueInvoicesList = Array.isArray(invoices) ? invoices.filter(i => i.status !== 'Paid' && Number(i.balanceDue || 0) > 0 && (i.status === 'Overdue' || (parseIsoDate(i.dueDate) && parseIsoDate(i.dueDate) < todayMidnight))) : [];
-    const overdueInvoicesCount = overdueInvoicesList.length;
-    const selectedPropId = typeof filters !== 'undefined' && filters && filters.propertyId ? filters.propertyId : '';
-%>
-<div class="panel-card overflow-hidden">
-    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2"></i>Rent Invoices (<%= invoices.length %>)</h6>
-        <div class="d-flex flex-wrap gap-2">
-            <% if (overdueInvoicesCount > 0) { %>
-                <button type="button"
-                    class="btn btn-danger btn-sm fw-semibold"
-                    data-bs-toggle="modal"
-                    data-bs-target="#overdueReminderConfirmModal">
-                    <i class="bi bi-whatsapp me-1"></i>Remind Overdue Guests (<%= overdueInvoicesCount %>)
-                </button>
-            <% } %>
-            <% if (unpaidInvoicesCount > 0) { %>
-                <button type="button"
-                    class="btn btn-success btn-sm fw-semibold"
-                    data-send-bulk-wa-reminders-btn
-                    data-endpoint="/ops/invoices/send-reminders-bulk"
-                    data-property-id="<%= selectedPropId %>">
-                    <i class="bi bi-whatsapp me-1"></i>Remind All Unpaid Guests (<%= unpaidInvoicesCount %>)
-                </button>
-            <% } %>
-        </div>
-    </div>
-    <!-- Mobile Invoice Summary Cards (< 768px) -->
-    <div class="d-md-none p-3 d-flex flex-column gap-3">
-        <% if (!invoices || invoices.length === 0) { %>
-            <div class="text-center text-muted small py-3">No invoices generated yet.</div>
-        <% } else { %>
-            <% invoices.forEach(inv => {
-                const invWaDigits = normalizeBillingWaPhone(inv.guestPhone);
-                const remMeta = getReminderMeta(inv);
-                const invWaTextPrefix = buildWaReminderText(inv, remMeta.dueLabel);
-            %>
-                <div class="pgms-mobile-summary-card">
-                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                        <div>
-                            <div class="fw-bold"><%= inv.guestName %></div>
-                            <div class="small text-muted"><%= inv.billingMonth %> · <%= inv.propertyName %> · <%= inv.bedLabel %></div>
-                        </div>
-                        <span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span>
-                    </div>
-                    <div class="row g-2 small mb-2">
-                        <div class="col-4"><span class="text-muted d-block">Total</span><strong>&#8377;<%= Number(inv.totalAmount).toFixed(0) %></strong></div>
-                        <div class="col-4"><span class="text-muted d-block">Paid</span><strong class="text-success">&#8377;<%= Number(inv.amountPaid).toFixed(0) %></strong></div>
-                        <div class="col-4"><span class="text-muted d-block">Due</span><strong class="<%= inv.balanceDue > 0 ? 'text-danger' : 'text-success' %>">&#8377;<%= Number(inv.balanceDue).toFixed(0) %></strong></div>
-                    </div>
-                    <div class="small mb-2">
-                        <div><span class="text-muted">Due Date:</span> <strong><%= remMeta.dueLabel %></strong></div>
-                        <% if (inv.status !== 'Paid' && remMeta.reminderLabel !== '-') { %>
-                            <span class="badge <%= remMeta.isReminderDue ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : 'bg-body-secondary text-muted border' %> mt-1" style="font-size: 0.7rem;">
-                                <i class="bi bi-bell<%= remMeta.isReminderDue ? '-fill' : '' %> me-1"></i>Reminder on <%= remMeta.reminderLabel %>
-                            </span>
-                        <% } %>
-                    </div>
-                    <% if (inv.lastReminderSentAt) { %>
-                        <div class="text-success small mb-2" data-invoice-reminded-label="<%= inv.id %>"><i class="bi bi-check2 me-1"></i>Reminded <%= new Date(inv.lastReminderSentAt).toLocaleString('en-IN') %></div>
-                    <% } else { %>
-                        <div class="text-muted small mb-2 d-none" data-invoice-reminded-label="<%= inv.id %>"></div>
-                    <% } %>
-                    <% if (inv.status !== 'Paid') { %>
-                        <div class="d-flex gap-2">
-                            <button type="button" class="btn btn-success btn-sm flex-fill"
-                                data-bs-toggle="modal" data-bs-target="#manualPaymentModal"
-                                data-invoice-id="<%= inv.id %>" data-guest-name="<%= inv.guestName %>"
-                                data-billing-month="<%= inv.billingMonth %>" data-balance-due="<%= inv.balanceDue %>">
-                                Pay
-                            </button>
-                            <button type="button" class="btn btn-outline-secondary btn-sm flex-fill"
-                                data-bs-toggle="modal" data-bs-target="#editChargesModal"
-                                data-invoice-id="<%= inv.id %>" data-electricity="<%= inv.electricityCharges %>"
-                                data-other="<%= inv.otherCharges %>" data-late-fee="<%= inv.lateFee %>"
-                                data-discount="<%= inv.discount %>">
-                                Charges
-                            </button>
-                        </div>
-                    <% } else { %>
-                        <div class="d-grid gap-2">
-                            <a href="/invoices/<%= inv.id %>/pdf" target="_blank" rel="noopener noreferrer"
-                               class="btn btn-success btn-sm w-100">
-                                <i class="bi bi-file-earmark-pdf me-1"></i>Download Receipt PDF
-                            </a>
-                            <% if (invWaDigits) {
-                                const paidMsg = `Hello ${inv.guestName},\n\nThank you! Your payment of INR ${Number(inv.totalAmount).toFixed(2)} for ${inv.propertyName} (Room ${inv.roomNumber} - Bed ${inv.bedLabel}) is confirmed (Invoice INV-${String(inv.id).padStart(3, '0')}).\n\nDownload your Payment Receipt PDF here:`;
-                            %>
-                                <a href="https://wa.me/<%= invWaDigits %>?text=<%= encodeURIComponent(paidMsg) %>"
-                                   target="_blank" rel="noopener noreferrer"
-                                   class="btn btn-outline-success btn-sm w-100"
-                                   data-receipt-wa-link
-                                   data-receipt-path="/invoices/<%= inv.id %>/pdf">
-                                    <i class="bi bi-whatsapp me-1"></i>Send Receipt on WhatsApp
-                                </a>
-                            <% } %>
-                        </div>
-                    <% } %>
-                </div>
-            <% }) %>
-        <% } %>
-    </div>
-
-    <div class="table-responsive d-none d-md-block">
-        <table class="table table-hover align-middle mb-0 small">
-            <thead class="table-light">
-                <tr>
-                    <th>Month</th>
-                    <th>Guest</th>
-                    <th>Property / Bed</th>
-                    <th>Rent</th>
-                    <th>Deposit / Extras</th>
-                    <th>Late Fee</th>
-                    <th>Total</th>
-                    <th>Paid</th>
-                    <th>Due Date</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                <% if (!invoices || invoices.length === 0) { %>
-                    <tr><td colspan="10" class="text-center text-muted py-4">No invoices generated yet.</td></tr>
+        <div class="d-flex align-items-center gap-2">
+            <label for="billingPropertySelect" class="form-label small fw-semibold mb-0 text-nowrap">PG Property:</label>
+            <select id="billingPropertySelect" class="form-select form-select-sm" style="min-width: 210px;"
+                onchange="window.location.href='<%= billingBasePath %>?tab=billing&propertyId=' + encodeURIComponent(this.value)">
+                <% if (propList.length === 0) { %>
+                    <option value="">No Properties</option>
                 <% } else { %>
-                    <% invoices.forEach(inv => {
-                        const invWaDigits = normalizeBillingWaPhone(inv.guestPhone);
-                        const remMeta = getReminderMeta(inv);
-                        const invWaTextPrefix = buildWaReminderText(inv, remMeta.dueLabel);
-                    %>
-                        <tr>
-                            <td class="fw-semibold"><%= inv.billingMonth %></td>
-                            <td>
-                                <div class="fw-semibold"><%= inv.guestName %></div>
-                                <div class="text-muted"><%= inv.guestPhone %></div>
-                            </td>
-                            <td><%= inv.propertyName %><div class="text-muted">Room <%= inv.roomNumber %> · <%= inv.bedLabel %></div></td>
-                            <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
-                            <td>
-                                <div>INR <%= Number(inv.otherCharges || 0).toFixed(2) %></div>
-                                <% if (Number(inv.electricityCharges || 0) > 0) { %>
-                                    <div class="text-muted" style="font-size: 0.72rem;">Elec: +<%= Number(inv.electricityCharges).toFixed(2) %></div>
-                                <% } %>
-                            </td>
-                            <td>
-                                <div class="<%= Number(inv.lateFee || 0) > 0 ? 'text-danger fw-semibold' : 'text-muted' %>">
-                                    INR <%= Number(inv.lateFee || 0).toFixed(2) %>
-                                </div>
-                                <% if (Number(inv.discount || 0) > 0) { %>
-                                    <div class="text-success" style="font-size: 0.72rem;">Disc: -<%= Number(inv.discount).toFixed(2) %></div>
-                                <% } %>
-                            </td>
-                            <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
-                            <td class="text-success fw-semibold">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
-                            <td>
-                                <div class="fw-semibold"><%= remMeta.dueLabel %></div>
-                                <% if (inv.status !== 'Paid' && remMeta.reminderLabel !== '-') { %>
-                                    <span class="badge <%= remMeta.isReminderDue ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : 'bg-body-secondary text-muted border' %> mt-1" style="font-size: 0.68rem;">
-                                        <i class="bi bi-bell<%= remMeta.isReminderDue ? '-fill' : '' %> me-1"></i>Reminder on <%= remMeta.reminderLabel %>
-                                    </span>
-                                <% } %>
-                                <% if (inv.lastReminderSentAt) { %>
-                                    <div class="text-success mt-1" style="font-size: 0.72rem;" data-invoice-reminded-label="<%= inv.id %>">Reminded <%= new Date(inv.lastReminderSentAt).toLocaleString('en-IN') %></div>
-                                <% } else { %>
-                                    <div class="text-muted d-none mt-1" style="font-size: 0.72rem;" data-invoice-reminded-label="<%= inv.id %>"></div>
-                                <% } %>
-                            </td>
-                            <td><span class="status-pill pill-<%= inv.status %>"><%= inv.status %></span></td>
-                        </tr>
+                    <% propList.forEach(p => { %>
+                        <option value="<%= p.id %>" <%= Number(p.id) === selectedPropIdNum ? 'selected' : '' %>><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
                     <% }) %>
                 <% } %>
-            </tbody>
-        </table>
+            </select>
+        </div>
     </div>
 </div>
 
-<% if (overdueInvoicesCount > 0) { %>
-<!-- Overdue WhatsApp Reminder Confirmation Modal -->
-<div class="modal fade" id="overdueReminderConfirmModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title fw-bold">
-                    <i class="bi bi-whatsapp text-danger me-2"></i>Send Overdue Reminders (<%= overdueInvoicesCount %>)
-                </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body d-flex flex-column gap-3">
-                <div class="p-3 rounded-3 border" style="background: var(--bg-subtle);">
-                    <div class="fw-semibold small mb-2">Apply Late Fee before sending reminder?</div>
-                    <div class="d-flex flex-column gap-2">
-                        <div class="form-check">
-                            <input class="form-check-input" type="radio" name="overdueApplyLateFee" id="overdueLateFeeNo" value="false" checked />
-                            <label class="form-check-label small" for="overdueLateFeeNo">
-                                <strong>No (Default)</strong> — Keep current invoice amounts unchanged
-                            </label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="radio" name="overdueApplyLateFee" id="overdueLateFeeYes" value="true" />
-                            <label class="form-check-label small" for="overdueLateFeeYes">
-                                <strong>Yes, apply late fee</strong> — Apply configured property late fee to eligible overdue invoices first
-                            </label>
-                        </div>
-                    </div>
-                </div>
-
-                <div>
-                    <div class="small fw-semibold text-muted mb-2">Overdue Guests Preview (<%= overdueInvoicesCount %>)</div>
-                    <div class="list-group list-group-flush border rounded-3" style="max-height: 220px; overflow-y: auto;">
-                        <% overdueInvoicesList.forEach(inv => { %>
-                            <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 small">
-                                <div>
-                                    <div class="fw-semibold"><%= inv.guestName %></div>
-                                    <div class="text-muted" style="font-size: 0.72rem;"><%= inv.propertyName %> · Room <%= inv.roomNumber %>-<%= inv.bedLabel %></div>
-                                </div>
-                                <div class="text-end">
-                                    <div class="fw-bold text-danger">&#8377;<%= Number(inv.balanceDue || 0).toFixed(2) %></div>
-                                    <div class="text-muted" style="font-size: 0.72rem;">
-                                        Late Fee: &#8377;<%= Number(inv.lateFee || 0).toFixed(2) %>
-                                    </div>
-                                </div>
-                            </div>
-                        <% }) %>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
-                <button type="button"
-                    id="confirmSendOverdueRemindersBtn"
-                    class="btn btn-danger btn-sm fw-semibold"
-                    data-endpoint="/ops/invoices/send-reminders-bulk"
-                    data-property-id="<%= selectedPropId %>">
-                    <i class="bi bi-whatsapp me-1"></i>Send Overdue Reminders
+<div class="pro-card overflow-hidden">
+    <div class="px-3 pt-3 border-bottom">
+        <ul class="nav nav-tabs border-bottom-0" id="billingStatusTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active fw-semibold" id="tab-pending-btn" data-bs-toggle="tab" data-bs-target="#tabPendingDues" type="button" role="tab">
+                    Pending Dues <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><%= pendingDuesList.length %></span>
                 </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link fw-semibold" id="tab-overdue-btn" data-bs-toggle="tab" data-bs-target="#tabOverdueDues" type="button" role="tab">
+                    Overdue <span class="badge bg-danger-subtle text-danger ms-1"><%= overdueInvoicesList.length %></span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link fw-semibold" id="tab-paid-btn" data-bs-toggle="tab" data-bs-target="#tabPaidInvoices" type="button" role="tab">
+                    Paid <span class="badge bg-success-subtle text-success ms-1"><%= paidInvoicesList.length %></span>
+                </button>
+            </li>
+        </ul>
+    </div>
+
+    <div class="tab-content">
+        <!-- Tab 1: Pending Dues -->
+        <div class="tab-pane fade show active" id="tabPendingDues" role="tabpanel">
+            <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span class="small text-muted">Upcoming unpaid invoices not yet past due.</span>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-success btn-sm fw-semibold"
+                        data-billing-remind-selected="pending"
+                        data-property-id="<%= selectedPropIdNum %>"
+                        <%= pendingDuesList.length === 0 ? 'disabled' : '' %>>
+                        <i class="bi bi-whatsapp me-1"></i>Send Reminder (Selected)
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm fw-semibold"
+                        data-billing-remind-all="pending"
+                        data-property-id="<%= selectedPropIdNum %>"
+                        <%= pendingDuesList.length === 0 ? 'disabled' : '' %>>
+                        <i class="bi bi-whatsapp me-1"></i>Send Bulk Reminder (All)
+                    </button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small" data-billing-table="pending">
+                    <thead>
+                        <tr>
+                            <th class="ps-3" style="width: 36px;">
+                                <input class="form-check-input billing-select-all" type="checkbox" data-target="pending" aria-label="Select all pending" />
+                            </th>
+                            <th>Month</th>
+                            <th>Guest</th>
+                            <th>Room / Bed</th>
+                            <th>Rent</th>
+                            <th>Total</th>
+                            <th>Paid</th>
+                            <th>Due Date</th>
+                            <th class="pe-3">Balance</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% if (pendingDuesList.length === 0) { %>
+                            <tr><td colspan="9" class="text-center text-muted py-4">No pending dues for this property.</td></tr>
+                        <% } else { %>
+                            <% pendingDuesList.forEach(inv => {
+                                const remMeta = getReminderMeta(inv);
+                            %>
+                                <tr>
+                                    <td class="ps-3">
+                                        <input class="form-check-input billing-inv-check" type="checkbox" data-group="pending" value="<%= inv.id %>" />
+                                    </td>
+                                    <td class="fw-semibold"><%= inv.billingMonth %></td>
+                                    <td>
+                                        <div class="fw-semibold"><%= inv.guestName %></div>
+                                        <div class="text-muted"><%= inv.guestPhone %></div>
+                                    </td>
+                                    <td>Room <%= inv.roomNumber %> · <%= inv.bedLabel %></td>
+                                    <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
+                                    <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
+                                    <td class="text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
+                                    <td>
+                                        <div class="fw-semibold"><%= remMeta.dueLabel %></div>
+                                        <% if (inv.lastReminderSentAt) { %>
+                                            <div class="text-success" style="font-size: 0.72rem;">Reminded <%= new Date(inv.lastReminderSentAt).toLocaleString('en-IN') %></div>
+                                        <% } %>
+                                    </td>
+                                    <td class="pe-3 fw-bold text-warning-emphasis">INR <%= Number(inv.balanceDue).toFixed(2) %></td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Tab 2: Overdue -->
+        <div class="tab-pane fade" id="tabOverdueDues" role="tabpanel">
+            <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span class="small text-muted">Past-due invoices requiring immediate follow-up.</span>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-danger btn-sm fw-semibold"
+                        data-billing-remind-selected="overdue"
+                        data-property-id="<%= selectedPropIdNum %>"
+                        <%= overdueInvoicesList.length === 0 ? 'disabled' : '' %>>
+                        <i class="bi bi-whatsapp me-1"></i>Send Reminder (Selected)
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm fw-semibold"
+                        data-billing-remind-all="overdue"
+                        data-property-id="<%= selectedPropIdNum %>"
+                        <%= overdueInvoicesList.length === 0 ? 'disabled' : '' %>>
+                        <i class="bi bi-whatsapp me-1"></i>Send Bulk Reminder (All)
+                    </button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small" data-billing-table="overdue">
+                    <thead>
+                        <tr>
+                            <th class="ps-3" style="width: 36px;">
+                                <input class="form-check-input billing-select-all" type="checkbox" data-target="overdue" aria-label="Select all overdue" />
+                            </th>
+                            <th>Month</th>
+                            <th>Guest</th>
+                            <th>Room / Bed</th>
+                            <th>Late Fee</th>
+                            <th>Total</th>
+                            <th>Paid</th>
+                            <th>Due Date</th>
+                            <th class="pe-3">Balance Due</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% if (overdueInvoicesList.length === 0) { %>
+                            <tr><td colspan="9" class="text-center text-muted py-4">No overdue invoices for this property.</td></tr>
+                        <% } else { %>
+                            <% overdueInvoicesList.forEach(inv => {
+                                const remMeta = getReminderMeta(inv);
+                            %>
+                                <tr>
+                                    <td class="ps-3">
+                                        <input class="form-check-input billing-inv-check" type="checkbox" data-group="overdue" value="<%= inv.id %>" />
+                                    </td>
+                                    <td class="fw-semibold"><%= inv.billingMonth %></td>
+                                    <td>
+                                        <div class="fw-semibold"><%= inv.guestName %></div>
+                                        <div class="text-muted"><%= inv.guestPhone %></div>
+                                    </td>
+                                    <td>Room <%= inv.roomNumber %> · <%= inv.bedLabel %></td>
+                                    <td class="text-danger">INR <%= Number(inv.lateFee || 0).toFixed(2) %></td>
+                                    <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
+                                    <td class="text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
+                                    <td>
+                                        <div class="fw-semibold text-danger"><%= remMeta.dueLabel %></div>
+                                        <% if (inv.lastReminderSentAt) { %>
+                                            <div class="text-success" style="font-size: 0.72rem;">Reminded <%= new Date(inv.lastReminderSentAt).toLocaleString('en-IN') %></div>
+                                        <% } %>
+                                    </td>
+                                    <td class="pe-3 fw-bold text-danger">INR <%= Number(inv.balanceDue).toFixed(2) %></td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Tab 3: Paid -->
+        <div class="tab-pane fade" id="tabPaidInvoices" role="tabpanel">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead>
+                        <tr>
+                            <th class="ps-3">Month</th>
+                            <th>Guest</th>
+                            <th>Room / Bed</th>
+                            <th>Rent</th>
+                            <th>Deposit / Extras</th>
+                            <th>Total Paid</th>
+                            <th>Due Date</th>
+                            <th class="pe-3 text-end">Receipt</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% if (paidInvoicesList.length === 0) { %>
+                            <tr><td colspan="8" class="text-center text-muted py-4">No paid invoices yet for this property.</td></tr>
+                        <% } else { %>
+                            <% paidInvoicesList.forEach(inv => {
+                                const remMeta = getReminderMeta(inv);
+                            %>
+                                <tr>
+                                    <td class="ps-3 fw-semibold"><%= inv.billingMonth %></td>
+                                    <td>
+                                        <div class="fw-semibold"><%= inv.guestName %></div>
+                                        <div class="text-muted"><%= inv.guestPhone %></div>
+                                    </td>
+                                    <td>Room <%= inv.roomNumber %> · <%= inv.bedLabel %></td>
+                                    <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
+                                    <td>INR <%= Number(inv.otherCharges || 0).toFixed(2) %></td>
+                                    <td class="fw-bold text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
+                                    <td><%= remMeta.dueLabel %></td>
+                                    <td class="pe-3 text-end">
+                                        <a href="/invoices/<%= inv.id %>/pdf" target="_blank" rel="noopener noreferrer" class="btn btn-outline-success btn-sm">
+                                            <i class="bi bi-file-earmark-pdf me-1"></i>Receipt PDF
+                                        </a>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        <% } %>
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
 </div>
-<% } %>
+
+<script>
+(function () {
+    document.querySelectorAll('.billing-select-all').forEach(master => {
+        master.addEventListener('change', function () {
+            const grp = this.getAttribute('data-target');
+            document.querySelectorAll(`.billing-inv-check[data-group="${grp}"]`).forEach(cb => {
+                cb.checked = master.checked;
+            });
+        });
+    });
+
+    async function sendReminders(payload, btn) {
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+        try {
+            const resp = await fetch('/ops/invoices/send-reminders-bulk', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                alert(data.message || 'Failed to send WhatsApp reminders.');
+                return;
+            }
+            alert(`WhatsApp reminders: ${data.sentCount || 0} sent, ${data.failedCount || 0} failed.`);
+            window.location.reload();
+        } catch {
+            alert('Network error sending WhatsApp reminders.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    }
+
+    document.querySelectorAll('[data-billing-remind-selected]').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const grp = this.getAttribute('data-billing-remind-selected');
+            const propId = Number(this.getAttribute('data-property-id') || 0) || null;
+            const ids = Array.from(document.querySelectorAll(`.billing-inv-check[data-group="${grp}"]:checked`)).map(el => Number(el.value));
+            if (ids.length === 0) {
+                alert('Please select at least one invoice.');
+                return;
+            }
+            sendReminders({ propertyId: propId, overdueOnly: grp === 'overdue', applyLateFee: false, invoiceIds: ids }, this);
+        });
+    });
+
+    document.querySelectorAll('[data-billing-remind-all]').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const grp = this.getAttribute('data-billing-remind-all');
+            const propId = Number(this.getAttribute('data-property-id') || 0) || null;
+            const ids = Array.from(document.querySelectorAll(`.billing-inv-check[data-group="${grp}"]`)).map(el => Number(el.value));
+            if (ids.length === 0) return;
+            sendReminders({ propertyId: propId, overdueOnly: grp === 'overdue', applyLateFee: false, invoiceIds: ids }, this);
+        });
+    });
+})();
+</script>

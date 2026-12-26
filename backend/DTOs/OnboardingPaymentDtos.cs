@@ -31,7 +31,8 @@ public record OnboardingPaymentDto(
     string VerificationStatus = "Pending",
     string? ScreenshotImageUrl = null,
     DateTimeOffset? ScreenshotReceivedAt = null,
-    string? UtrReference = null);
+    string? UtrReference = null,
+    string? ApprovedByUserName = null);
 
 public record SyncCashfreeReturnRequest(
     [Required] string LinkId);

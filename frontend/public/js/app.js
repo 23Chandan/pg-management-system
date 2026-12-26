@@ -1304,7 +1304,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!kycBox || !kycBadge) return;
 
             kycBox.innerHTML = '';
-            const hasId = Boolean(stayObj && (stayObj.idProofLast4 || stayObj.idProofNumber || stayObj.idProofFileKey || stayObj.idProofUrl));
+            const hasId = Boolean(stayObj && (stayObj.idProofLast4 || stayObj.idProofNumber || stayObj.idProofFileKey || stayObj.idProofUrl || stayObj.hasAadhaarFront || stayObj.hasAadhaarBack));
             kycBadge.classList.remove('d-none', 'pill-Available', 'pill-Reserved');
             kycBadge.classList.add(hasId ? 'pill-Available' : 'pill-Reserved');
             kycBadge.textContent = hasId ? 'KYC On File' : 'KYC Pending';
@@ -1333,6 +1333,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     : stayObj.idProofUrl;
                 if (viewHref) {
                     lines.push(`<div class="mt-1"><a href="${escapeDrawerHtml(viewHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm"><i class="bi bi-file-earmark-lock2 me-1"></i>View ID Document</a></div>`);
+                }
+                if (stayObj.hasAadhaarFront || stayObj.hasAadhaarBack) {
+                    const aadhaarBtns = [];
+                    if (stayObj.hasAadhaarFront) {
+                        aadhaarBtns.push(`<a href="/api/guests/stays/${encodeURIComponent(stayObj.id)}/aadhaar/front" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm"><i class="bi bi-card-image me-1"></i>Aadhaar Front</a>`);
+                    }
+                    if (stayObj.hasAadhaarBack) {
+                        aadhaarBtns.push(`<a href="/api/guests/stays/${encodeURIComponent(stayObj.id)}/aadhaar/back" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm"><i class="bi bi-card-image me-1"></i>Aadhaar Back</a>`);
+                    }
+                    lines.push(`<div class="d-flex flex-wrap gap-2 mt-2">${aadhaarBtns.join('')}</div>`);
                 }
             }
             if (lines.length > 0) {

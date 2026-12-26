@@ -207,16 +207,18 @@ public class RentCalculationService : IRentCalculationService
 
         if (normalized == "CalendarFirst")
         {
-            var nextFirst = new DateOnly(checkInDate.Year, checkInDate.Month, 1).AddMonths(1);
+            var firstOfCurrent = new DateOnly(checkInDate.Year, checkInDate.Month, 1);
             if (checkInDate.Day == 1)
             {
-                return (normalized, roundedMonthly, nextFirst, null, null);
+                return (normalized, roundedMonthly, firstOfCurrent.AddMonths(1), null, null);
             }
 
             var daysInMonth = DateTime.DaysInMonth(checkInDate.Year, checkInDate.Month);
             var remainingDays = daysInMonth - checkInDate.Day + 1;
             var prorata = Math.Round((roundedMonthly / daysInMonth) * remainingDays, 0, MidpointRounding.AwayFromZero);
-            return (normalized, prorata, nextFirst, remainingDays, prorata);
+            var initialPlusNextMonth = prorata + roundedMonthly;
+            var nextDueAfterIncludedMonth = firstOfCurrent.AddMonths(2);
+            return (normalized, initialPlusNextMonth, nextDueAfterIncludedMonth, remainingDays, prorata);
         }
 
         // Anniversary: same day next month (DateOnly.AddMonths clamps month-end cleanly, e.g. Jan 31 -> Feb 28/29)
@@ -231,7 +233,8 @@ public class RentCalculationService : IRentCalculationService
         {
             if (year == checkInDate.Year && month == checkInDate.Month)
             {
-                return new DateOnly(checkInDate.Year, checkInDate.Month, 1).AddMonths(1);
+                var firstOfCurrent = new DateOnly(checkInDate.Year, checkInDate.Month, 1);
+                return checkInDate.Day == 1 ? firstOfCurrent.AddMonths(1) : firstOfCurrent.AddMonths(2);
             }
 
             return new DateOnly(year, month, 1);

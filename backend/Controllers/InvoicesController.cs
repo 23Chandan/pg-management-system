@@ -452,6 +452,7 @@ public class InvoicesController : ControllerBase
             return BadRequest(new { message = $"Payment amount ({request.Amount}) exceeds remaining balance ({remainingBalance})." });
         }
 
+        var isCash = request.PaymentMode == PaymentMode.Cash;
         var payment = new PaymentTransaction
         {
             PgOwnerId = invoice.PgOwnerId,
@@ -461,17 +462,23 @@ public class InvoicesController : ControllerBase
             GatewayPaymentId = request.ReferenceNumber?.Trim(),
             Amount = Math.Round(request.Amount, 2),
             PaymentMode = request.PaymentMode,
+            PaymentMethod = isCash ? "Cash" : request.PaymentMode.ToString(),
+            VerificationStatus = isCash ? "AwaitingCashApproval" : "Paid",
+            ApprovalStatus = isCash ? PaymentApprovalStatus.PendingApproval : PaymentApprovalStatus.Approved,
             PaidAt = request.PaidAt ?? DateTime.UtcNow
         };
 
         _db.PaymentTransactions.Add(payment);
 
-        invoice.AmountPaid = Math.Round(invoice.AmountPaid + payment.Amount, 2);
-        invoice.Status = _rentService.ComputeInvoiceStatus(
-            invoice.TotalAmount,
-            invoice.AmountPaid,
-            invoice.DueDate,
-            _rentService.GetBillingToday());
+        if (!isCash)
+        {
+            invoice.AmountPaid = Math.Round(invoice.AmountPaid + payment.Amount, 2);
+            invoice.Status = _rentService.ComputeInvoiceStatus(
+                invoice.TotalAmount,
+                invoice.AmountPaid,
+                invoice.DueDate,
+                _rentService.GetBillingToday());
+        }
 
         _db.CommunicationLogs.Add(new CommunicationLog
         {
@@ -644,6 +651,12 @@ public class InvoicesController : ControllerBase
         if (request?.PropertyId is > 0)
         {
             query = query.Where(i => i.PropertyId == request.PropertyId.Value);
+        }
+
+        if (request?.InvoiceIds is { Count: > 0 })
+        {
+            var ids = request.InvoiceIds.Distinct().ToList();
+            query = query.Where(i => ids.Contains(i.Id));
         }
 
         if (request?.OverdueOnly == true)
@@ -1096,7 +1109,9 @@ public class InvoicesController : ControllerBase
 
         var query = _db.PaymentTransactions
             .AsNoTracking()
-            .Where(pt => pt.ApprovalStatus == PaymentApprovalStatus.PendingApproval || pt.VerificationStatus == "ScreenshotReceived");
+            .Where(pt => pt.ApprovalStatus == PaymentApprovalStatus.PendingApproval ||
+                         pt.VerificationStatus == "ScreenshotReceived" ||
+                         pt.VerificationStatus == "AwaitingCashApproval");
 
         if (propertyId.HasValue)
         {
@@ -1125,6 +1140,8 @@ public class InvoicesController : ControllerBase
                 pt.ApprovalStatus,
                 pt.PaidAt,
                 pt.VerificationStatus,
+                pt.PaymentMode,
+                pt.PaymentMethod,
                 HasDb = pt.ScreenshotImageData != null && pt.ScreenshotImageData.Length > 0
             })
             .ToListAsync();
@@ -1134,6 +1151,9 @@ public class InvoicesController : ControllerBase
             var url = pt.HasDb
                 ? $"/api/payments/{pt.Id}/screenshot?sourceType=PaymentTransaction"
                 : (pt.ScreenshotImageUrl ?? pt.ProofScreenshotUrl);
+            var methodLabel = pt.PaymentMode == PaymentMode.Cash || string.Equals(pt.PaymentMethod, "Cash", StringComparison.OrdinalIgnoreCase)
+                ? "Cash"
+                : (string.IsNullOrWhiteSpace(pt.PaymentMethod) ? "DirectUpi" : pt.PaymentMethod);
             return new PendingPaymentApprovalDto(
                 pt.Id,
                 pt.PropertyId,
@@ -1153,12 +1173,16 @@ public class InvoicesController : ControllerBase
                 "PaymentTransaction",
                 pt.VerificationStatus,
                 url,
-                pt.HasDb);
+                pt.HasDb,
+                methodLabel);
         }).ToList();
 
         var opQuery = _db.OnboardingPayments
             .AsNoTracking()
-            .Where(op => op.VerificationStatus == "ScreenshotReceived" && op.PaymentStatus == OnboardingPaymentStatus.Pending);
+            .Where(op => op.PaymentStatus == OnboardingPaymentStatus.Pending &&
+                         (op.VerificationStatus == "ScreenshotReceived" ||
+                          op.VerificationStatus == "AwaitingCashApproval" ||
+                          op.PaymentMode == OnboardingPaymentMode.Cash));
 
         if (propertyId.HasValue)
         {
@@ -1185,6 +1209,8 @@ public class InvoicesController : ControllerBase
                 op.ScreenshotReceivedAt,
                 op.CreatedAt,
                 op.VerificationStatus,
+                op.PaymentMode,
+                op.PaymentMethod,
                 HasDb = op.ScreenshotImageData != null && op.ScreenshotImageData.Length > 0
             })
             .ToListAsync();
@@ -1194,6 +1220,9 @@ public class InvoicesController : ControllerBase
             var url = op.HasDb
                 ? $"/api/payments/{op.Id}/screenshot?sourceType=OnboardingPayment"
                 : op.ScreenshotImageUrl;
+            var methodLabel = op.PaymentMode == OnboardingPaymentMode.Cash || string.Equals(op.PaymentMethod, "Cash", StringComparison.OrdinalIgnoreCase)
+                ? "Cash"
+                : (string.IsNullOrWhiteSpace(op.PaymentMethod) ? "DirectUpi" : op.PaymentMethod);
             result.Add(new PendingPaymentApprovalDto(
                 op.Id,
                 op.PropertyId,
@@ -1213,7 +1242,8 @@ public class InvoicesController : ControllerBase
                 "OnboardingPayment",
                 op.VerificationStatus,
                 url,
-                op.HasDb));
+                op.HasDb,
+                methodLabel));
         }
 
         return Ok(result.OrderByDescending(r => r.PaidAt).ToList());
@@ -1256,9 +1286,18 @@ public class InvoicesController : ControllerBase
             return BadRequest(new { message = $"Payment amount ({payment.Amount}) exceeds current remaining balance ({remaining})." });
         }
 
+        var approverId = _tenantContext.CurrentUserId;
+        var approverName = approverId.HasValue
+            ? await _db.Users.AsNoTracking().Where(u => u.Id == approverId.Value).Select(u => u.FullName).FirstOrDefaultAsync()
+            : null;
+
         payment.ApprovalStatus = PaymentApprovalStatus.Approved;
-        payment.ReviewedByUserId = _tenantContext.CurrentUserId;
+        payment.VerificationStatus = "Paid";
+        payment.ReviewedByUserId = approverId;
         payment.ReviewedAt = DateTime.UtcNow;
+        payment.VerifiedByUserId = approverId;
+        payment.VerifiedAt = DateTimeOffset.UtcNow;
+        payment.ApprovedByUserName = approverName;
 
         invoice.AmountPaid = Math.Round(invoice.AmountPaid + payment.Amount, 2);
         invoice.Status = _rentService.ComputeInvoiceStatus(

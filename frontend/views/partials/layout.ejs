@@ -79,7 +79,7 @@
                 items: [
                     { tab: 'onboarding', href: '/owner?tab=onboarding', icon: 'user-plus', text: 'Guest Onboarding' },
                     { tab: 'bookings', href: '/owner?tab=bookings', icon: 'calendar-check', text: 'Bookings & Guests' },
-                    { tab: 'team', href: '/owner?tab=team', icon: 'user-cog', text: 'PG Managers' },
+                    { tab: 'team', href: '/owner?tab=team', icon: 'user-cog', text: 'PG Managers', disabled: true, comingSoon: true },
                     { tab: 'staff', href: '/owner?tab=staff', icon: 'id-card', text: 'Staff & Payroll', disabled: true, comingSoon: true }
                 ]
             },
@@ -88,13 +88,13 @@
                 items: [
                     { tab: 'billing', href: '/owner?tab=billing', icon: 'receipt', text: 'Billing & Invoices' },
                     { tab: 'payments', href: '/owner?tab=payments', icon: 'credit-card', text: 'Payment Records' },
-                    { tab: 'operations', href: '/owner?tab=operations', icon: 'trending-up', text: 'Profit & Expenses' }
+                    { tab: 'operations', href: '/owner?tab=operations', icon: 'trending-up', text: 'Profit & Expenses', disabled: true, comingSoon: true }
                 ]
             },
             {
                 label: 'Operations & Comms',
                 items: [
-                    { tab: 'community', href: '/owner?tab=community', icon: 'wrench', text: 'Ops & Approvals', badge: pendingCount },
+                    { tab: 'community', href: '/owner?tab=community', icon: 'wrench', text: 'Payment Approval', badge: pendingCount },
                     { tab: 'payment-rules', href: '/owner?tab=payment-rules', icon: 'sliders-horizontal', text: 'Rules & Payment Settings' },
                     { tab: 'communications', href: '/owner?tab=communications', icon: 'megaphone', text: 'Broadcast & Logs' }
                 ]
@@ -127,7 +127,7 @@
             {
                 label: 'Operations & Comms',
                 items: [
-                    { tab: 'community', href: '/manager?tab=community', icon: 'wrench', text: 'Ops & Approvals', badge: pendingCount },
+                    { tab: 'community', href: '/manager?tab=community', icon: 'wrench', text: 'Payment Approval', badge: pendingCount },
                     { tab: 'payment-rules', href: '/manager?tab=payment-rules', icon: 'sliders-horizontal', text: 'Rules & Payment Settings' },
                     { tab: 'communications', href: '/manager?tab=communications', icon: 'megaphone', text: 'Broadcast & Logs' }
                 ]
@@ -185,8 +185,12 @@
                             <span class="pgms-sidebar-text flex-fill"><%= item.text %></span>
                             <span class="badge rounded-pill bg-secondary-subtle text-secondary pgms-sidebar-badge" style="font-size: 0.65rem;">Coming Soon</span>
                         </a>
-                    <% } else { %>
-                        <a href="<%= item.href %>" class="pgms-nav-link <%= isActive ? 'active' : '' %>" title="<%= item.text %>">
+                    <% } else {
+                        const navHref = (currentFilters.propertyId && !item.disabled && item.href.startsWith('/'))
+                            ? `${item.href}${item.href.includes('?') ? '&' : '?'}propertyId=${encodeURIComponent(currentFilters.propertyId)}`
+                            : item.href;
+                    %>
+                        <a href="<%= navHref %>" class="pgms-nav-link <%= isActive ? 'active' : '' %>" title="<%= item.text %>">
                             <i data-lucide="<%= item.icon %>"></i>
                             <span class="pgms-sidebar-text flex-fill"><%= item.text %></span>
                             <% if (item.badge && item.badge > 0) { %>
@@ -238,8 +242,12 @@
                                 <span class="flex-fill"><%= item.text %></span>
                                 <span class="badge rounded-pill bg-secondary-subtle text-secondary" style="font-size: 0.65rem;">Coming Soon</span>
                             </a>
-                        <% } else { %>
-                            <a href="<%= item.href %>" class="pgms-nav-link <%= item.tab === currentTab ? 'active' : '' %>">
+                        <% } else {
+                            const mobHref = (currentFilters.propertyId && !item.disabled && item.href.startsWith('/'))
+                                ? `${item.href}${item.href.includes('?') ? '&' : '?'}propertyId=${encodeURIComponent(currentFilters.propertyId)}`
+                                : item.href;
+                        %>
+                            <a href="<%= mobHref %>" class="pgms-nav-link <%= item.tab === currentTab ? 'active' : '' %>">
                                 <i data-lucide="<%= item.icon %>"></i>
                                 <span class="flex-fill"><%= item.text %></span>
                                 <% if (item.badge && item.badge > 0) { %>
@@ -287,7 +295,9 @@
                             <span class="input-group-text border-end-0 text-muted">
                                 <i data-lucide="building" style="width:14px;height:14px;"></i>
                             </span>
-                            <select name="propertyId" class="form-select form-select-sm border-start-0 fw-medium" onchange="this.form.submit()" aria-label="Switch Property">
+                            <select name="propertyId" id="globalPropertySelect" class="form-select form-select-sm border-start-0 fw-medium"
+                                onchange="try{localStorage.setItem('pgms_selected_property_id',this.value||'all');}catch(e){} this.form.submit();"
+                                aria-label="Switch Property">
                                 <option value="">All Properties (<%= propList.length %>)</option>
                                 <% propList.forEach(p => { %>
                                     <option value="<%= p.id %>" <%= Number(currentFilters.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>

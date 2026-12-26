@@ -18,6 +18,10 @@ public class GuestStay : ITenantEntity
     public string? IdProofLast4 { get; set; }
     public string? IdProofFileKey { get; set; }
     public string? IdProofUrl { get; set; }
+    public byte[]? AadhaarFrontImageData { get; set; }
+    public string? AadhaarFrontContentType { get; set; }
+    public byte[]? AadhaarBackImageData { get; set; }
+    public string? AadhaarBackContentType { get; set; }
     public string? Gender { get; set; }
     public string? PermanentAddress { get; set; }
     public string? OccupationOrCollege { get; set; }

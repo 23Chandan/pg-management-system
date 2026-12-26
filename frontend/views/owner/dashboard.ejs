@@ -32,76 +32,73 @@
     const pendingUpiList = Array.isArray(pendingApprovals) ? pendingApprovals : [];
 %>
 
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-    <div>
-        <h4 class="fw-bold mb-0">Owner Portfolio Dashboard</h4>
-        <div class="text-muted small"><%= properties.length %> propert<%= properties.length === 1 ? 'y' : 'ies' %> · <%= occupancy.summary.totalBeds %> total beds</div>
+<% if (activeTab === 'bedmap' || activeTab === 'overview') {
+    const currentMonthIso = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
+    const dashMonths = [];
+    for (let i = 0; i < 6; i++) {
+        const d = new Date(nowDate.getFullYear(), nowDate.getMonth() - i, 1);
+        const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const label = d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+        dashMonths.push({ val, label: i === 0 ? `${label} (Current)` : (i === 1 ? `${label} (Last Month)` : label) });
+    }
+%>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h4 class="fw-bold mb-0">Owner Portfolio Dashboard</h4>
+            <div class="text-muted small"><%= properties.length %> propert<%= properties.length === 1 ? 'y' : 'ies' %> · <%= occupancy.summary.totalBeds %> total beds</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <select id="dashMonthFilter" class="form-select form-select-sm" style="width: auto; min-width: 170px;" aria-label="Filter by month">
+                <% dashMonths.forEach(m => { %>
+                    <option value="<%= m.val %>" <%= m.val === currentMonthIso ? 'selected' : '' %>><%= m.label %></option>
+                <% }) %>
+            </select>
+            <select id="dashPropertyFilter" class="form-select form-select-sm" style="width: auto; min-width: 200px;" aria-label="Filter by PG property">
+                <option value="" <%= !filters?.propertyId ? 'selected' : '' %>>All Properties (Combined)</option>
+                <% properties.forEach(p => { %>
+                    <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
+                <% }) %>
+            </select>
+        </div>
     </div>
-</div>
 
-<% if (activeTab === 'bedmap' || activeTab === 'overview') { %>
-    <!-- 4 Owner KPI Cards -->
+    <!-- 2 Owner KPI Cards: Revenue Collected & Pending Dues -->
     <div class="row g-3 mb-4">
-        <div class="col-6 col-xl-3">
+        <div class="col-12 col-md-6">
             <div class="kpi-card">
                 <div class="d-flex justify-content-between align-items-start">
                     <div>
                         <div class="kpi-label mb-1">Revenue Collected</div>
-                        <div class="kpi-value text-success">INR <%= fmtInr(monthlyRevenueCollected) %></div>
-                        <div class="small text-muted mt-1">Approved rent &amp; onboarding</div>
+                        <div class="kpi-value text-success" id="dashRevenueValue">INR <%= fmtInr(monthlyRevenueCollected) %></div>
+                        <div class="small text-muted mt-1" id="dashRevenueSub">Approved rent &amp; onboarding</div>
                     </div>
                     <span class="kpi-icon-box bg-success-subtle text-success"><i data-lucide="indian-rupee" style="width:20px;height:20px;"></i></span>
                 </div>
             </div>
         </div>
-        <div class="col-6 col-xl-3">
+        <div class="col-12 col-md-6">
             <div class="kpi-card">
                 <div class="d-flex justify-content-between align-items-start">
                     <div>
                         <div class="kpi-label mb-1">Pending Dues</div>
-                        <div class="kpi-value text-danger">INR <%= fmtInr(pendingDues) %></div>
-                        <div class="small text-muted mt-1"><%= invoices.filter(i => i.status !== 'Paid').length %> open invoice(s)</div>
+                        <div class="kpi-value text-danger" id="dashDuesValue">INR <%= fmtInr(pendingDues) %></div>
+                        <div class="small text-muted mt-1" id="dashDuesSub"><%= invoices.filter(i => i.status !== 'Paid').length %> open invoice(s)</div>
                     </div>
                     <span class="kpi-icon-box bg-danger-subtle text-danger"><i data-lucide="alert-circle" style="width:20px;height:20px;"></i></span>
                 </div>
             </div>
         </div>
-        <div class="col-6 col-xl-3">
-            <div class="kpi-card">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <div class="kpi-label mb-1">Occupancy Rate</div>
-                        <div class="kpi-value text-primary"><%= occupancy.summary.occupancyRatePercent %>%</div>
-                        <div class="small text-muted mt-1"><%= occupancy.summary.occupiedBeds %>/<%= occupancy.summary.totalBeds %> beds occupied</div>
-                    </div>
-                    <span class="kpi-icon-box bg-primary-subtle text-primary"><i data-lucide="bed-double" style="width:20px;height:20px;"></i></span>
-                </div>
-            </div>
-        </div>
-        <div class="col-6 col-xl-3">
-            <div class="kpi-card">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <div class="kpi-label mb-1">Net Profit</div>
-                        <div class="kpi-value <%= netProfit >= 0 ? 'text-primary' : 'text-danger' %>">INR <%= fmtInr(netProfit) %></div>
-                        <div class="small text-muted mt-1"><%= profitMargin.toFixed(1) %>% margin after expenses</div>
-                    </div>
-                    <span class="kpi-icon-box bg-warning-subtle text-warning-emphasis"><i data-lucide="trending-up" style="width:20px;height:20px;"></i></span>
-                </div>
-            </div>
-        </div>
     </div>
 
-    <!-- Chart.js Revenue vs Expense + Pending UPI Approvals Widget -->
+    <!-- Expanded Revenue Chart -->
     <div class="row g-4 mb-4">
-        <div class="col-lg-7">
+        <div class="col-12">
             <div class="pro-card p-3 p-md-4 h-100">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <div>
-                        <h6 class="fw-bold mb-0">Revenue vs. Expenses</h6>
-                        <div class="small text-muted">6-month cashflow across rent, onboarding, bills &amp; payroll</div>
+                        <h6 class="fw-bold mb-0">Revenue Overview</h6>
+                        <div class="small text-muted">6-month revenue across rent &amp; onboarding collections</div>
                     </div>
-                    <a href="/owner?tab=operations" class="small text-decoration-none fw-semibold">Full Ledger →</a>
                 </div>
                 <div style="height: 250px;">
                     <canvas id="ownerRevenueExpenseChart"
@@ -111,52 +108,76 @@
                 </div>
             </div>
         </div>
-
-        <div class="col-lg-5">
-            <div class="pro-card p-3 p-md-4 h-100 d-flex flex-column">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h6 class="fw-bold mb-0">
-                        <i class="bi bi-check2-square me-2 text-success"></i>Pending UPI Proof Approvals
-                        <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><%= pendingUpiList.length %></span>
-                    </h6>
-                    <a href="/owner?tab=community" class="small text-decoration-none fw-semibold">View All →</a>
-                </div>
-                <% if (pendingUpiList.length === 0) { %>
-                    <div class="my-auto text-center text-muted small py-4">
-                        <i class="bi bi-check-circle text-success fs-3 d-block mb-1"></i>
-                        All offline UPI receipts are reviewed!
-                    </div>
-                <% } else { %>
-                    <div class="d-flex flex-column gap-2 overflow-auto" style="max-height: 250px;">
-                        <% pendingUpiList.slice(0, 5).forEach(p => { %>
-                            <div class="border rounded-3 p-2 bg-light-subtle">
-                                <div class="d-flex justify-content-between align-items-start gap-2">
-                                    <div class="small">
-                                        <div class="fw-semibold"><%= p.guestName %> <span class="text-muted">· <%= p.bedLabel %></span></div>
-                                        <div class="text-muted"><%= p.billingMonth %> · UTR: <code><%= p.gatewayPaymentId || '-' %></code></div>
-                                    </div>
-                                    <div class="fw-bold text-primary small">INR <%= Number(p.amount).toFixed(2) %></div>
-                                </div>
-                                <div class="d-flex gap-1 mt-2 justify-content-end">
-                                    <% if (p.proofScreenshotUrl) { %>
-                                        <a href="<%= p.proofScreenshotUrl %>" target="_blank" class="btn btn-outline-secondary btn-sm py-0 px-2">Proof</a>
-                                    <% } %>
-                                    <form method="POST" action="/ops/invoices/payments/<%= p.id %>/approve" class="m-0">
-                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                        <button type="submit" class="btn btn-success btn-sm py-0 px-2">Approve</button>
-                                    </form>
-                                    <form method="POST" action="/ops/invoices/payments/<%= p.id %>/reject" class="m-0">
-                                        <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Reject</button>
-                                    </form>
-                                </div>
-                            </div>
-                        <% }) %>
-                    </div>
-                <% } %>
-            </div>
-        </div>
     </div>
+
+    <script>
+    (function () {
+        const invData = <%- JSON.stringify((invoices || []).map(i => ({
+            propertyId: Number(i.propertyId),
+            billingMonth: String(i.billingMonth || ''),
+            amountPaid: Number(i.amountPaid || 0),
+            balanceDue: Number(i.balanceDue || 0),
+            status: String(i.status || '')
+        }))).replace(/</g, '\\u003c') %>;
+        const onbData = <%- JSON.stringify((onboardingPayments || []).map(op => ({
+            propertyId: Number(op.propertyId),
+            month: String(op.paidDate || op.createdAt || '').slice(0, 7),
+            amount: Number(op.amount || 0),
+            status: String(op.paymentStatus || '')
+        }))).replace(/</g, '\\u003c') %>;
+        const chartLabels = <%- JSON.stringify(chartMonths) %>;
+        const monthSel = document.getElementById('dashMonthFilter');
+        const propSel = document.getElementById('dashPropertyFilter');
+        const revEl = document.getElementById('dashRevenueValue');
+        const duesEl = document.getElementById('dashDuesValue');
+        const duesSubEl = document.getElementById('dashDuesSub');
+        const fmt = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        function applyDashboardFilter() {
+            const m = monthSel ? monthSel.value : '';
+            const pid = propSel && propSel.value ? Number(propSel.value) : null;
+
+            const filteredInv = invData.filter(i => (!pid || i.propertyId === pid) && (!m || i.billingMonth === m));
+            const filteredOnb = onbData.filter(o => o.status === 'Paid' && (!pid || o.propertyId === pid) && (!m || o.month === m));
+            const rev = filteredInv.reduce((s, i) => s + i.amountPaid, 0) + filteredOnb.reduce((s, o) => s + o.amount, 0);
+
+            const duesInv = invData.filter(i => (!pid || i.propertyId === pid) && (!m || i.billingMonth === m) && i.status !== 'Paid');
+            const dues = duesInv.reduce((s, i) => s + i.balanceDue, 0);
+
+            if (revEl) revEl.textContent = `INR ${fmt(rev)}`;
+            if (duesEl) duesEl.textContent = `INR ${fmt(dues)}`;
+            if (duesSubEl) duesSubEl.textContent = `${duesInv.length} open invoice(s)`;
+
+            const canvas = document.getElementById('ownerRevenueExpenseChart');
+            if (canvas && window.Chart) {
+                const chartInst = window.Chart.getChart(canvas);
+                if (chartInst) {
+                    const nextRevSeries = chartLabels.map(cm => {
+                        const ir = invData.filter(i => (!pid || i.propertyId === pid) && i.billingMonth === cm).reduce((s, i) => s + i.amountPaid, 0);
+                        const or = onbData.filter(o => o.status === 'Paid' && (!pid || o.propertyId === pid) && o.month === cm).reduce((s, o) => s + o.amount, 0);
+                        return Number((ir + or).toFixed(2));
+                    });
+                    chartInst.data.datasets[0].data = nextRevSeries;
+                    chartInst.update();
+                }
+            }
+        }
+
+        if (monthSel) monthSel.addEventListener('change', applyDashboardFilter);
+        if (propSel) propSel.addEventListener('change', () => {
+            const val = propSel.value;
+            try { localStorage.setItem('pgms_selected_property_id', val || 'all'); } catch (e) {}
+            const globalSel = document.getElementById('globalPropertySelect');
+            if (globalSel) {
+                globalSel.value = val;
+            }
+            window.location.href = val
+                ? `/owner?tab=bedmap&propertyId=${encodeURIComponent(val)}`
+                : '/owner?tab=bedmap&propertyId=all';
+        });
+        setTimeout(applyDashboardFilter, 120);
+    })();
+    </script>
 
     <!-- Visual Room & Bed Matrix -->
     <%- include('../partials/occupancy-grid', { basePath: '/owner', tabName: 'bedmap' }) %>
@@ -517,16 +538,35 @@
         </div>
         <div class="col-12">
             <div class="pro-card p-3 p-md-4">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h6 class="fw-bold mb-0">Registered Guests (<%= guests.length %>)</h6>
-                    <span class="small text-muted">Tap any guest for KYC, balance &amp; WhatsApp actions</span>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h6 class="fw-bold mb-0">Registered Guests (<span id="guestsMatchCount"><%= guests.length %></span>)</h6>
+                        <span class="small text-muted">Tap any guest for KYC, balance &amp; WhatsApp actions</span>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <select id="guestSearchBy" class="form-select form-select-sm" style="width: auto; min-width: 145px;" aria-label="Search By">
+                            <option value="name" selected>Search By: Name</option>
+                            <option value="phone">Search By: Mobile Number</option>
+                            <option value="floor">Search By: Floor</option>
+                        </select>
+                        <input type="text" id="guestSearchInput" class="form-control form-control-sm" style="width: 210px;" placeholder="Type name..." />
+                        <button type="button" id="guestSearchReset" class="btn btn-outline-secondary btn-sm">Reset</button>
+                    </div>
                 </div>
                 <div class="d-md-none d-flex flex-column gap-3">
                     <% if (guests.length === 0) { %>
                         <div class="text-center text-muted small py-3">No guests registered yet.</div>
                     <% } else { %>
-                        <% guests.forEach(g => { %>
-                            <div class="pgms-mobile-summary-card" role="button" data-guest-drawer-trigger data-guest-id="<%= g.id %>">
+                        <% guests.forEach(g => {
+                            const stayFloor = g.activeStay ? String(g.activeStay.floor ?? g.activeStay.roomNumber ?? '') : '';
+                        %>
+                            <div class="pgms-mobile-summary-card guest-filter-item"
+                                role="button"
+                                data-guest-drawer-trigger
+                                data-guest-id="<%= g.id %>"
+                                data-guest-name="<%= (g.fullName || '').toLowerCase() %>"
+                                data-guest-phone="<%= String(g.phone || '').replace(/\D/g, '') %>"
+                                data-guest-floor="<%= stayFloor.toLowerCase() %>">
                                 <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                                     <div>
                                         <div class="fw-bold"><%= g.fullName %></div>
@@ -560,8 +600,16 @@
                     <table class="table table-hover align-middle mb-0 small">
                         <thead class="table-light"><tr><th>Name</th><th>Contact</th><th>Current Bed</th><th>Monthly Rent</th><th class="text-end">Action</th></tr></thead>
                         <tbody>
-                            <% guests.forEach(g => { %>
-                                <tr style="cursor: pointer;" data-guest-drawer-trigger data-guest-id="<%= g.id %>">
+                            <% guests.forEach(g => {
+                                const stayFloor = g.activeStay ? String(g.activeStay.floor ?? g.activeStay.roomNumber ?? '') : '';
+                            %>
+                                <tr class="guest-filter-item"
+                                    style="cursor: pointer;"
+                                    data-guest-drawer-trigger
+                                    data-guest-id="<%= g.id %>"
+                                    data-guest-name="<%= (g.fullName || '').toLowerCase() %>"
+                                    data-guest-phone="<%= String(g.phone || '').replace(/\D/g, '') %>"
+                                    data-guest-floor="<%= stayFloor.toLowerCase() %>">
                                     <td class="fw-semibold"><%= g.fullName %></td>
                                     <td><%= g.email || 'Not provided' %><div class="text-muted"><%= g.phone %></div></td>
                                     <td>
@@ -590,6 +638,57 @@
             </div>
         </div>
     </div>
+    <script>
+    (function () {
+        const bySel = document.getElementById('guestSearchBy');
+        const input = document.getElementById('guestSearchInput');
+        const resetBtn = document.getElementById('guestSearchReset');
+        const countEl = document.getElementById('guestsMatchCount');
+        const items = Array.from(document.querySelectorAll('.guest-filter-item'));
+
+        function updatePlaceholder() {
+            if (!bySel || !input) return;
+            if (bySel.value === 'phone') input.placeholder = 'Enter 4+ digits...';
+            else if (bySel.value === 'floor') input.placeholder = 'Floor # (e.g. 1, 2)...';
+            else input.placeholder = 'Type name...';
+        }
+
+        function filterGuests() {
+            if (!bySel || !input) return;
+            const mode = bySel.value;
+            const raw = input.value.trim();
+            const q = raw.toLowerCase();
+            const digits = raw.replace(/\D/g, '');
+            const seenIds = new Set();
+
+            items.forEach(el => {
+                let match = true;
+                if (q) {
+                    if (mode === 'phone') {
+                        match = digits.length >= 4 && (el.dataset.guestPhone || '').includes(digits);
+                    } else if (mode === 'floor') {
+                        match = (el.dataset.guestFloor || '').includes(q);
+                    } else {
+                        match = (el.dataset.guestName || '').includes(q);
+                    }
+                }
+                el.classList.toggle('d-none', !match);
+                if (match && el.dataset.guestId) seenIds.add(el.dataset.guestId);
+            });
+
+            if (countEl) countEl.textContent = String(seenIds.size);
+        }
+
+        bySel?.addEventListener('change', () => { updatePlaceholder(); filterGuests(); });
+        input?.addEventListener('input', filterGuests);
+        resetBtn?.addEventListener('click', () => {
+            if (bySel) bySel.value = 'name';
+            if (input) input.value = '';
+            updatePlaceholder();
+            filterGuests();
+        });
+    })();
+    </script>
 <% } else if (activeTab === 'staff') { %>
     <%- include('../partials/staff-section') %>
 <% } else if (activeTab === 'payments') { %>

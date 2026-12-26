@@ -259,6 +259,10 @@ public class PaymentsController : ControllerBase
         var utr = string.IsNullOrWhiteSpace(request?.UtrReference) ? null : request!.UtrReference!.Trim();
         var now = DateTime.UtcNow;
         var nowOffset = DateTimeOffset.UtcNow;
+        var approverId = _tenantContext.CurrentUserId;
+        var approverName = approverId.HasValue
+            ? await _db.Users.AsNoTracking().Where(u => u.Id == approverId.Value).Select(u => u.FullName).FirstOrDefaultAsync(cancellationToken)
+            : null;
 
         if (!string.Equals(sourceType, "PaymentTransaction", StringComparison.OrdinalIgnoreCase))
         {
@@ -277,8 +281,9 @@ public class PaymentsController : ControllerBase
                 op.VerificationStatus = "Paid";
                 op.UtrReference = utr ?? op.UtrReference;
                 op.TransactionId = op.UtrReference ?? op.TransactionId ?? $"UPI_{op.Id}_{nowOffset.ToUnixTimeSeconds()}";
-                op.VerifiedByUserId = _tenantContext.CurrentUserId;
+                op.VerifiedByUserId = approverId;
                 op.VerifiedAt = nowOffset;
+                op.ApprovedByUserName = approverName;
                 op.PaidDate ??= now;
                 op.UpdatedAt = now;
 
@@ -390,8 +395,9 @@ public class PaymentsController : ControllerBase
         tx.VerificationStatus = "Paid";
         tx.UtrReference = utr ?? tx.UtrReference;
         tx.GatewayPaymentId = tx.UtrReference ?? tx.GatewayPaymentId ?? $"UPI_{tx.Id}_{nowOffset.ToUnixTimeSeconds()}";
-        tx.VerifiedByUserId = _tenantContext.CurrentUserId;
-        tx.ReviewedByUserId = _tenantContext.CurrentUserId;
+        tx.VerifiedByUserId = approverId;
+        tx.ReviewedByUserId = approverId;
+        tx.ApprovedByUserName = approverName;
         tx.VerifiedAt = nowOffset;
         tx.ReviewedAt = now;
 

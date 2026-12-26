@@ -216,6 +216,48 @@ app.get('/api/properties/:propertyId/payment-settings/qr', async (req, res) => {
         res.status(404).end();
     }
 });
+app.get('/api/guests/stays/:stayId/aadhaar/:side', async (req, res) => {
+    const axios = require('axios');
+    const { API_BASE_URL } = require('./services/apiClient');
+    const stayId = Number(req.params.stayId);
+    const side = String(req.params.side || '').toLowerCase();
+    if (!Number.isInteger(stayId) || stayId <= 0 || !['front', 'back'].includes(side)) {
+        return res.status(400).end();
+    }
+    const token = req.cookies?.pgms_token;
+    if (!token) {
+        return res.status(401).end();
+    }
+    const headers = { Authorization: `Bearer ${token}` };
+    if (req.cookies?.pgms_admin_owner_id) {
+        headers['X-Owner-Id'] = String(req.cookies.pgms_admin_owner_id);
+    }
+    if (req.headers['if-none-match']) {
+        headers['If-None-Match'] = req.headers['if-none-match'];
+    }
+    try {
+        const upstream = await axios.get(`${API_BASE_URL}/api/guests/stays/${stayId}/aadhaar/${side}`, {
+            headers,
+            responseType: 'stream',
+            timeout: 15000,
+            validateStatus: (s) => (s >= 200 && s < 300) || s === 304
+        });
+        if (upstream.headers['etag']) {
+            res.setHeader('ETag', upstream.headers['etag']);
+        }
+        res.setHeader('Cache-Control', upstream.headers['cache-control'] || 'private, max-age=86400');
+        if (upstream.status === 304) {
+            upstream.data?.destroy?.();
+            return res.status(304).end();
+        }
+        if (upstream.headers['content-type']) {
+            res.setHeader('Content-Type', upstream.headers['content-type']);
+        }
+        upstream.data.pipe(res);
+    } catch (err) {
+        res.status(err.response?.status || 404).end();
+    }
+});
 app.get(['/uploads/upi-qr/:file', '/uploads/payment-screenshots/:file'], async (req, res) => {
     const axios = require('axios');
     const { API_BASE_URL } = require('./services/apiClient');

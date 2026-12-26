@@ -6,31 +6,10 @@
     const allProperties = properties || [];
     const defaultPropId = Number(filters?.propertyId || 0) || (allProperties[0]?.id || 0);
     const allRooms = (occupancy && occupancy.rooms) ? occupancy.rooms : [];
-    const invites = onboardingInvites || [];
 
     const totalVacantBeds = allRooms
         .filter(r => r.hasBeds !== false)
         .reduce((sum, r) => sum + (r.beds || []).filter(b => b.status === 'Vacant').length, 0);
-
-    const statusBadgeMeta = (status, refundRequired) => {
-        if (refundRequired) {
-            return { cls: 'bg-danger text-white', label: 'Refund Needed' };
-        }
-        switch (status) {
-            case 'LinkSent': return { cls: 'pill-Reserved', label: 'Link sent' };
-            case 'Opened': return { cls: 'pill-Reserved', label: 'Opened' };
-            case 'DetailsSubmitted': return { cls: 'bg-info bg-opacity-25 text-info border border-info border-opacity-25', label: 'Details submitted' };
-            case 'Paid': return { cls: 'pill-Available', label: 'Paid (Activating)' };
-            case 'Active': return { cls: 'pill-Available', label: 'Active' };
-            case 'Expired': return { cls: 'bg-secondary bg-opacity-25 text-secondary', label: 'Expired' };
-            case 'Cancelled': return { cls: 'pill-Overdue', label: 'Cancelled' };
-            default: return { cls: 'bg-secondary bg-opacity-25 text-secondary', label: status };
-        }
-    };
-
-    const isActionableStatus = (s) => ['LinkSent', 'Opened', 'DetailsSubmitted'].includes(s);
-    const refundFlagCount = invites.filter(i => i.refundRequired).length;
-    const activeInviteCount = invites.filter(i => isActionableStatus(i.onboardingStatus) || i.onboardingStatus === 'Paid').length;
 
     const wizardPayload = {
         basePath,
@@ -43,15 +22,11 @@
             unitType: r.unitType || 'Room',
             roomNumber: r.roomNumber,
             floor: Number(r.floor ?? 0),
-            floorLabel: r.floorLabel || '',
+            floorLabel: r.floorLabel || `Floor ${Number(r.floor ?? 0)}`,
             hasBeds: r.hasBeds !== false,
             sharingType: r.sharingType || '',
             baseRent: Number(r.baseRent || 0),
             securityDeposit: Number(r.securityDeposit || 0),
-            isAc: Boolean(r.isAc),
-            hasAttachedBathroom: Boolean(r.hasAttachedBathroom),
-            hasCommonBathroom: Boolean(r.hasCommonBathroom),
-            hasBalcony: Boolean(r.hasBalcony),
             beds: (r.beds || []).map(b => ({
                 id: b.id,
                 bedLabel: b.bedLabel,
@@ -62,369 +37,159 @@
     };
 %>
 
-<!-- Header -->
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-        <h5 class="fw-bold mb-1"><i class="bi bi-person-plus-fill text-primary me-2"></i>Guest Onboarding</h5>
-        <p class="text-muted small mb-0">Choose desk entry or WhatsApp self-onboarding, pick a free bed visually, and collect rent securely.</p>
+        <h5 class="fw-bold mb-1"><i class="bi bi-whatsapp text-success me-2"></i>Guest Onboarding</h5>
+        <p class="text-muted small mb-0">Select a free bed and send a WhatsApp self-onboarding link to the guest.</p>
     </div>
-    <div class="d-flex gap-2 flex-wrap">
-        <span class="status-pill pill-Available"><%= totalVacantBeds %> Free Beds</span>
-        <span class="status-pill pill-Reserved"><%= activeInviteCount %> Pending Invites</span>
-        <% if (refundFlagCount > 0) { %>
-            <span class="badge bg-danger d-inline-flex align-items-center px-2 py-1"><i class="bi bi-exclamation-triangle-fill me-1"></i><%= refundFlagCount %> Refund Flagged</span>
-        <% } %>
-    </div>
+    <span class="status-pill pill-Available"><%= totalVacantBeds %> Free Beds</span>
+</div>
+
+<div id="selfOnboardingInfoSection" class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2 py-2 px-3 small mb-3" role="alert">
+    <i class="bi bi-shield-check flex-shrink-0"></i>
+    <span class="flex-fill">Selected bed is held for 48 hours via a single-use WhatsApp link until payment is verified.</span>
+    <button type="button" class="btn-close btn-sm position-static p-1 ms-1" id="selfOnboardingInfoClose" aria-label="Close"></button>
 </div>
 
 <form method="POST" action="/ops/onboarding/invite" id="twoModeOnboardingForm" novalidate>
     <input type="hidden" name="returnTo" value="<%= basePath %>?tab=onboarding" />
-    <input type="hidden" name="bedId" id="onbBedIdInput" value="" />
-    <input type="hidden" name="bookingId" id="onbBookingIdInput" value="" />
-
-    <!-- Mode Choice First -->
-    <div class="pro-card p-3 p-md-4 mb-4">
-        <div class="kpi-label mb-2">Step 0 · Choose Onboarding Mode</div>
-        <div class="row g-3">
-            <div class="col-md-6">
-                <label class="pgms-mode-card" for="modeManualRadio" data-mode-card="manual">
-                    <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="onboardingModeChoice" id="modeManualRadio" value="manual" />
-                    <div class="pgms-mode-icon"><i class="bi bi-person-check-fill"></i></div>
-                    <div>
-                        <div class="fw-bold">I will fill the details</div>
-                        <div class="small text-muted">Guest is here at desk — collect KYC, payment &amp; activate stay immediately.</div>
-                    </div>
-                </label>
-            </div>
-            <div class="col-md-6">
-                <label class="pgms-mode-card is-selected" for="modeInviteRadio" data-mode-card="invite">
-                    <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="onboardingModeChoice" id="modeInviteRadio" value="invite" checked />
-                    <div class="pgms-mode-icon text-success"><i class="bi bi-whatsapp"></i></div>
-                    <div>
-                        <div class="fw-bold">Guest fills the details</div>
-                        <div class="small text-muted">Hold the bed for 48 hours &amp; send a WhatsApp link with OTP, KYC &amp; Cashfree pay.</div>
-                    </div>
-                </label>
-            </div>
-        </div>
-    </div>
+    <input type="hidden" name="initialPaymentOption" id="onbInitialPaymentOption" value="RentOnly" />
 
     <div id="onbClientError" class="alert alert-danger d-none mb-3" role="alert"></div>
 
     <div class="row g-4 align-items-start">
-        <!-- Left Main Flow -->
         <div class="col-lg-8 d-flex flex-column gap-4">
-
-            <!-- Step 1: Choose a Bed -->
+            <!-- Step 1: 4 Cascading Dropdowns -->
             <div class="pro-card p-3 p-md-4">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div>
-                        <div class="kpi-label mb-0">Step 1 · Choose a Bed</div>
-                        <h6 class="fw-bold mb-0">Select property, floor, room/hall &amp; free bed</h6>
-                    </div>
-                    <div style="min-width: 220px;">
-                        <select id="onbPropertySelect" class="form-select form-select-sm fw-semibold">
-                            <% if (allProperties.length === 0) { %>
-                                <option value="">No PG Properties Configured</option>
-                            <% } %>
-                            <% allProperties.forEach(p => { %>
-                                <option value="<%= p.id %>" <%= Number(defaultPropId) === p.id ? 'selected' : '' %>><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
-                            <% }) %>
-                        </select>
-                    </div>
-                </div>
+                <div class="kpi-label mb-1">Step 1 · Select Bed</div>
+                <h6 class="fw-bold mb-3">Choose PG, floor, room &amp; free bed</h6>
 
-                <!-- Filters Bar -->
-                <div class="row g-2 mb-3 align-items-center">
-                    <div class="col-6 col-md-3">
-                        <div class="input-group input-group-sm">
-                            <span class="input-group-text"><i class="bi bi-search"></i></span>
-                            <input type="text" id="onbRoomSearch" class="form-control" placeholder="Room/Hall #" />
+                <div class="row g-3">
+                    <% if (allProperties.length > 1) { %>
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label small fw-semibold" for="onbPropertySelect">PG Property <span class="text-danger">*</span></label>
+                            <select id="onbPropertySelect" class="form-select" required>
+                                <% allProperties.forEach(p => { %>
+                                    <option value="<%= p.id %>" <%= Number(defaultPropId) === p.id ? 'selected' : '' %>><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
+                                <% }) %>
+                            </select>
                         </div>
+                    <% } else { %>
+                        <input type="hidden" id="onbPropertySelect" value="<%= defaultPropId %>" />
+                    <% } %>
+
+                    <div class="col-12 col-sm-<%= allProperties.length > 1 ? '6' : '4' %>">
+                        <label class="form-label small fw-semibold" for="onbFloorSelect">Floor <span class="text-danger">*</span></label>
+                        <select id="onbFloorSelect" class="form-select" required></select>
                     </div>
-                    <div class="col-6 col-md-2">
-                        <select id="onbFilterAc" class="form-select form-select-sm" aria-label="AC filter">
-                            <option value="all">AC &amp; Non-AC</option>
-                            <option value="ac">AC Only</option>
-                            <option value="non-ac">Non-AC Only</option>
-                        </select>
+
+                    <div class="col-12 col-sm-<%= allProperties.length > 1 ? '6' : '4' %>">
+                        <label class="form-label small fw-semibold" for="onbRoomSelect">Room / Hall <span class="text-danger">*</span></label>
+                        <select id="onbRoomSelect" class="form-select" required></select>
                     </div>
-                    <div class="col-6 col-md-3">
-                        <select id="onbFilterSharing" class="form-select form-select-sm" aria-label="Sharing filter">
-                            <option value="all">All Sharing</option>
-                            <option value="1">Single (1 Bed)</option>
-                            <option value="2">Double (2-Sharing)</option>
-                            <option value="3">Triple (3-Sharing)</option>
-                            <option value="4plus">4+ Sharing / Hall</option>
-                        </select>
-                    </div>
-                    <div class="col-6 col-md-2">
-                        <input type="number" id="onbFilterMaxRent" class="form-control form-control-sm" min="0" step="500" placeholder="Max ₹ rent" />
-                    </div>
-                    <div class="col-12 col-md-2 d-flex align-items-center justify-content-between gap-2">
-                        <div class="form-check form-switch mb-0">
-                            <input class="form-check-input" type="checkbox" id="onbFilterBath" />
-                            <label class="form-check-label small" for="onbFilterBath">Bath</label>
-                        </div>
-                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="onbResetFilters">Reset</button>
+
+                    <div class="col-12 col-sm-<%= allProperties.length > 1 ? '6' : '4' %>">
+                        <label class="form-label small fw-semibold" for="onbBedSelect">Free Bed <span class="text-danger">*</span></label>
+                        <select id="onbBedSelect" name="bedId" class="form-select" required></select>
                     </div>
                 </div>
-
-                <!-- Floor & Room Pill Selector Bar (scrollable on mobile, wrapping row on desktop) -->
-                <div class="d-flex flex-nowrap flex-md-wrap align-items-center gap-2 mb-3 overflow-x-auto pb-1" id="onbFloorRoomBar">
-                    <div id="onbFloorTabs" class="d-flex flex-nowrap flex-md-wrap align-items-center gap-2 flex-shrink-0"></div>
-                    <div id="onbRoomPillsDivider" class="vr d-none flex-shrink-0 my-1" style="min-height: 22px;"></div>
-                    <div id="onbRoomPills" class="d-flex flex-nowrap flex-md-wrap align-items-center gap-2 flex-shrink-0 d-none" role="tablist" aria-label="Rooms and Halls on selected floor"></div>
-                </div>
-
-                <!-- Room / Hall Cards & Bed Buttons -->
-                <div id="onbBedPickerGrid" class="pgms-bed-picker-grid"></div>
             </div>
 
-            <!-- Step 2: Guest & Payment -->
+            <!-- Step 2: Guest & Rent Terms -->
             <div class="pro-card p-3 p-md-4">
-                <div class="kpi-label mb-0">Step 2 · Guest &amp; Rent Terms</div>
-                <h6 class="fw-bold mb-3">Basic details &amp; initial collection</h6>
+                <div class="kpi-label mb-1">Step 2 · Guest &amp; Rent Terms</div>
+                <h6 class="fw-bold mb-3">Basic details &amp; billing cycle</h6>
 
                 <div class="row g-3">
                     <div class="col-md-5">
                         <label class="form-label small fw-semibold" for="onbGuestName">Full Name <span class="text-danger">*</span></label>
-                        <input type="text" id="onbGuestName" name="fullName" class="form-control" maxlength="150" placeholder="e.g. Aarav Sharma" required />
+                        <input type="text" id="onbGuestName" name="guestName" class="form-control" maxlength="150" placeholder="e.g. Aarav Sharma" required />
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold" for="onbWhatsAppNumber">WhatsApp Number <span class="text-danger">*</span></label>
-                        <input type="tel" id="onbWhatsAppNumber" name="whatsAppNumber" class="form-control" maxlength="16" placeholder="10-digit mobile (e.g. 9876543210)" required />
-                        <div class="form-text small">10-digit Indian mobile</div>
+                        <input type="tel" id="onbWhatsAppNumber" name="whatsAppNumber" class="form-control" maxlength="16" placeholder="10-digit mobile" required />
                     </div>
                     <div class="col-md-3">
                         <label class="form-label small fw-semibold" for="onbCheckInDate">Check-In Date <span class="text-danger">*</span></label>
                         <input type="date" id="onbCheckInDate" name="checkInDate" class="form-control" required />
                     </div>
 
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label class="form-label small fw-semibold" for="onbMonthlyRent">Monthly Rent (INR) <span class="text-danger">*</span></label>
                         <input type="number" id="onbMonthlyRent" name="agreedMonthlyRent" class="form-control fw-semibold" step="0.01" min="1" placeholder="Select a bed above" required />
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold" for="onbSecurityDeposit">Security Deposit (INR)</label>
-                        <input type="number" id="onbSecurityDeposit" name="securityDepositAmount" class="form-control fw-semibold" step="0.01" min="0" value="" placeholder="Same as rent" required />
-                        <div id="onbStep2PolicyBadge" class="small text-muted mt-1 d-none"></div>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold d-block">Collect Initially</label>
-                        <div class="btn-group w-100" role="group">
-                            <input type="radio" class="btn-check" name="initialPaymentOption" id="optRentDeposit" value="RentAndDeposit" checked />
-                            <label class="btn btn-outline-primary btn-sm" for="optRentDeposit">Rent + Deposit</label>
 
-                            <input type="radio" class="btn-check" name="initialPaymentOption" id="optRentOnly" value="RentOnly" />
-                            <label class="btn btn-outline-primary btn-sm" for="optRentOnly">Rent Only</label>
+                    <div class="col-md-6 d-flex flex-column justify-content-end">
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="onbCollectDepositCheck" />
+                            <label class="form-check-label small fw-semibold" for="onbCollectDepositCheck">
+                                Collect Security Deposit?
+                            </label>
+                        </div>
+                        <div id="onbDepositWrap" class="d-none">
+                            <label class="form-label small fw-semibold" for="onbSecurityDeposit">Security Deposit (INR)</label>
+                            <input type="number" id="onbSecurityDeposit" name="securityDepositAmount" class="form-control fw-semibold" step="0.01" min="0" value="0" />
                         </div>
                     </div>
 
                     <div class="col-12">
                         <label class="form-label small fw-semibold d-block">Billing Cycle <span class="text-danger">*</span></label>
-                        <div class="row g-2">
-                            <div class="col-12 col-sm-6">
-                                <input type="radio" class="btn-check" name="billingCycleType" id="cycleAnniversary" value="Anniversary" checked />
-                                <label class="btn btn-outline-primary w-100 text-start p-2 h-100" for="cycleAnniversary">
-                                    <div class="fw-semibold small"><i class="bi bi-calendar-check me-1"></i>Check-In Date (Anniversary)</div>
-                                    <div class="text-muted" style="font-size: 0.72rem;" id="cycleAnniversaryHint">Pay full month now, then same day monthly</div>
+                        <div class="d-flex flex-wrap gap-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="billingCycleType" id="cycleAnniversary" value="Anniversary" checked />
+                                <label class="form-check-label small fw-semibold" for="cycleAnniversary">
+                                    Anniversary (Check-in date to same date next month)
                                 </label>
                             </div>
-                            <div class="col-12 col-sm-6">
-                                <input type="radio" class="btn-check" name="billingCycleType" id="cycleCalendarFirst" value="CalendarFirst" />
-                                <label class="btn btn-outline-primary w-100 text-start p-2 h-100" for="cycleCalendarFirst">
-                                    <div class="fw-semibold small"><i class="bi bi-calendar2-week me-1"></i>1st of Every Month (Pro-Rata)</div>
-                                    <div class="text-muted" style="font-size: 0.72rem;">Pay remaining days now, then 1st monthly</div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="billingCycleType" id="cycleCalendarFirst" value="CalendarFirst" />
+                                <label class="form-check-label small fw-semibold" for="cycleCalendarFirst">
+                                    1st of Every Month (Pro-rata + next month's full rent)
                                 </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="col-12">
-                        <div class="p-3 rounded-3 border small" id="onbBillingCyclePreview" style="background: var(--bg-subtle);">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <span class="text-muted">Due Now</span>
-                                <strong class="text-primary" id="previewDueNowText">INR 0</strong>
-                            </div>
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <span class="text-muted">Next Due Date</span>
-                                <strong id="previewNextDueText">-</strong>
-                            </div>
-                            <div class="d-flex justify-content-between align-items-center">
-                                <span class="text-muted">Auto WhatsApp Reminders</span>
-                                <span class="fw-semibold text-end" id="previewRemindersText">-</span>
                             </div>
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <!-- Mode A: Owner Fills Everything -->
-            <div id="manualOnboardingDetailsSection" class="pro-card p-3 p-md-4 d-none">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div>
-                        <div class="kpi-label mb-0">Mode A · KYC, Emergency Contact &amp; Payment</div>
-                        <h6 class="fw-bold mb-0">Complete desk registration</h6>
-                    </div>
-                    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">
-                        <i class="bi bi-phone me-1"></i>Guest signs in with Mobile OTP (no password needed)
-                    </span>
-                </div>
-
-                <div class="row g-3">
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold">Gender <span class="text-danger">*</span></label>
-                        <select name="gender" class="form-select" data-manual-required="true">
-                            <option value="">Select gender...</option>
-                            <option value="Male">Male</option>
-                            <option value="Female">Female</option>
-                            <option value="Other">Other</option>
-                            <option value="Prefer not to say">Prefer not to say</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold">Date of Birth <span class="text-danger">*</span></label>
-                        <input type="date" name="dateOfBirth" class="form-control" data-manual-required="true" />
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold">Email (optional)</label>
-                        <input type="email" name="email" class="form-control" maxlength="200" placeholder="guest@example.com" />
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Occupation / College <span class="text-danger">*</span></label>
-                        <input type="text" name="occupationOrCollege" class="form-control" maxlength="150" placeholder="e.g. Software Engineer / Christ University" data-manual-required="true" />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Permanent Address <span class="text-danger">*</span></label>
-                        <input type="text" name="permanentAddress" class="form-control" maxlength="500" placeholder="Full home address with city &amp; PIN" data-manual-required="true" />
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Emergency Contact Name <span class="text-danger">*</span></label>
-                        <input type="text" name="emergencyContactName" class="form-control" maxlength="150" placeholder="Parent / Guardian name" data-manual-required="true" />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Emergency Contact Phone <span class="text-danger">*</span></label>
-                        <input type="tel" name="emergencyContactPhone" class="form-control" maxlength="16" placeholder="10-digit emergency number" data-manual-required="true" />
-                    </div>
-
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold">ID Type <span class="text-danger">*</span></label>
-                        <select name="idProofType" class="form-select" data-manual-required="true">
-                            <option value="Aadhaar">Aadhaar (Last 4 only)</option>
-                            <option value="Passport">Passport</option>
-                            <option value="DrivingLicense">Driving License</option>
-                            <option value="VoterId">Voter ID</option>
-                            <option value="PanCard">PAN Card</option>
-                        </select>
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label small fw-semibold" for="onbIdProofLast4">Last 4 Characters <span class="text-danger">*</span></label>
-                        <input type="text" id="onbIdProofLast4" name="idProofLast4" class="form-control font-monospace text-uppercase" maxlength="4" minlength="4" placeholder="e.g. 4821" data-manual-required="true" />
-                        <div class="form-text small">Never enter full 12-digit Aadhaar</div>
-                    </div>
-                    <div class="col-md-5">
-                        <label class="form-label small fw-semibold" for="onbIdFileInput">ID Photo / PDF Upload</label>
-                        <div class="d-flex gap-2 align-items-center">
-                            <input type="file" id="onbIdFileInput" class="form-control form-control-sm" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" />
-                            <button type="button" id="onbIdClearBtn" class="btn btn-outline-secondary btn-sm d-none">Clear</button>
-                        </div>
-                        <input type="hidden" id="onbIdBase64Input" name="idProofBase64" />
-                        <div id="onbIdFileMeta" class="form-text small">PNG, JPG, WEBP or PDF (max 5 MB). Stored securely in private storage.</div>
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold" for="onbManualPaymentMode">Payment Mode</label>
-                        <input type="hidden" name="paymentMethod" id="onbPaymentMethodInput" value="" />
-                        <select id="onbManualPaymentMode" name="manualPaymentMode" class="form-select">
-                            <option value="NotPaid">Not paid yet (send payment request)</option>
-                            <option value="Cashfree" data-setting-mode="Cashfree">Online (Cashfree Payment Link)</option>
-                            <option value="Upi" data-setting-mode="DirectUpi">Direct UPI (QR / ID / Number — &#8377;0 Fee)</option>
-                            <option value="Cash" data-setting-mode="Cash">Cash</option>
-                        </select>
-                    </div>
-                    <div class="col-12 d-none" id="onbDirectUpiBox">
-                        <div class="p-3 rounded-3 border bg-light-subtle">
-                            <div class="d-flex flex-wrap gap-3 align-items-center mb-2">
-                                <img id="onbUpiQrImg" src="" alt="UPI QR Code" class="rounded border d-none" style="width: 104px; height: 104px; object-fit: contain; background: #fff;" />
-                                <div class="small flex-grow-1">
-                                    <div>
-                                        <strong>UPI ID:</strong> <code id="onbUpiId">-</code>
-                                        <button type="button" id="onbCopyUpiBtn" class="btn btn-outline-secondary btn-sm py-0 px-1 ms-1" title="Copy UPI ID">
-                                            <i class="bi bi-clipboard"></i>
-                                        </button>
-                                    </div>
-                                    <div><strong>UPI Number:</strong> <span id="onbUpiMobile">-</span></div>
-                                    <div><strong>Exact Banking Name:</strong> <span id="onbUpiBankName" class="fw-semibold text-success">-</span></div>
-                                    <a id="onbUpiDeepLink" href="#" class="btn btn-outline-info btn-sm mt-2 d-none"><i class="bi bi-phone me-1"></i>Open UPI App</a>
-                                </div>
-                            </div>
-                            <div class="form-check form-switch pt-2 border-top mb-0">
-                                <input class="form-check-input" type="checkbox" role="switch" id="onbAwaitingScreenshotCheck" name="awaitingScreenshot" value="true" checked />
-                                <label class="form-check-label small fw-semibold" for="onbAwaitingScreenshotCheck">
-                                    Mark as Awaiting Screenshot (Send QR &amp; details on WhatsApp)
-                                </label>
-                                <div class="form-text mt-0">Uncheck and enter UTR below if guest paid right away in front of you.</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-6 d-none" id="onbPaymentRefWrap">
-                        <label class="form-label small fw-semibold" for="onbPaymentReference">Payment Reference / UTR / Receipt #</label>
-                        <input type="text" id="onbPaymentReference" name="paymentReference" class="form-control" maxlength="150" placeholder="Optional UPI / NEFT ref or cash receipt #" />
-                    </div>
-                </div>
-            </div>
-
-            <!-- Mode B: Guest Fills Details (compact 10-sec auto-dismiss banner) -->
-            <div id="selfOnboardingInfoSection" class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2 py-2 px-3 small mb-0" role="alert">
-                <i class="bi bi-shield-check flex-shrink-0"></i>
-                <span class="flex-fill">Selected bed is held for 48 hours via a single-use WhatsApp link until payment is verified.</span>
-                <button type="button" class="btn-close btn-sm position-static p-1 ms-1" id="selfOnboardingInfoClose" aria-label="Close"></button>
             </div>
         </div>
 
-        <!-- Right Sticky Summary -->
+        <!-- Right Sticky Bill Summary -->
         <div class="col-lg-4">
             <div class="pro-card p-4 pgms-sticky-summary">
-                <div class="kpi-label mb-1">Payable Summary</div>
-                <div class="small fw-semibold text-primary mb-3" id="summaryModeText">Mode B · Guest Self-Onboarding</div>
+                <div class="kpi-label mb-1">Bill Summary</div>
+                <div class="small fw-semibold text-success mb-3">WhatsApp Self-Onboarding</div>
 
                 <div class="p-3 rounded-3 mb-3" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
                     <div class="small text-muted">Selected Bed</div>
                     <div class="fw-bold fs-6" id="summaryBedText">No bed selected</div>
-                    <div class="small text-muted mt-1" id="summaryBedSubText">Choose a Free bed from Step 1</div>
+                    <div class="small text-muted mt-1" id="summaryBedSubText">Choose a free bed from Step 1</div>
                 </div>
 
                 <div class="d-flex flex-column gap-2 small mb-3">
                     <div class="d-flex justify-content-between">
-                        <span class="text-muted">Monthly Rent</span>
+                        <span class="text-muted">Rent Due Now</span>
                         <span class="fw-semibold" id="summaryRentAmount">INR 0</span>
                     </div>
-                    <div class="d-flex justify-content-between">
+                    <div class="d-flex justify-content-between d-none" id="summaryDepositRow">
                         <span class="text-muted">Security Deposit</span>
                         <span class="fw-semibold" id="summaryDepositAmount">INR 0</span>
                     </div>
-                    <div class="d-flex justify-content-between">
-                        <span class="text-muted">Collection Type</span>
-                        <span class="fw-semibold" id="summaryOptionLabel">Rent + Deposit</span>
-                    </div>
-                    <div id="summaryCreditedDepositRow" class="d-flex justify-content-between text-success d-none">
-                        <span>Paid Booking Deposit</span>
-                        <span id="summaryCreditedDeposit">-INR 0</span>
-                    </div>
                     <div class="border-top pt-2 mt-1 d-flex justify-content-between align-items-baseline">
-                        <span class="fw-bold">Payable Now</span>
+                        <span class="fw-bold">Due Now</span>
                         <span class="fs-5 fw-bold text-primary" id="summaryTotalPayable">INR 0</span>
                     </div>
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Next Due Date</span>
+                        <span class="fw-semibold" id="previewNextDueText">-</span>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Auto WhatsApp Reminders</span>
+                        <span class="fw-semibold text-end" id="previewRemindersText">-</span>
+                    </div>
                 </div>
-                <div class="alert alert-secondary py-2 px-3 small mb-2 d-none" id="onbDepositPolicyBadge"></div>
-
-                <div class="small text-muted mb-3" id="summaryPaymentNote">Holds bed for 48h. Stay activates only after verified Cashfree payment.</div>
 
                 <button type="submit" id="onbSubmitBtn" class="btn btn-success w-100 fw-semibold py-2">
-                    <i class="bi bi-whatsapp me-2"></i>Hold bed &amp; send WhatsApp link
+                    <i class="bi bi-whatsapp me-2"></i>Send WhatsApp Link
                 </button>
             </div>
         </div>
@@ -432,17 +197,206 @@
 </form>
 
 <script>
-    window.__PGMS_ONBOARDING_DATA__ = <%- JSON.stringify(wizardPayload).replace(/</g, '\\u003c') %>;
-    (function () {
-        const banner = document.getElementById('selfOnboardingInfoSection');
-        const closeBtn = document.getElementById('selfOnboardingInfoClose');
-        if (!banner) return;
-        const dismissBanner = () => {
-            banner.dataset.dismissed = '1';
-            banner.classList.add('d-none');
-        };
-        if (closeBtn) closeBtn.addEventListener('click', dismissBanner);
-        setTimeout(dismissBanner, 10000);
-    })();
+(function () {
+    const banner = document.getElementById('selfOnboardingInfoSection');
+    const closeBtn = document.getElementById('selfOnboardingInfoClose');
+    if (banner) {
+        const dismiss = () => banner.classList.add('d-none');
+        closeBtn?.addEventListener('click', dismiss);
+        setTimeout(dismiss, 10000);
+    }
+
+    const data = <%- JSON.stringify(wizardPayload).replace(/</g, '\\u003c') %>;
+    const propSel = document.getElementById('onbPropertySelect');
+    const floorSel = document.getElementById('onbFloorSelect');
+    const roomSel = document.getElementById('onbRoomSelect');
+    const bedSel = document.getElementById('onbBedSelect');
+    const checkInInput = document.getElementById('onbCheckInDate');
+    const rentInput = document.getElementById('onbMonthlyRent');
+    const collectDepCheck = document.getElementById('onbCollectDepositCheck');
+    const depWrap = document.getElementById('onbDepositWrap');
+    const depInput = document.getElementById('onbSecurityDeposit');
+    const initOptInput = document.getElementById('onbInitialPaymentOption');
+    const cycleInputs = document.querySelectorAll('input[name="billingCycleType"]');
+
+    const sumBedText = document.getElementById('summaryBedText');
+    const sumBedSub = document.getElementById('summaryBedSubText');
+    const sumRentEl = document.getElementById('summaryRentAmount');
+    const sumDepRow = document.getElementById('summaryDepositRow');
+    const sumDepEl = document.getElementById('summaryDepositAmount');
+    const sumTotalEl = document.getElementById('summaryTotalPayable');
+    const nextDueEl = document.getElementById('previewNextDueText');
+    const remindersEl = document.getElementById('previewRemindersText');
+    const form = document.getElementById('twoModeOnboardingForm');
+    const errBox = document.getElementById('onbClientError');
+
+    if (checkInInput && !checkInInput.value) {
+        checkInInput.value = new Date().toISOString().slice(0, 10);
+    }
+
+    const fmtInr = (n) => `INR ${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+    const fmtDMY = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+
+    function parseDateVal(val) {
+        const m = String(val || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return new Date();
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    }
+
+    function addMonthsClamped(d, months) {
+        const targetMonth = d.getMonth() + months;
+        const y = d.getFullYear() + Math.floor(targetMonth / 12);
+        const m = ((targetMonth % 12) + 12) % 12;
+        const maxDay = new Date(y, m + 1, 0).getDate();
+        return new Date(y, m, Math.min(d.getDate(), maxDay));
+    }
+
+    function getPropRooms() {
+        const pid = Number(propSel?.value || data.defaultPropertyId || 0);
+        return (data.rooms || []).filter(r => (!pid || r.propertyId === pid) && r.hasBeds !== false);
+    }
+
+    function populateFloors() {
+        const rooms = getPropRooms();
+        const floorMap = new Map();
+        rooms.forEach(r => {
+            const hasVacant = (r.beds || []).some(b => b.status === 'Vacant');
+            if (!floorMap.has(r.floor)) {
+                floorMap.set(r.floor, { level: r.floor, label: r.floorLabel, hasVacant });
+            } else if (hasVacant) {
+                floorMap.get(r.floor).hasVacant = true;
+            }
+        });
+        const floors = Array.from(floorMap.values()).sort((a, b) => a.level - b.level);
+        floorSel.innerHTML = floors.length === 0
+            ? '<option value="">No floors</option>'
+            : floors.map(f => `<option value="${f.level}">${f.label}</option>`).join('');
+        const firstVacant = floors.find(f => f.hasVacant);
+        if (firstVacant) floorSel.value = String(firstVacant.level);
+        populateRooms();
+    }
+
+    function populateRooms() {
+        const fl = Number(floorSel.value);
+        const rooms = getPropRooms()
+            .filter(r => r.floor === fl)
+            .sort((a, b) => String(a.roomNumber).localeCompare(String(b.roomNumber), undefined, { numeric: true }));
+        roomSel.innerHTML = rooms.length === 0
+            ? '<option value="">No rooms</option>'
+            : rooms.map(r => {
+                const vac = (r.beds || []).filter(b => b.status === 'Vacant').length;
+                return `<option value="${r.id}">${r.unitType === 'Hall' ? r.roomNumber : 'Room ' + r.roomNumber} (${vac} free)</option>`;
+            }).join('');
+        const firstVacantRoom = rooms.find(r => (r.beds || []).some(b => b.status === 'Vacant'));
+        if (firstVacantRoom) roomSel.value = String(firstVacantRoom.id);
+        populateBeds();
+    }
+
+    function populateBeds() {
+        const rid = Number(roomSel.value);
+        const room = getPropRooms().find(r => r.id === rid);
+        const beds = (room?.beds || []).filter(b => b.status === 'Vacant');
+        bedSel.innerHTML = beds.length === 0
+            ? '<option value="">No free beds</option>'
+            : beds.map(b => `<option value="${b.id}" data-rent="${b.monthlyRent}">Bed ${b.bedLabel} (₹${Number(b.monthlyRent).toLocaleString('en-IN')})</option>`).join('');
+        onBedChange();
+    }
+
+    function onBedChange() {
+        const opt = bedSel.options[bedSel.selectedIndex];
+        const rid = Number(roomSel.value);
+        const room = getPropRooms().find(r => r.id === rid);
+        if (opt && opt.value && room) {
+            const rent = Number(opt.getAttribute('data-rent') || room.baseRent || 0);
+            rentInput.value = rent > 0 ? String(rent) : '';
+            if (collectDepCheck.checked) {
+                depInput.value = rent > 0 ? String(rent) : '0';
+            }
+            sumBedText.textContent = `${room.unitType === 'Hall' ? room.roomNumber : 'Room ' + room.roomNumber} · ${opt.text.split(' (')[0]}`;
+            sumBedSub.textContent = `${room.propertyName} · ${room.floorLabel}`;
+        } else {
+            sumBedText.textContent = 'No bed selected';
+            sumBedSub.textContent = 'Choose a free bed from Step 1';
+        }
+        updateSummary();
+    }
+
+    function updateSummary() {
+        const monthlyRent = Math.max(0, Number(rentInput.value || 0));
+        const collectDep = Boolean(collectDepCheck.checked);
+        const depAmt = collectDep ? Math.max(0, Number(depInput.value || 0)) : 0;
+        const cycle = document.querySelector('input[name="billingCycleType"]:checked')?.value || 'Anniversary';
+        const checkIn = parseDateVal(checkInInput.value);
+
+        let rentDueNow = monthlyRent;
+        let nextDue;
+
+        if (cycle === 'CalendarFirst') {
+            if (checkIn.getDate() === 1) {
+                rentDueNow = monthlyRent;
+                nextDue = new Date(checkIn.getFullYear(), checkIn.getMonth() + 1, 1);
+            } else {
+                const daysInMonth = new Date(checkIn.getFullYear(), checkIn.getMonth() + 1, 0).getDate();
+                const remDays = daysInMonth - checkIn.getDate() + 1;
+                const prorata = Math.round((monthlyRent / daysInMonth) * remDays);
+                rentDueNow = prorata + monthlyRent;
+                nextDue = new Date(checkIn.getFullYear(), checkIn.getMonth() + 2, 1);
+            }
+        } else {
+            nextDue = addMonthsClamped(checkIn, 1);
+        }
+
+        const preDue = new Date(nextDue.getFullYear(), nextDue.getMonth(), nextDue.getDate() - 2);
+        const totalDueNow = rentDueNow + depAmt;
+
+        if (initOptInput) initOptInput.value = collectDep ? 'RentAndDeposit' : 'RentOnly';
+        if (sumRentEl) sumRentEl.textContent = fmtInr(rentDueNow);
+        if (sumDepRow) sumDepRow.classList.toggle('d-none', !collectDep);
+        if (sumDepEl) sumDepEl.textContent = fmtInr(depAmt);
+        if (sumTotalEl) sumTotalEl.textContent = fmtInr(totalDueNow);
+        if (nextDueEl) nextDueEl.textContent = fmtDMY(nextDue);
+        if (remindersEl) remindersEl.textContent = `${fmtDMY(preDue)} (T-2) & ${fmtDMY(nextDue)}`;
+    }
+
+    collectDepCheck?.addEventListener('change', () => {
+        const checked = collectDepCheck.checked;
+        depWrap?.classList.toggle('d-none', !checked);
+        if (checked) {
+            depInput.value = rentInput.value || '0';
+        } else {
+            depInput.value = '0';
+        }
+        updateSummary();
+    });
+
+    propSel?.addEventListener('change', populateFloors);
+    floorSel?.addEventListener('change', populateRooms);
+    roomSel?.addEventListener('change', populateBeds);
+    bedSel?.addEventListener('change', onBedChange);
+    [checkInInput, rentInput, depInput].forEach(el => el?.addEventListener('input', updateSummary));
+    cycleInputs.forEach(el => el.addEventListener('change', updateSummary));
+
+    form?.addEventListener('submit', (e) => {
+        errBox?.classList.add('d-none');
+        const digits = String(document.getElementById('onbWhatsAppNumber')?.value || '').replace(/\D/g, '');
+        if (!bedSel?.value) {
+            e.preventDefault();
+            errBox.textContent = 'Please select a free bed first.';
+            errBox.classList.remove('d-none');
+            return;
+        }
+        if (digits.length < 10) {
+            e.preventDefault();
+            errBox.textContent = 'Enter a valid 10-digit WhatsApp mobile number.';
+            errBox.classList.remove('d-none');
+            return;
+        }
+        if (!form.checkValidity()) {
+            e.preventDefault();
+            form.reportValidity();
+        }
+    });
+
+    populateFloors();
+})();
 </script>
-<script src="/js/onboarding-wizard.js"></script>

@@ -17,15 +17,18 @@ public class OnboardingPaymentsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IOnboardingPaymentService _paymentService;
+    private readonly IInvoiceReceiptService _invoiceReceiptService;
 
     public OnboardingPaymentsController(
         AppDbContext db,
         ITenantContext tenantContext,
-        IOnboardingPaymentService paymentService)
+        IOnboardingPaymentService paymentService,
+        IInvoiceReceiptService invoiceReceiptService)
     {
         _db = db;
         _tenantContext = tenantContext;
         _paymentService = paymentService;
+        _invoiceReceiptService = invoiceReceiptService;
     }
 
     [HttpGet]
@@ -202,7 +205,67 @@ public class OnboardingPaymentsController : ControllerBase
 
         try
         {
+            var approverId = _tenantContext.CurrentUserId;
+            var approverName = approverId.HasValue
+                ? await _db.Users.AsNoTracking().Where(u => u.Id == approverId.Value).Select(u => u.FullName).FirstOrDefaultAsync()
+                : null;
+
+            payment.VerificationStatus = "Paid";
+            payment.VerifiedByUserId = approverId;
+            payment.VerifiedAt = DateTimeOffset.UtcNow;
+            payment.ApprovedByUserName = approverName;
+
             var updated = await _paymentService.MarkCashPaidAsync(payment, request?.TransactionId);
+
+            if (updated.GuestStayId.HasValue)
+            {
+                var stay = await _db.GuestStays
+                    .Include(s => s.Bed)
+                    .FirstOrDefaultAsync(s => s.Id == updated.GuestStayId.Value);
+                if (stay is not null)
+                {
+                    stay.StayStatus = GuestStayStatus.Active;
+                    stay.IsActive = true;
+                    if (stay.Bed is not null) stay.Bed.Status = BedStatus.Occupied;
+                }
+
+                var linkedInvite = await _db.GuestOnboardingInvites
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(g => g.GuestStayId == updated.GuestStayId.Value);
+                if (linkedInvite is not null)
+                {
+                    linkedInvite.OnboardingStatus = GuestOnboardingStatus.Active;
+                    linkedInvite.PaidAtUtc ??= DateTime.UtcNow;
+                    linkedInvite.CompletedAt ??= DateTime.UtcNow;
+                    if (linkedInvite.InitialInvoiceId.HasValue)
+                    {
+                        var inv = await _db.RentInvoices
+                            .Include(i => i.Property)
+                                .ThenInclude(p => p.PaymentSettings)
+                            .Include(i => i.Stay)
+                                .ThenInclude(s => s.GuestUser)
+                            .Include(i => i.Stay)
+                                .ThenInclude(s => s.Bed)
+                                    .ThenInclude(b => b!.Unit)
+                                        .ThenInclude(u => u.Floor)
+                            .Include(i => i.PaymentTransactions)
+                            .FirstOrDefaultAsync(i => i.Id == linkedInvite.InitialInvoiceId.Value);
+                        if (inv is not null)
+                        {
+                            inv.AmountPaid = inv.TotalAmount;
+                            inv.Status = InvoiceStatus.Paid;
+                            inv.VerificationStatus = "Paid";
+                            await _db.SaveChangesAsync();
+                            await _invoiceReceiptService.TrySendPaymentReceiptAsync(inv, null);
+                        }
+                    }
+                    else
+                    {
+                        await _db.SaveChangesAsync();
+                    }
+                }
+            }
+
             return Ok(DomainMappers.ToOnboardingPaymentDto(updated));
         }
         catch (InvalidOperationException ex)

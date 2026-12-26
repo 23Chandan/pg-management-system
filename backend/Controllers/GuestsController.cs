@@ -668,4 +668,55 @@ public class GuestsController : ControllerBase
 
         return Ok(DomainMappers.ToGuestStayDto(stay));
     }
+
+    [HttpGet("stays/{stayId:int}/aadhaar/{side}")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<IActionResult> GetAadhaarImage(int stayId, string side, CancellationToken cancellationToken)
+    {
+        var normalizedSide = (side ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalizedSide is not ("front" or "back"))
+        {
+            return BadRequest(new { message = "Side must be 'front' or 'back'." });
+        }
+
+        var meta = await _db.GuestStays
+            .AsNoTracking()
+            .Where(s => s.Id == stayId)
+            .Select(s => new
+            {
+                s.Id,
+                s.CreatedAt,
+                ContentType = normalizedSide == "front" ? s.AadhaarFrontContentType : s.AadhaarBackContentType,
+                HasData = normalizedSide == "front"
+                    ? s.AadhaarFrontImageData != null && s.AadhaarFrontImageData.Length > 0
+                    : s.AadhaarBackImageData != null && s.AadhaarBackImageData.Length > 0
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (meta is null || !meta.HasData)
+        {
+            return NotFound();
+        }
+
+        var etag = $"\"aadhaar-{normalizedSide}-{meta.Id}-{meta.CreatedAt.Ticks}\"";
+        Response.Headers.CacheControl = "private, max-age=86400";
+        Response.Headers.ETag = etag;
+        if (Request.Headers.IfNoneMatch.Any(v => string.Equals(v?.Trim(), etag, StringComparison.Ordinal)))
+        {
+            return StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        var bytes = await _db.GuestStays
+            .AsNoTracking()
+            .Where(s => s.Id == stayId)
+            .Select(s => normalizedSide == "front" ? s.AadhaarFrontImageData : s.AadhaarBackImageData)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (bytes is null || bytes.Length == 0)
+        {
+            return NotFound();
+        }
+
+        return File(bytes, meta.ContentType ?? "image/jpeg");
+    }
 }

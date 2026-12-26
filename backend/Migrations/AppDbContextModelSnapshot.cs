@@ -810,6 +810,18 @@ namespace PgManagement.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AadhaarBackContentType")
+                        .HasColumnType("text");
+
+                    b.Property<byte[]>("AadhaarBackImageData")
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("AadhaarFrontContentType")
+                        .HasColumnType("text");
+
+                    b.Property<byte[]>("AadhaarFrontImageData")
+                        .HasColumnType("bytea");
+
                     b.Property<decimal>("AgreedMonthlyRent")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
@@ -1053,6 +1065,9 @@ namespace PgManagement.Api.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
+                    b.Property<string>("ApprovedByUserName")
+                        .HasColumnType("text");
+
                     b.Property<string>("BedLabel")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
@@ -1199,6 +1214,9 @@ namespace PgManagement.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ApprovedByUserName")
+                        .HasColumnType("text");
 
                     b.Property<string>("GatewayOrderId")
                         .HasMaxLength(150)

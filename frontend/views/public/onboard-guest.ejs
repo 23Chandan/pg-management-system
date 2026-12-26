@@ -20,7 +20,7 @@
             <p class="text-muted mb-4">
                 Your payment has been verified and <strong><%= invite.roomNumber %> · Bed <%= invite.bedLabel %></strong> is now active for your stay.
             </p>
-            <div class="p-3 rounded-3 text-start small mb-4" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
+            <div class="p-3 rounded-3 text-start small mb-0" style="background: var(--bg-subtle); border: 1px solid var(--border-color);">
                 <div class="d-flex justify-content-between mb-1">
                     <span class="text-muted">Room / Bed</span>
                     <span class="fw-semibold"><%= invite.floorLabel ? `${invite.floorLabel} · ` : '' %><%= invite.roomNumber %> · Bed <%= invite.bedLabel %></span>
@@ -34,25 +34,6 @@
                     <span class="fw-semibold">INR <%= Number(invite.agreedMonthlyRent || 0).toLocaleString('en-IN') %></span>
                 </div>
             </div>
-            <% if (invite.initialInvoiceId && invite.receiptToken) { %>
-                <div class="d-grid gap-2 mb-3">
-                    <a href="/invoices/<%= invite.initialInvoiceId %>/pdf?token=<%= encodeURIComponent(invite.receiptToken) %>"
-                       target="_blank" rel="noopener noreferrer"
-                       class="btn btn-success w-100 py-2 fw-semibold">
-                        <i class="bi bi-file-earmark-pdf me-2"></i>Download Receipt PDF
-                    </a>
-                    <% if (invite.whatsappReceiptUrl) { %>
-                        <a href="<%= invite.whatsappReceiptUrl %>"
-                           target="_blank" rel="noopener noreferrer"
-                           class="btn btn-outline-success w-100 py-2 fw-semibold">
-                            <i class="bi bi-whatsapp me-2"></i>Send Receipt on WhatsApp
-                        </a>
-                    <% } %>
-                </div>
-            <% } %>
-            <a href="/login#guest-otp" class="btn btn-primary w-100 py-2 fw-semibold">
-                <i class="bi bi-phone me-2"></i>Sign In to Guest Portal with Mobile OTP
-            </a>
         </div>
     <% } else if (invite.onboardingStatus === 'Expired') { %>
         <div class="pro-card p-4 p-md-5 text-center">
@@ -324,7 +305,8 @@
                 <h6 class="fw-bold mb-3">Review room assignment, upload ID &amp; proceed to payment</h6>
 
                 <form method="POST" action="/onboard/<%= encodeURIComponent(token) %>" id="publicSelfOnboardForm" class="row g-3" novalidate>
-                    <input type="hidden" name="idProofBase64" id="soIdBase64Input" value="" />
+                    <input type="hidden" name="aadhaarFrontBase64" id="soAadhaarFrontBase64Input" value="" />
+                    <input type="hidden" name="aadhaarBackBase64" id="soAadhaarBackBase64Input" value="" />
                     <input type="hidden" name="phone" value="<%= invite.whatsAppNumber %>" />
 
                     <div class="col-12">
@@ -349,61 +331,45 @@
                         </div>
                         <div class="form-text small">Pre-filled and locked from your onboarding invite.</div>
                     </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Email Address <span class="text-danger">*</span></label>
-                        <input type="email" name="email" class="form-control" maxlength="200" placeholder="you@example.com" required />
-                    </div>
-                    <div class="col-md-3 col-6">
-                        <label class="form-label small fw-semibold">Date of Birth <span class="text-danger">*</span></label>
-                        <input type="date" name="dateOfBirth" class="form-control" required />
-                    </div>
-                    <div class="col-md-3 col-6">
-                        <label class="form-label small fw-semibold">Gender <span class="text-danger">*</span></label>
-                        <select name="gender" class="form-select" required>
-                            <option value="">Select...</option>
-                            <option value="Male">Male</option>
-                            <option value="Female">Female</option>
-                            <option value="Other">Other</option>
-                        </select>
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Occupation / College <span class="text-danger">*</span></label>
-                        <input type="text" name="occupationOrCollege" class="form-control" maxlength="150" placeholder="Company or college name" required />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Permanent Address <span class="text-danger">*</span></label>
-                        <input type="text" name="permanentAddress" class="form-control" maxlength="500" placeholder="Full home address with PIN" required />
-                    </div>
 
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Emergency Contact Name <span class="text-danger">*</span></label>
                         <input type="text" name="emergencyContactName" class="form-control" maxlength="150" placeholder="Parent / Guardian" required />
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Emergency Contact Phone <span class="text-danger">*</span></label>
+                        <label class="form-label small fw-semibold">Emergency Contact Mobile Number <span class="text-danger">*</span></label>
                         <input type="tel" name="emergencyContactPhone" class="form-control" maxlength="16" placeholder="10-digit mobile" required />
                     </div>
 
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold">ID Type <span class="text-danger">*</span></label>
-                        <select name="idProofType" class="form-select" required>
-                            <option value="Aadhaar">Aadhaar (Last 4 only)</option>
-                            <option value="Passport">Passport</option>
-                            <option value="DrivingLicense">Driving License</option>
-                            <option value="VoterId">Voter ID</option>
-                            <option value="PanCard">PAN Card</option>
-                        </select>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="soAadhaarFrontInput">Aadhaar Card — Front Image <span class="text-danger">*</span></label>
+                        <input type="file" id="soAadhaarFrontInput" class="form-control pgms-file-input" accept="image/png,image/jpeg,image/webp" required />
+                        <div id="soAadhaarFrontStatus" class="form-text small">PNG, JPG, or WEBP (max 5 MB).</div>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label small fw-semibold">Last 4 Characters <span class="text-danger">*</span></label>
-                        <input type="text" name="idProofLast4" id="soIdLast4Input" class="form-control font-monospace text-uppercase" maxlength="4" minlength="4" placeholder="4821" required />
-                        <div class="form-text small">Last 4 chars only</div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="soAadhaarBackInput">Aadhaar Card — Back Image <span class="text-danger">*</span></label>
+                        <input type="file" id="soAadhaarBackInput" class="form-control pgms-file-input" accept="image/png,image/jpeg,image/webp" required />
+                        <div id="soAadhaarBackStatus" class="form-text small">PNG, JPG, or WEBP (max 5 MB).</div>
                     </div>
-                    <div class="col-md-5">
-                        <label class="form-label small fw-semibold" for="soIdFileInput">Upload ID Photo / PDF <span class="text-danger">*</span></label>
-                        <input type="file" id="soIdFileInput" class="form-control pgms-file-input" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" required />
-                        <div id="soIdFileStatus" class="form-text small">PNG, JPG, WEBP or PDF (max 5 MB).</div>
+
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold d-block">Payment Mode <span class="text-danger">*</span></label>
+                        <div class="row g-2">
+                            <div class="col-12 col-sm-6">
+                                <input type="radio" class="btn-check" name="paymentMode" id="soPayOnline" value="Online" checked />
+                                <label class="btn btn-outline-primary w-100 text-start p-2" for="soPayOnline">
+                                    <div class="fw-semibold small"><i class="bi bi-lightning-fill me-1"></i>Online (Cashfree / UPI)</div>
+                                    <div class="text-muted" style="font-size: 0.72rem;">Pay now &amp; activate bed immediately</div>
+                                </label>
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <input type="radio" class="btn-check" name="paymentMode" id="soPayCash" value="Cash" />
+                                <label class="btn btn-outline-secondary w-100 text-start p-2" for="soPayCash">
+                                    <div class="fw-semibold small"><i class="bi bi-cash-coin me-1"></i>Cash (Pay at PG Desk)</div>
+                                    <div class="text-muted" style="font-size: 0.72rem;">Pending PG Owner/Manager approval</div>
+                                </label>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- House Rules -->
@@ -438,15 +404,12 @@
 <% if (invite && !['Active', 'Expired', 'Cancelled', 'Paid'].includes(invite.onboardingStatus)) { %>
 <script>
 (() => {
-    const idLast4 = document.getElementById('soIdLast4Input');
-    idLast4?.addEventListener('input', () => {
-        const clean = idLast4.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4);
-        if (idLast4.value !== clean) idLast4.value = clean;
-    });
-
-    const fileInput = document.getElementById('soIdFileInput');
-    const base64Input = document.getElementById('soIdBase64Input');
-    const fileStatus = document.getElementById('soIdFileStatus');
+    const frontInput = document.getElementById('soAadhaarFrontInput');
+    const backInput = document.getElementById('soAadhaarBackInput');
+    const frontBase64 = document.getElementById('soAadhaarFrontBase64Input');
+    const backBase64 = document.getElementById('soAadhaarBackBase64Input');
+    const frontStatus = document.getElementById('soAadhaarFrontStatus');
+    const backStatus = document.getElementById('soAadhaarBackStatus');
     const form = document.getElementById('publicSelfOnboardForm');
     const errWrap = document.getElementById('soFormError');
     const errText = document.getElementById('soFormErrorText');
@@ -457,37 +420,43 @@
         errWrap.classList.remove('d-none');
     };
 
-    fileInput?.addEventListener('change', () => {
-        const f = fileInput.files?.[0];
-        if (!f) {
-            if (base64Input) base64Input.value = '';
-            return;
-        }
-        if (f.size > 5 * 1024 * 1024) {
-            showFormErr('Uploaded ID file must be 5 MB or smaller.');
-            fileInput.value = '';
-            if (base64Input) base64Input.value = '';
-            return;
-        }
-        errWrap?.classList.add('d-none');
-        const reader = new FileReader();
-        reader.onload = () => {
-            if (base64Input) base64Input.value = typeof reader.result === 'string' ? reader.result : '';
-            if (fileStatus) fileStatus.innerHTML = `<i class="bi bi-check-circle-fill text-success me-1"></i>Loaded <strong>${f.name}</strong>`;
-        };
-        reader.readAsDataURL(f);
-    });
+    const bindImageReader = (inputEl, targetHidden, statusEl, label) => {
+        inputEl?.addEventListener('change', () => {
+            const f = inputEl.files?.[0];
+            if (!f) {
+                if (targetHidden) targetHidden.value = '';
+                return;
+            }
+            if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type.toLowerCase())) {
+                showFormErr(`${label} must be a PNG, JPG, or WEBP image.`);
+                inputEl.value = '';
+                if (targetHidden) targetHidden.value = '';
+                return;
+            }
+            if (f.size > 5 * 1024 * 1024) {
+                showFormErr(`${label} must be 5 MB or smaller.`);
+                inputEl.value = '';
+                if (targetHidden) targetHidden.value = '';
+                return;
+            }
+            errWrap?.classList.add('d-none');
+            const reader = new FileReader();
+            reader.onload = () => {
+                if (targetHidden) targetHidden.value = typeof reader.result === 'string' ? reader.result : '';
+                if (statusEl) statusEl.innerHTML = `<i class="bi bi-check-circle-fill text-success me-1"></i>Loaded <strong>${f.name}</strong>`;
+            };
+            reader.readAsDataURL(f);
+        });
+    };
+
+    bindImageReader(frontInput, frontBase64, frontStatus, 'Aadhaar Front Image');
+    bindImageReader(backInput, backBase64, backStatus, 'Aadhaar Back Image');
 
     form?.addEventListener('submit', (e) => {
         errWrap?.classList.add('d-none');
-        if (!base64Input?.value) {
+        if (!frontBase64?.value || !backBase64?.value) {
             e.preventDefault();
-            showFormErr('Please upload a clear photo or PDF of your ID document.');
-            return;
-        }
-        if ((idLast4?.value || '').trim().length !== 4) {
-            e.preventDefault();
-            showFormErr('Enter exact last 4 characters of your ID document.');
+            showFormErr('Please upload both Aadhaar Card Front and Back images.');
             return;
         }
         if (!form.checkValidity()) {

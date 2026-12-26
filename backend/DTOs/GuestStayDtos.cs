@@ -111,7 +111,9 @@ public record GuestStayDto(
     WhatsAppDispatchResponseDto? WhatsAppDispatch = null,
     bool WhatsAppNotificationWarning = false,
     string? WhatsAppWarningMessage = null,
-    string? Gender = null);
+    string? Gender = null,
+    bool HasAadhaarFront = false,
+    bool HasAadhaarBack = false);
 
 public record GuestListItemDto(
     int Id,

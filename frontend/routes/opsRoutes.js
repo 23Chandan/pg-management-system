@@ -672,9 +672,17 @@ router.post('/invoices/send-reminders-bulk', async (req, res) => {
     const propertyId = req.body?.propertyId ? Number(req.body.propertyId) : null;
     const overdueOnly = Boolean(req.body?.overdueOnly);
     const applyLateFee = Boolean(req.body?.applyLateFee);
+    const invoiceIds = Array.isArray(req.body?.invoiceIds)
+        ? req.body.invoiceIds.map(Number).filter(n => Number.isInteger(n) && n > 0)
+        : null;
 
     try {
-        const { data } = await api.post('/api/invoices/send-reminders-bulk', { propertyId, overdueOnly, applyLateFee });
+        const { data } = await api.post('/api/invoices/send-reminders-bulk', {
+            propertyId,
+            overdueOnly,
+            applyLateFee,
+            ...(invoiceIds && invoiceIds.length > 0 ? { invoiceIds } : {})
+        });
         if (wantsJson) {
             return res.json(data);
         }

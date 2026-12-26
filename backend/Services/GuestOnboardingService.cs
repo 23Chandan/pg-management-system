@@ -1142,9 +1142,13 @@ public class GuestOnboardingService : IGuestOnboardingService
         }
 
         var rawLast4 = !string.IsNullOrWhiteSpace(request.IdProofLast4) ? request.IdProofLast4 : request.IdProofNumber;
-        if (!OnboardingSecurityHelper.TryValidateIdLast4(rawLast4, out var validatedLast4, out var last4Error))
+        string? validatedLast4 = null;
+        if (!string.IsNullOrWhiteSpace(rawLast4))
         {
-            throw new InvalidOperationException(last4Error!);
+            if (!OnboardingSecurityHelper.TryValidateIdLast4(rawLast4, out validatedLast4, out var last4Error))
+            {
+                throw new InvalidOperationException(last4Error!);
+            }
         }
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
@@ -1197,12 +1201,17 @@ public class GuestOnboardingService : IGuestOnboardingService
             fileKey = await _fileStorage.SaveIdProofFromDataUrlAsync(invite.PgOwnerId, request.IdProofBase64, cancellationToken);
         }
 
-        if (string.IsNullOrWhiteSpace(fileKey))
+        var (frontBytes, frontContentType) = DecodeOptionalImageDataUrl(request.AadhaarFrontBase64, "Aadhaar Front");
+        var (backBytes, backContentType) = DecodeOptionalImageDataUrl(request.AadhaarBackBase64, "Aadhaar Back");
+
+        if (string.IsNullOrWhiteSpace(fileKey) && (frontBytes is null || backBytes is null))
         {
-            throw new InvalidOperationException("Please upload a clear photo or PDF of your ID proof.");
+            throw new InvalidOperationException("Please upload both Aadhaar Card Front and Back images.");
         }
 
-        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var normalizedEmail = string.IsNullOrWhiteSpace(request.Email)
+            ? $"guest.{invite.PgOwnerId}.{normalizedMobile}@pgms.local"
+            : request.Email.Trim().ToLowerInvariant();
         var guestUser = await ResolveOrCreateGuestUserAsync(
             invite.Property,
             request.FullName,
@@ -1214,7 +1223,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         var agreedRent = Math.Round(invite.AgreedMonthlyRent, 2, MidpointRounding.AwayFromZero);
         var deposit = Math.Round(invite.SecurityDepositAmount, 2, MidpointRounding.AwayFromZero);
         var cycleTerms = RentCalculationService.ComputeBillingCycleTerms(invite.CheckInDate, agreedRent, invite.BillingCycleType);
-        var effectiveInitialRent = invite.InitialProrataAmount ?? cycleTerms.InitialRent;
+        var effectiveInitialRent = cycleTerms.InitialRent;
         var effectiveNextDue = invite.NextDueDate ?? cycleTerms.NextDueDate;
 
         GuestStay stay;
@@ -1248,10 +1257,20 @@ public class GuestOnboardingService : IGuestOnboardingService
         }
 
         stay.GuestUserId = guestUser.Id;
-        stay.IdProofType = TrimToNull(request.IdProofType);
+        stay.IdProofType = TrimToNull(request.IdProofType) ?? "Aadhaar";
         stay.IdProofLast4 = validatedLast4;
-        stay.IdProofNumber = $"XXXX-{validatedLast4}";
+        stay.IdProofNumber = !string.IsNullOrWhiteSpace(validatedLast4) ? $"XXXX-{validatedLast4}" : "Aadhaar-Front-Back";
         stay.IdProofFileKey = fileKey;
+        if (frontBytes is { Length: > 0 })
+        {
+            stay.AadhaarFrontImageData = frontBytes;
+            stay.AadhaarFrontContentType = frontContentType;
+        }
+        if (backBytes is { Length: > 0 })
+        {
+            stay.AadhaarBackImageData = backBytes;
+            stay.AadhaarBackContentType = backContentType;
+        }
         stay.Gender = TrimToNull(request.Gender);
         stay.PermanentAddress = TrimToNull(request.PermanentAddress);
         stay.OccupationOrCollege = TrimToNull(request.OccupationOrCollege);
@@ -1314,7 +1333,8 @@ public class GuestOnboardingService : IGuestOnboardingService
         var directPayUrl = $"{baseUrl}/pay/{payToken}";
         string checkoutUrl = invite.CheckoutPaymentUrl ?? directPayUrl;
 
-        var allowCashfreeSelf = invite.Property.PaymentSettings?.EnableCashfree ?? true;
+        var isCashMode = string.Equals(request.PaymentMode?.Trim(), "Cash", StringComparison.OrdinalIgnoreCase);
+        var allowCashfreeSelf = !isCashMode && (invite.Property.PaymentSettings?.EnableCashfree ?? true);
         if (allowCashfreeSelf &&
             string.IsNullOrWhiteSpace(invite.GatewayOrderId) &&
             totalAmount > 0m &&
@@ -1350,7 +1370,33 @@ public class GuestOnboardingService : IGuestOnboardingService
             }
         }
 
-        if (!allowCashfreeSelf && totalAmount > 0m)
+        if (isCashMode && totalAmount > 0m)
+        {
+            invoice.PaymentMethod = "Cash";
+            invoice.VerificationStatus = "AwaitingCashApproval";
+            _db.OnboardingPayments.Add(new OnboardingPayment
+            {
+                PgOwnerId = invite.PgOwnerId,
+                PropertyId = invite.PropertyId,
+                PaymentType = OnboardingPaymentType.Registration,
+                GuestStayId = stay.Id,
+                GuestUserId = guestUser.Id,
+                GuestName = guestUser.FullName,
+                GuestPhone = guestUser.Phone,
+                GuestPhoneNormalized = guestUser.Phone.Length > 10 ? guestUser.Phone[^10..] : guestUser.Phone,
+                GuestEmail = guestUser.Email,
+                RoomNumber = invite.Unit.Name,
+                BedLabel = invite.Bed.BedLabel,
+                Amount = totalAmount,
+                PaymentMode = OnboardingPaymentMode.Cash,
+                PaymentMethod = "Cash",
+                VerificationStatus = "AwaitingCashApproval",
+                PaymentStatus = OnboardingPaymentStatus.Pending,
+                CreatedAt = DateTime.UtcNow
+            });
+            checkoutUrl = null;
+        }
+        else if (!allowCashfreeSelf && totalAmount > 0m)
         {
             invoice.PaymentMethod = "DirectUpi";
             invoice.VerificationStatus = "AwaitingScreenshot";
@@ -1390,7 +1436,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         await transaction.CommitAsync(cancellationToken);
 
         string? waShareUrl = null;
-        if (totalAmount > 0m)
+        if (totalAmount > 0m && !isCashMode && !allowCashfreeSelf)
         {
             try
             {
@@ -1423,14 +1469,17 @@ public class GuestOnboardingService : IGuestOnboardingService
             invoice.BillingMonth,
             invoice.TotalAmount,
             optionLabel,
-            checkoutUrl,
-            directPayUrl,
+            isCashMode ? string.Empty : (checkoutUrl ?? string.Empty),
+            isCashMode ? string.Empty : directPayUrl,
             null,
-            allowCashfreeSelf
-                ? "Details saved! Complete payment via Cashfree to activate your stay."
-                : "Details saved! Please pay via Direct UPI and reply with your payment screenshot on WhatsApp.",
+            isCashMode
+                ? $"Registration submitted! Please pay INR {totalAmount:F2} in cash at the PG desk. Your bed will activate once approved by the PG Owner/Manager."
+                : (allowCashfreeSelf
+                    ? "Details saved! Complete payment via Cashfree to activate your stay."
+                    : "Details saved! Please pay via Direct UPI and reply with your payment screenshot on WhatsApp."),
             waShareUrl,
-            invite.OnboardingStatus.ToString());
+            invite.OnboardingStatus.ToString(),
+            isCashMode ? "Cash" : "Online");
     }
 
     public async Task<WebhookActivationResult> ActivateFromCashfreeWebhookAsync(
@@ -1738,46 +1787,52 @@ public class GuestOnboardingService : IGuestOnboardingService
         DateOnly? dateOfBirth,
         CancellationToken cancellationToken)
     {
-        User? existingUser = null;
-        if (!string.IsNullOrWhiteSpace(normalizedEmail))
+        var phoneDigits = new string((normalizedPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+        var last10 = phoneDigits.Length > 10 ? phoneDigits[^10..] : phoneDigits;
+
+        var activeStaysInProp = await _db.GuestStays
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s =>
+                s.PropertyId == property.Id &&
+                s.IsActive &&
+                s.StayStatus == GuestStayStatus.Active &&
+                s.CheckOutDate == null)
+            .Select(s => new { s.Id, GuestPhone = s.GuestUser.Phone })
+            .ToListAsync(cancellationToken);
+
+        var hasActiveStayAtSamePg = !string.IsNullOrEmpty(last10) && activeStaysInProp.Any(s =>
         {
-            existingUser = await _db.Users
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, cancellationToken);
+            var d = new string((s.GuestPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+            var sLast10 = d.Length > 10 ? d[^10..] : d;
+            return string.Equals(sLast10, last10, StringComparison.Ordinal);
+        });
+
+        if (hasActiveStayAtSamePg)
+        {
+            throw new InvalidOperationException("This guest already has an active stay in this PG property.");
         }
 
-        if (existingUser is null)
+        User? existingUser = null;
+        if (!string.IsNullOrEmpty(last10))
         {
-            existingUser = await _db.Users
+            var candidateGuests = await _db.Users
                 .IgnoreQueryFilters()
-                .FirstOrDefaultAsync(u =>
-                    u.Role == UserRole.Guest &&
-                    u.ParentOwnerId == property.OwnerId &&
-                    u.Phone == normalizedPhone, cancellationToken);
+                .Where(u => u.Role == UserRole.Guest && u.ParentOwnerId == property.OwnerId)
+                .ToListAsync(cancellationToken);
+
+            existingUser = candidateGuests.FirstOrDefault(u =>
+            {
+                var d = new string((u.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
+                var uLast10 = d.Length > 10 ? d[^10..] : d;
+                return string.Equals(uLast10, last10, StringComparison.Ordinal);
+            });
         }
 
         if (existingUser is not null)
         {
-            if (existingUser.Role != UserRole.Guest || existingUser.ParentOwnerId != property.OwnerId)
-            {
-                throw new InvalidOperationException("A user with this email already exists under another account/role.");
-            }
-
-            var hasActiveStay = await _db.GuestStays
-                .IgnoreQueryFilters()
-                .AnyAsync(s => s.GuestUserId == existingUser.Id && s.IsActive, cancellationToken);
-
-            if (hasActiveStay)
-            {
-                throw new InvalidOperationException("This guest already has an active stay.");
-            }
-
             existingUser.FullName = fullName.Trim();
             existingUser.Phone = normalizedPhone;
-            if (!string.IsNullOrWhiteSpace(normalizedEmail))
-            {
-                existingUser.Email = normalizedEmail;
-            }
             existingUser.DateOfBirth ??= dateOfBirth;
             existingUser.PropertyId = property.Id;
             existingUser.IsActive = true;
@@ -2100,7 +2155,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         string? receiptToken = null,
         string? whatsappReceiptUrl = null)
     {
-        var effectiveRent = invite.InitialProrataAmount ?? invite.AgreedMonthlyRent;
+        var effectiveRent = RentCalculationService.ComputeBillingCycleTerms(invite.CheckInDate, invite.AgreedMonthlyRent, invite.BillingCycleType).InitialRent;
         var payable = ComputeInitialPayable(effectiveRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
         var guestPhone = invite.GuestStay?.GuestUser?.Phone ?? invite.WhatsAppNumber;
         var maskedWhatsApp = OnboardingSecurityHelper.MaskPhone(invite.WhatsAppNumber);
@@ -2156,7 +2211,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         WhatsAppDispatchResponseDto? dispatch = null,
         string? rawToken = null)
     {
-        var effectiveRent = invite.InitialProrataAmount ?? invite.AgreedMonthlyRent;
+        var effectiveRent = RentCalculationService.ComputeBillingCycleTerms(invite.CheckInDate, invite.AgreedMonthlyRent, invite.BillingCycleType).InitialRent;
         var payable = ComputeInitialPayable(effectiveRent, invite.SecurityDepositAmount, invite.InitialPaymentOption);
         var effectiveRawToken = !string.IsNullOrWhiteSpace(rawToken) ? rawToken : invite.OnboardingToken;
         var onboardingUrl = !string.IsNullOrWhiteSpace(effectiveRawToken)
@@ -2240,4 +2295,48 @@ public class GuestOnboardingService : IGuestOnboardingService
 
     private static string? TrimToNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static (byte[]? Bytes, string? ContentType) DecodeOptionalImageDataUrl(string? raw, string label)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return (null, null);
+        }
+
+        var trimmed = raw.Trim();
+        var contentType = "image/jpeg";
+        var base64Part = trimmed;
+
+        if (trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            var commaIdx = trimmed.IndexOf(',');
+            if (commaIdx < 0)
+            {
+                throw new InvalidOperationException($"{label} image payload is invalid.");
+            }
+            var header = trimmed[5..commaIdx];
+            var semiIdx = header.IndexOf(';');
+            var mime = (semiIdx >= 0 ? header[..semiIdx] : header).Trim().ToLowerInvariant();
+            if (mime is not ("image/png" or "image/jpeg" or "image/jpg" or "image/webp"))
+            {
+                throw new InvalidOperationException($"{label} must be a PNG, JPG, or WEBP image.");
+            }
+            contentType = mime == "image/jpg" ? "image/jpeg" : mime;
+            base64Part = trimmed[(commaIdx + 1)..].Trim();
+        }
+
+        try
+        {
+            var bytes = Convert.FromBase64String(base64Part);
+            if (bytes.Length == 0 || bytes.Length > 6 * 1024 * 1024)
+            {
+                throw new InvalidOperationException($"{label} image must be between 1 byte and 6 MB.");
+            }
+            return (bytes, contentType);
+        }
+        catch (FormatException)
+        {
+            throw new InvalidOperationException($"{label} contains invalid base64 image data.");
+        }
+    }
 }

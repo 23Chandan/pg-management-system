@@ -161,14 +161,31 @@ public class GuestCheckInService : IGuestCheckInService
             return CheckInResult.Fail(guestErrorStatus, guestErrorMessage!);
         }
 
-        var hasActiveStay = await _db.GuestStays
+        var phoneDigits = new string((guestUser.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
+        var last10 = phoneDigits.Length > 10 ? phoneDigits[^10..] : phoneDigits;
+
+        var activeStaysInProp = await _db.GuestStays
             .IgnoreQueryFilters()
-            .AnyAsync(s => s.GuestUserId == guestUser.Id && s.IsActive);
+            .AsNoTracking()
+            .Where(s =>
+                s.PropertyId == bed.PropertyId &&
+                s.IsActive &&
+                s.StayStatus == GuestStayStatus.Active &&
+                s.CheckOutDate == null)
+            .Select(s => new { s.Id, GuestPhone = s.GuestUser.Phone })
+            .ToListAsync();
+
+        var hasActiveStay = !string.IsNullOrEmpty(last10) && activeStaysInProp.Any(s =>
+        {
+            var d = new string((s.GuestPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+            var sLast10 = d.Length > 10 ? d[^10..] : d;
+            return string.Equals(sLast10, last10, StringComparison.Ordinal);
+        });
 
         if (hasActiveStay)
         {
             return CheckInResult.Fail(StatusCodes.Status409Conflict,
-                "Guest already has an active stay.");
+                "Guest already has an active stay in this PG property.");
         }
 
         var stay = new GuestStay
