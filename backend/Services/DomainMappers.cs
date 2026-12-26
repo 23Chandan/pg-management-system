@@ -82,7 +82,8 @@ public static class DomainMappers
             payment.VerificationStatus,
             payment.ScreenshotImageUrl,
             payment.ScreenshotReceivedAt,
-            payment.UtrReference);
+            payment.UtrReference,
+            payment.ApprovedByUserName);
 
     public static OnboardingPaymentDto ToOnboardingPaymentDto(OnboardingPayment payment) =>
         new(
@@ -113,7 +114,8 @@ public static class DomainMappers
             payment.VerificationStatus,
             payment.ScreenshotImageUrl,
             payment.ScreenshotReceivedAt,
-            payment.UtrReference);
+            payment.UtrReference,
+            payment.ApprovedByUserName);
 
     public static AdvanceBookingDto ToAdvanceBookingDto(AdvanceBooking booking) =>
         new(
@@ -180,7 +182,9 @@ public static class DomainMappers
             stay.OccupationOrCollege,
             stay.IdProofLast4,
             stay.IdProofFileKey,
-            Gender: stay.Gender);
+            Gender: stay.Gender,
+            HasAadhaarFront: stay.AadhaarFrontImageData is { Length: > 0 },
+            HasAadhaarBack: stay.AadhaarBackImageData is { Length: > 0 });
 
     public static readonly System.Linq.Expressions.Expression<Func<PaymentTransaction, PaymentTransactionDto>> PaymentTransactionProjection =
         tx => new PaymentTransactionDto(
@@ -201,7 +205,8 @@ public static class DomainMappers
             tx.VerificationStatus,
             tx.ScreenshotImageUrl,
             tx.ScreenshotReceivedAt,
-            tx.UtrReference);
+            tx.UtrReference,
+            tx.ApprovedByUserName);
 
     public static PaymentTransactionDto ToPaymentTransactionDto(PaymentTransaction tx) =>
         new(
@@ -222,7 +227,8 @@ public static class DomainMappers
             tx.VerificationStatus,
             tx.ScreenshotImageUrl,
             tx.ScreenshotReceivedAt,
-            tx.UtrReference);
+            tx.UtrReference,
+            tx.ApprovedByUserName);
 
     public static RentInvoiceDto ToRentInvoiceDto(RentInvoice invoice, IReadOnlyList<PaymentTransactionDto>? paymentsOverride = null)
     {

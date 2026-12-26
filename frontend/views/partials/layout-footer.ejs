@@ -28,17 +28,19 @@
         <button type="button" class="pgms-mobile-bottom-item border-0 bg-transparent" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarDrawer">
             <i data-lucide="menu" style="width:18px;height:18px;"></i><span>More</span>
         </button>
-    <% } else if (footerRole === 'PgOwner') { %>
-        <a href="/owner?tab=bedmap" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' || footerTab === 'overview' ? 'active' : '' %>">
+    <% } else if (footerRole === 'PgOwner') {
+        const mobPropSuffix = (typeof filters !== 'undefined' && filters && filters.propertyId) ? `&propertyId=${encodeURIComponent(filters.propertyId)}` : '';
+    %>
+        <a href="/owner?tab=bedmap<%= mobPropSuffix %>" class="pgms-mobile-bottom-item <%= footerTab === 'bedmap' || footerTab === 'overview' ? 'active' : '' %>">
             <i data-lucide="home" style="width:18px;height:18px;"></i><span>Home</span>
         </a>
-        <a href="/owner?tab=properties" class="pgms-mobile-bottom-item <%= footerTab === 'properties' ? 'active' : '' %>">
+        <a href="/owner?tab=properties<%= mobPropSuffix %>" class="pgms-mobile-bottom-item <%= footerTab === 'properties' ? 'active' : '' %>">
             <i data-lucide="bed-double" style="width:18px;height:18px;"></i><span>Rooms &amp; Beds</span>
         </a>
-        <a href="/owner?tab=bookings" class="pgms-mobile-bottom-item <%= footerTab === 'bookings' || footerTab === 'onboarding' ? 'active' : '' %>">
+        <a href="/owner?tab=bookings<%= mobPropSuffix %>" class="pgms-mobile-bottom-item <%= footerTab === 'bookings' || footerTab === 'onboarding' ? 'active' : '' %>">
             <i data-lucide="users" style="width:18px;height:18px;"></i><span>Guests</span>
         </a>
-        <a href="/owner?tab=billing" class="pgms-mobile-bottom-item <%= footerTab === 'billing' || footerTab === 'payments' ? 'active' : '' %>">
+        <a href="/owner?tab=billing<%= mobPropSuffix %>" class="pgms-mobile-bottom-item <%= footerTab === 'billing' || footerTab === 'payments' ? 'active' : '' %>">
             <i data-lucide="receipt" style="width:18px;height:18px;"></i><span>Billing</span>
         </a>
         <button type="button" class="pgms-mobile-bottom-item border-0 bg-transparent" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarDrawer">

@@ -1,5 +1,46 @@
 # Changelog
 
+## [Suppress Gateway Link on Online Self-Registration & Fix Currency Prefix] - 2026-12-27
+### Fixed
+- **Self-Registration Online Flow (`GuestOnboardingService.cs`):** Suppressed `pg_gateway_payment_link` WhatsApp dispatch when `PaymentMode == "Online"` (Cashfree), redirecting straight to Cashfree while keeping Direct UPI instructions (`!allowCashfreeSelf`) and automatic `pg_payment_receipt_pdf` after verified payment.
+- **Template Currency Formatting (`WhatsAppNotificationService.cs`):** Removed duplicate `INR ` prefix in `SendExclusivePaymentRequestAsync` (`pg_gateway_payment_link`) and `SendPaymentReceiptPdfTemplateAsync` (`pg_payment_receipt_pdf`) so Meta templates render `INR 10,145.00` / `₹10,145.00` cleanly.
+
+## [PG-Scoped Active Stay Check & Re-Check-In Support] - 2026-12-27
+### Fixed
+- **Active Stay Duplicate Validation (`GuestOnboardingService.cs`, `GuestCheckInService.cs`):**
+  - Scoped active-stay duplicate checks strictly to `PropertyId == currentPropertyId`, `StayStatus == Active && IsActive && CheckOutDate == null`, and normalized last-10-digit phone number match (removing global cross-property and email/name blocking).
+  - Allowed guests with `CheckedOut` / `Rejected` / `Inactive` stays to re-check in at the same PG and allowed the same phone number to hold an active stay in a different PG property.
+
+## [Global Top-Bar Property Context Persistence] - 2026-12-27
+### Added & Updated
+- **Global Property Selector (`ownerRoutes.js`, `managerRoutes.js`, `layout.ejs`, `layout-footer.ejs`):**
+  - Persisted the active top-bar `propertyId` in `pgms_selected_property_id` cookie (and `localStorage` on change) alongside URL `?propertyId=`.
+  - Automatically propagated `propertyId` across all desktop sidebar, mobile drawer, and mobile bottom navigation links so switching tabs never resets a selected PG back to `All Properties`.
+- **Dashboard & Tab Sync (`owner/dashboard.ejs`, `communications-section.ejs`):**
+  - Pre-selected `#dashPropertyFilter` on `Dashboard & Beds` and `#festivalNameInput`'s Target Property dropdown on `Broadcast & Logs` to match the global `propertyId`, and synced changes on `#dashPropertyFilter` back to the global property context.
+
+## [WhatsApp Audit & Self-Registration Cash vs. Online Routing] - 2026-12-27
+### Added & Fixed
+- **WhatsApp Template & Trigger Audit (`GuestOnboardingService.cs`, `OnboardingPaymentsController.cs`, `onboard-guest.ejs`, `publicRoutes.js`):**
+  - Added `PaymentMode` (`Online` vs `Cash`) to `/register/:token` (`CompleteSelfOnboardingRequest` / `onboard-guest.ejs`).
+  - When `Cash` is selected during self-registration, suppressed all outbound WhatsApp messages at submission time and routed the record to `Pending Cash Collection Approvals` (`AwaitingCashApproval`).
+  - Updated `OnboardingPaymentsController.MarkCashPaid` so approving a pending Cash onboarding payment records `ApprovedByUserName`, activates the `GuestStay` + `Bed` (`Occupied`) + `RentInvoice` (`Paid`) + `GuestOnboardingInvite` (`Active`), and dispatches `pg_payment_receipt_pdf` via `InvoiceReceiptService`.
+
+## [12-Item UI & Backend Streamlining, Aadhaar Front/Back & Cash Approval Audit] - 2026-12-27
+### Added & Updated
+- **Dashboard & Beds (`occupancy-grid.ejs`, `owner/dashboard.ejs`):**
+  - Made room cards collapsible accordions (default collapsed) with chevron indicator while preserving room metadata and bed click drawers.
+  - Scoped `Owner Portfolio Dashboard` header exclusively to `Dashboard & Beds`, kept only `Revenue Collected` & `Pending Dues` KPIs with Month & PG Property filters, removed `Pending UPI Proof Approvals` widget, and expanded the Revenue chart.
+- **Guest Onboarding & Self-Registration (`onboarding-wizard.ejs`, `RentCalculationService.cs`, `onboard-guest.ejs`, `GuestStay.cs`, `GuestOnboardingService.cs`, `GuestsController.cs`):**
+  - Streamlined `/owner?tab=onboarding` to WhatsApp Self-Onboarding only with 4 cascading dropdowns (`PG Property`, `Floor`, `Room / Hall`, `Free Bed`), `Collect Security Deposit?` checkbox, and updated `CalendarFirst` pro-rata + next month's full rent (`NextDueDate = 1st of month+2`).
+  - Simplified `/register/:token` KYC to `Emergency Contact Name`, `Emergency Contact Mobile Number`, and `Aadhaar Card — Front & Back` images stored in PostgreSQL (`bytea` via migration `20261226191005_AddAadhaarImagesAndApproverAudit`) and viewable via `GET /api/guests/stays/{stayId}/aadhaar/{side}` (with `ETag`/`304`).
+- **Navigation, Bookings, Billing, Payments, Approvals & Broadcast (`layout.ejs`, `ownerRoutes.js`, `billing-section.ejs`, `payments-section.ejs`, `community-section.ejs`, `communications-section.ejs`, `InvoicesController.cs`, `PaymentsController.cs`):**
+  - Disabled `PG Managers` and `Profit & Expenses` with `Coming Soon` badges and route guards; renamed `Ops & Approvals` to `Payment Approval`.
+  - Added two-part guest search (`Name`, `Mobile Number` 4+ digits, `Floor`) on `Bookings & Guests`.
+  - Split `Billing & Invoices` into `Pending Dues`, `Overdue`, and `Paid` tabs with PG selector, row checkboxes, and `Send Reminder (Selected)` / `Send Bulk Reminder (All)`.
+  - Filtered `Payment Records` to completed payments only; added `Pending Cash Collection Approvals` queue and `ApprovedByUserName` audit on `Payment Approval` & `Payment Records`.
+  - Streamlined `Broadcast & Logs` to WhatsApp-only Festival Broadcast (active users) and WhatsApp-only Communication Logs.
+
 ## [End-to-End DB Screenshot Storage, Self-Onboarding Routing & Auto Receipt PDF] - 2026-12-24
 ### Added & Fixed
 - **Persistent DB Screenshot Storage (`PaymentTransaction.cs`, `OnboardingPayment.cs`, `AppDbContext.cs`, `AddDbScreenshotStorageAndPhoneNormalization`, `PaymentsController.cs`, `frontend/server.js`):**

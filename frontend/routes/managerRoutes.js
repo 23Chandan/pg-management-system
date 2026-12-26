@@ -11,7 +11,25 @@ router.use(requireAuth, requireRole('PgManager'));
 attachGuestDetailRoute(router, { basePath: '/manager', backTab: 'guests' });
 
 router.get('/', async (req, res) => {
-    const propertyId = req.query.propertyId ? Number(req.query.propertyId) : null;
+    let propertyId = null;
+    if (req.query.propertyId !== undefined) {
+        const rawProp = String(req.query.propertyId).trim();
+        if (!rawProp || rawProp.toLowerCase() === 'all') {
+            res.clearCookie('pgms_selected_property_id', { path: '/' });
+            propertyId = null;
+        } else {
+            const parsed = Number(rawProp);
+            if (Number.isInteger(parsed) && parsed > 0) {
+                res.cookie('pgms_selected_property_id', String(parsed), { path: '/', maxAge: 30 * 24 * 60 * 60 * 1000, sameSite: 'lax' });
+                propertyId = parsed;
+            }
+        }
+    } else {
+        const cookieProp = Number(req.cookies?.pgms_selected_property_id);
+        if (Number.isInteger(cookieProp) && cookieProp > 0) {
+            propertyId = cookieProp;
+        }
+    }
     const bedStatus = req.query.status || '';
     const activeTab = req.query.tab || 'bedmap';
     const payStatus = req.query.payStatus || '';

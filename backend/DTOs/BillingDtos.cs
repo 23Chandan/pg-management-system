@@ -67,7 +67,8 @@ public record PaymentTransactionDto(
     string VerificationStatus = "Paid",
     string? ScreenshotImageUrl = null,
     DateTimeOffset? ScreenshotReceivedAt = null,
-    string? UtrReference = null);
+    string? UtrReference = null,
+    string? ApprovedByUserName = null);
 
 public record SubmitUpiProofRequest(
     [Range(0.01, 5000000)] decimal Amount,
@@ -98,7 +99,8 @@ public record PendingPaymentApprovalDto(
     string SourceType = "PaymentTransaction",
     string VerificationStatus = "PendingApproval",
     string? ScreenshotImageUrl = null,
-    bool HasDbScreenshot = false);
+    bool HasDbScreenshot = false,
+    string PaymentMethod = "DirectUpi");
 
 public record RentInvoiceDto(
     int Id,
@@ -185,7 +187,8 @@ public record CashfreePaymentVerificationDto(
 public record BulkRentRemindersRequest(
     int? PropertyId = null,
     bool OverdueOnly = false,
-    bool ApplyLateFee = false);
+    bool ApplyLateFee = false,
+    List<int>? InvoiceIds = null);
 
 public record BulkRentReminderItemDto(
     int InvoiceId,

@@ -174,21 +174,24 @@ public record PublicOtpResponseDto(
 
 public record CompleteSelfOnboardingRequest(
     [Required, MaxLength(150)] string FullName,
-    [Required, EmailAddress, MaxLength(200)] string Email,
-    [Required, MaxLength(20)] string Phone,
-    [Required] DateOnly DateOfBirth = default,
-    [Required, MaxLength(30)] string Gender = "",
-    [Required, MaxLength(500)] string PermanentAddress = "",
-    [Required, MaxLength(150)] string OccupationOrCollege = "",
+    [MaxLength(200)] string? Email = null,
+    [Required, MaxLength(20)] string Phone = "",
+    DateOnly? DateOfBirth = null,
+    [MaxLength(30)] string? Gender = null,
+    [MaxLength(500)] string? PermanentAddress = null,
+    [MaxLength(150)] string? OccupationOrCollege = null,
     [Required, MaxLength(150)] string EmergencyContactName = "",
     [Required, MaxLength(20)] string EmergencyContactPhone = "",
-    [Required, MaxLength(50)] string IdProofType = "",
+    [MaxLength(50)] string? IdProofType = "Aadhaar",
     [MaxLength(30)] string? IdProofLast4 = null,
     [MaxLength(100)] string? IdProofNumber = null,
     [MaxLength(260)] string? IdProofFileKey = null,
     string? IdProofBase64 = null,
+    string? AadhaarFrontBase64 = null,
+    string? AadhaarBackBase64 = null,
     bool AcceptedHouseRules = false,
-    string? FrontendBaseUrl = null);
+    string? FrontendBaseUrl = null,
+    string PaymentMode = "Online");
 
 public record CompleteSelfOnboardingResponseDto(
     int StayId,
@@ -201,7 +204,8 @@ public record CompleteSelfOnboardingResponseDto(
     WhatsAppDispatchResponseDto? WhatsAppDispatch,
     string Message,
     [property: JsonPropertyName("whatsappShareUrl")] string? WhatsappShareUrl = null,
-    string OnboardingStatus = "DetailsSubmitted");
+    string OnboardingStatus = "DetailsSubmitted",
+    string PaymentMode = "Online");
 
 public record PublicPayInvoiceDto(
     int InvoiceId,

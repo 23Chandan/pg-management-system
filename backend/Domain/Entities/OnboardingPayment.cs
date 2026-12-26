@@ -29,6 +29,7 @@ public class OnboardingPayment : ITenantEntity
     public string? GuestPhoneNormalized { get; set; }
     public int? VerifiedByUserId { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
+    public string? ApprovedByUserName { get; set; }
     public string? CashfreeLinkId { get; set; }
     public string? CashfreeCfLinkId { get; set; }
     public string? PaymentLink { get; set; }

@@ -711,7 +711,7 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
         var safeGuest = string.IsNullOrWhiteSpace(guestName) ? "Guest" : guestName.Trim();
         var safeProp = string.IsNullOrWhiteSpace(property.Name) ? "PG Property" : property.Name.Trim();
         var safeRoomBed = string.IsNullOrWhiteSpace(roomBedLabel) ? "Assigned Bed" : roomBedLabel.Trim();
-        var formattedAmount = $"INR {amount:N2}";
+        var formattedAmount = $"{amount:N2}";
 
         var policyLabel = settings?.DepositRefundPolicy switch
         {
@@ -1137,7 +1137,7 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             ? "pg_payment_receipt_pdf"
             : opts.Templates.PaymentReceiptPdf.Trim();
         var paidDateStr = paidDateUtc.AddMinutes(330).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
-        var amountStr = $"INR {amountPaid:N2}";
+        var amountStr = $"{amountPaid:N2}";
 
         var bodyParams = new[]
         {

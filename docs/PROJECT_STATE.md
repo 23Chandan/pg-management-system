@@ -1,7 +1,7 @@
 # Project State
 
-**Last Updated:** 2026-12-24  
-**Current Phase:** Phase 8 — Rules & Payment Settings, Exclusive WhatsApp Routing & DB-Backed QR Storage (Completed)
+**Last Updated:** 2026-12-27  
+**Current Phase:** Phase 9 — 12-Item UI Streamlining, Aadhaar Front/Back DB Storage, Cash Approvals & Approver Audit (Completed)
 
 ## Stack & Configuration
 - **Backend:** ASP.NET Core Web API (`net10.0`) at `backend/PgManagement.Api.csproj` (`http://localhost:5086` locally; `http://+:8080` in `backend/Dockerfile`)

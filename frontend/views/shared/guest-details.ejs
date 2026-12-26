@@ -259,7 +259,7 @@
         <div class="pro-card p-3 p-md-4 h-100 d-flex flex-column">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h6 class="fw-bold mb-0"><i class="bi bi-shield-check me-2 text-success"></i>KYC &amp; Emergency</h6>
-                <% const hasKyc = Boolean(stay && (stay.idProofLast4 || stay.idProofNumber || stay.idProofFileKey || stay.idProofUrl)); %>
+                <% const hasKyc = Boolean(stay && (stay.idProofLast4 || stay.idProofNumber || stay.idProofFileKey || stay.idProofUrl || stay.hasAadhaarFront || stay.hasAadhaarBack)); %>
                 <span class="status-pill <%= hasKyc ? 'pill-Available' : 'pill-Reserved' %>">
                     <%= hasKyc ? 'KYC On File' : 'KYC Pending' %>
                 </span>
@@ -277,11 +277,31 @@
                 <dt class="col-5 text-muted">Emergency Phone</dt>
                 <dd class="col-7 font-monospace mb-0"><%= stay?.emergencyContactPhone || 'Not provided' %></dd>
             </dl>
-            <% if (idDocUrl) { %>
-                <div class="mt-auto pt-2 border-top">
-                    <a href="<%= idDocUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100">
-                        <i class="bi bi-file-earmark-lock2 me-1"></i>View Uploaded ID Document
-                    </a>
+            <% if (idDocUrl || stay?.hasAadhaarFront || stay?.hasAadhaarBack) { %>
+                <div class="mt-auto pt-2 border-top d-flex flex-column gap-2">
+                    <% if (stay?.hasAadhaarFront || stay?.hasAadhaarBack) { %>
+                        <div class="row g-2">
+                            <% if (stay?.hasAadhaarFront) { %>
+                                <div class="col-6">
+                                    <a href="/api/guests/stays/<%= stay.id %>/aadhaar/front" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100">
+                                        <i class="bi bi-card-image me-1"></i>Aadhaar Front
+                                    </a>
+                                </div>
+                            <% } %>
+                            <% if (stay?.hasAadhaarBack) { %>
+                                <div class="col-6">
+                                    <a href="/api/guests/stays/<%= stay.id %>/aadhaar/back" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100">
+                                        <i class="bi bi-card-image me-1"></i>Aadhaar Back
+                                    </a>
+                                </div>
+                            <% } %>
+                        </div>
+                    <% } %>
+                    <% if (idDocUrl) { %>
+                        <a href="<%= idDocUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100">
+                            <i class="bi bi-file-earmark-lock2 me-1"></i>View Uploaded ID Document
+                        </a>
+                    <% } %>
                 </div>
             <% } %>
         </div>

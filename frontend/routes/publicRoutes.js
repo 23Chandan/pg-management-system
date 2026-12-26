@@ -372,29 +372,39 @@ router.post(['/onboard/:token', '/register/:token'], async (req, res) => {
     const frontendBaseUrl = resolveFrontendBaseUrl(req);
     const api = createApiClient();
     const idProofBase64 = String(req.body.idProofBase64 || '').trim();
+    const aadhaarFrontBase64 = String(req.body.aadhaarFrontBase64 || '').trim();
+    const aadhaarBackBase64 = String(req.body.aadhaarBackBase64 || '').trim();
 
     try {
-        if (!idProofBase64) {
-            setFlash(res, 'danger', 'Please upload a photo or PDF of your ID document.');
+        if (!idProofBase64 && (!aadhaarFrontBase64 || !aadhaarBackBase64)) {
+            setFlash(res, 'danger', 'Please upload both Aadhaar Card Front and Back images.');
             return res.redirect(`/onboard/${encodeURIComponent(token)}`);
         }
 
         const { data } = await api.post(`/api/public/onboard/${encodeURIComponent(token)}`, {
             fullName: req.body.fullName,
-            email: req.body.email,
+            email: req.body.email || null,
             phone: req.body.phone,
-            dateOfBirth: req.body.dateOfBirth,
-            gender: req.body.gender,
-            permanentAddress: req.body.permanentAddress,
-            occupationOrCollege: req.body.occupationOrCollege,
+            dateOfBirth: req.body.dateOfBirth || null,
+            gender: req.body.gender || null,
+            permanentAddress: req.body.permanentAddress || null,
+            occupationOrCollege: req.body.occupationOrCollege || null,
             emergencyContactName: req.body.emergencyContactName,
             emergencyContactPhone: req.body.emergencyContactPhone,
-            idProofType: req.body.idProofType,
-            idProofLast4: req.body.idProofLast4,
-            idProofBase64,
+            idProofType: req.body.idProofType || 'Aadhaar',
+            idProofLast4: req.body.idProofLast4 || null,
+            idProofBase64: idProofBase64 || null,
+            aadhaarFrontBase64: aadhaarFrontBase64 || null,
+            aadhaarBackBase64: aadhaarBackBase64 || null,
             acceptedHouseRules: req.body.acceptedHouseRules === 'true' || req.body.acceptedHouseRules === 'on',
-            frontendBaseUrl
+            frontendBaseUrl,
+            paymentMode: req.body.paymentMode || 'Online'
         });
+
+        if (String(data.paymentMode || '').toLowerCase() === 'cash') {
+            setFlash(res, 'success', data.message || 'Registration submitted! Please pay cash at the PG desk.');
+            return res.redirect(`/onboard/${encodeURIComponent(token)}?submitted=true&invoiceId=${data.invoiceId}`);
+        }
 
         const checkoutUrl = data.checkoutPaymentUrl || data.directPayPageUrl || '';
         if (checkoutUrl && /^https?:\/\//i.test(checkoutUrl) && !checkoutUrl.includes('/pay/')) {

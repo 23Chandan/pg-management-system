@@ -1,12 +1,11 @@
 <%
-    const allLogs = Array.isArray(communications) ? communications : [];
-    const waTotalCount = allLogs.filter(c => String(c.channel || '').toLowerCase() === 'whatsapp').length;
+    const allLogs = (Array.isArray(communications) ? communications : [])
+        .filter(c => String(c.channel || '').toLowerCase() === 'whatsapp');
+    const waTotalCount = allLogs.length;
     const waSentCount = allLogs.filter(c =>
-        String(c.channel || '').toLowerCase() === 'whatsapp' &&
         ['sent', 'delivered', 'read'].includes(String(c.status || '').toLowerCase())
     ).length;
     const waFailedCount = allLogs.filter(c =>
-        String(c.channel || '').toLowerCase() === 'whatsapp' &&
         String(c.status || '').toLowerCase() === 'failed'
     ).length;
 
@@ -22,8 +21,8 @@
 <div class="pro-card p-3 p-md-4 mb-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div>
-            <h5 class="fw-bold mb-1"><i class="bi bi-megaphone text-primary me-2"></i>Broadcast &amp; Communication Logs</h5>
-            <div class="small text-muted">Send test messages, run festival broadcasts, manage daily reminders, and audit every outbound WhatsApp &amp; Email dispatch.</div>
+            <h5 class="fw-bold mb-1"><i class="bi bi-megaphone text-primary me-2"></i>Broadcast &amp; WhatsApp Logs</h5>
+            <div class="small text-muted">Send festival &amp; occasion broadcasts to active guests on WhatsApp and audit outbound WhatsApp dispatches.</div>
         </div>
         <div class="d-flex flex-wrap gap-2">
             <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
@@ -34,137 +33,56 @@
                     Failed: <strong><%= waFailedCount %></strong>
                 </span>
             <% } %>
-            <span class="badge bg-secondary-subtle text-secondary border px-3 py-2">
-                Total Logs: <strong><%= allLogs.length %></strong>
-            </span>
         </div>
     </div>
 </div>
 
-<!-- Quick Test WhatsApp Card (Meta Cloud API Sandbox) -->
 <div class="pro-card p-3 p-md-4 mb-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <div>
-            <h6 class="fw-bold mb-0"><i class="bi bi-whatsapp me-2 text-success"></i>Send Test WhatsApp</h6>
-            <div class="small text-muted">Verify live Meta Graph API delivery, automatic <code>91</code> Indian prefixing, and <code>131047</code> template fallback.</div>
+        <h6 class="fw-bold mb-0"><i class="bi bi-whatsapp me-2 text-success"></i>Festival &amp; Occasion Broadcast (Active Guests · WhatsApp)</h6>
+        <div class="d-flex flex-wrap gap-1">
+            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Diwali', 'Wishing you a sparkling and prosperous Diwali, {GuestName}! Warm regards from {PropertyName}.')">Diwali</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Holi', 'Happy Holi, {GuestName}! May your year be filled with colors and joy — {PropertyName}.')">Holi</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Eid', 'Eid Mubarak, {GuestName}! Wishing you peace and happiness from {PropertyName}.')">Eid</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('New Year', 'Happy New Year, {GuestName}! Wishing you health and success in the year ahead — {PropertyName}.')">New Year</button>
         </div>
     </div>
-    <form method="POST" action="/ops/communications/test-whatsapp" class="row g-2 align-items-end">
+
+    <form method="POST" action="/ops/communications/festival-broadcast" class="row g-3">
         <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-        <div class="col-12 col-md-3">
-            <label class="form-label small fw-semibold mb-1">Test Phone Number</label>
-            <input type="text" name="phone" class="form-control form-control-sm" placeholder="9876543210 or +91..." required />
+        <input type="hidden" name="channels" value="WhatsApp" />
+        <input type="hidden" name="activeGuestsOnly" value="on" />
+        <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">Festival / Occasion Name</label>
+            <input type="text" name="festivalName" id="festivalNameInput" class="form-control form-control-sm" placeholder="e.g., Diwali" value="Diwali" required />
         </div>
-        <div class="col-12 col-md-3">
-            <label class="form-label small fw-semibold mb-1">Mode</label>
-            <select name="mode" class="form-select form-select-sm">
-                <option value="auto" selected>Auto (Text -&gt; Template on 131047)</option>
-                <option value="template">Template Only (hello_world)</option>
-                <option value="text">Free-Form Text Only</option>
+        <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">Target Property</label>
+            <select name="propertyId" class="form-select form-select-sm">
+                <option value="" <%= !filters?.propertyId ? 'selected' : '' %>>All Accessible Properties</option>
+                <% properties.forEach(p => { %>
+                    <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
+                <% }) %>
             </select>
         </div>
-        <div class="col-12 col-md-4">
-            <label class="form-label small fw-semibold mb-1">Message</label>
-            <input type="text" name="message" class="form-control form-control-sm"
-                value="Hello from PGMS! Meta WhatsApp Cloud API test." />
+        <div class="col-12">
+            <label class="form-label small fw-semibold mb-1">Message Template <span class="text-muted fw-normal">(supports <code>{GuestName}</code>, <code>{PropertyName}</code>)</span></label>
+            <textarea name="messageBody" id="festivalMessageInput" rows="3" class="form-control form-control-sm" required>Wishing you a sparkling and prosperous Diwali, {GuestName}! Warm regards from {PropertyName}.</textarea>
         </div>
-        <div class="col-12 col-md-2">
-            <button type="submit" class="btn btn-success btn-sm w-100 fw-semibold">
-                <i class="bi bi-whatsapp me-1"></i>Send Test
+        <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="small text-muted"><i class="bi bi-whatsapp text-success me-1"></i>Dispatches via WhatsApp to active guests only.</span>
+            <button type="submit" class="btn btn-success btn-sm fw-semibold">
+                <i class="bi bi-whatsapp me-1"></i>Send WhatsApp Broadcast
             </button>
         </div>
     </form>
 </div>
 
-<div class="row g-4 mb-4">
-    <div class="col-12 col-lg-7">
-        <div class="pro-card p-3 p-md-4 h-100">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h6 class="fw-bold mb-0"><i class="bi bi-megaphone me-2 text-primary"></i>Festival &amp; Occasion Broadcast</h6>
-                <div class="d-flex flex-wrap gap-1">
-                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Diwali', 'Wishing you a sparkling and prosperous Diwali, {GuestName}! Warm regards from {PropertyName}.')">Diwali</button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Holi', 'Happy Holi, {GuestName}! May your year be filled with colors and joy — {PropertyName}.')">Holi</button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('Eid', 'Eid Mubarak, {GuestName}! Wishing you peace and happiness from {PropertyName}.')">Eid</button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyFestivalPreset('New Year', 'Happy New Year, {GuestName}! Wishing you health and success in the year ahead — {PropertyName}.')">New Year</button>
-                </div>
-            </div>
-
-            <form method="POST" action="/ops/communications/festival-broadcast" class="row g-3">
-                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                <div class="col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Festival / Occasion Name</label>
-                    <input type="text" name="festivalName" id="festivalNameInput" class="form-control form-control-sm" placeholder="e.g., Diwali" value="Diwali" required />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Target Property</label>
-                    <select name="propertyId" class="form-select form-select-sm">
-                        <option value="">All Accessible Properties</option>
-                        <% properties.forEach(p => { %>
-                            <option value="<%= p.id %>"><%= p.name %><%= p.city ? ` (${p.city})` : '' %></option>
-                        <% }) %>
-                    </select>
-                </div>
-                <div class="col-12">
-                    <label class="form-label small fw-semibold mb-1">Message Template <span class="text-muted fw-normal">(supports <code>{GuestName}</code>, <code>{PropertyName}</code>)</span></label>
-                    <textarea name="messageBody" id="festivalMessageInput" rows="3" class="form-control form-control-sm" required>Wishing you a sparkling and prosperous Diwali, {GuestName}! Warm regards from {PropertyName}.</textarea>
-                </div>
-                <div class="col-md-7 d-flex flex-wrap gap-3 align-items-center">
-                    <div class="form-check m-0">
-                        <input class="form-check-input" type="checkbox" name="channels" value="WhatsApp" id="bcWaCheck" checked />
-                        <label class="form-check-label small fw-semibold" for="bcWaCheck"><i class="bi bi-whatsapp text-success me-1"></i>WhatsApp</label>
-                    </div>
-                    <div class="form-check m-0">
-                        <input class="form-check-input" type="checkbox" name="channels" value="Email" id="bcEmailCheck" checked />
-                        <label class="form-check-label small fw-semibold" for="bcEmailCheck"><i class="bi bi-envelope text-primary me-1"></i>Email (SMTP)</label>
-                    </div>
-                    <div class="form-check m-0">
-                        <input class="form-check-input" type="checkbox" name="activeGuestsOnly" id="bcActiveOnlyCheck" checked />
-                        <label class="form-check-label small" for="bcActiveOnlyCheck">Active Stays Only</label>
-                    </div>
-                </div>
-                <div class="col-md-5 text-md-end">
-                    <button type="submit" class="btn btn-primary btn-sm w-100 w-md-auto fw-semibold">
-                        <i class="bi bi-send-fill me-1"></i>Send Festival Broadcast
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <div class="col-12 col-lg-5">
-        <div class="pro-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
-            <div>
-                <h6 class="fw-bold mb-2"><i class="bi bi-robot me-2 text-success"></i>Automated Daily Notification Worker</h6>
-                <p class="small text-muted mb-3">
-                    Runs automatically once daily for <strong>T-2 due-date rent reminders</strong>, <strong>overdue rent alerts</strong>, and <strong>guest birthday wishes</strong> across Meta WhatsApp Cloud API &amp; SMTP Email.
-                </p>
-                <div class="small mb-3 d-flex flex-column gap-1">
-                    <div><i class="bi bi-check2-circle text-success me-1"></i>Pre-due reminders at <code>DueDate - 2 days</code></div>
-                    <div><i class="bi bi-check2-circle text-warning me-1"></i>Overdue alerts when <code>DueDate &lt; Today</code></div>
-                    <div><i class="bi bi-check2-circle text-primary me-1"></i>Birthday wishes matching guest <code>DateOfBirth</code></div>
-                </div>
-            </div>
-            <form method="POST" action="/ops/communications/run-daily-jobs" class="row g-2 align-items-end">
-                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                <div class="col-7">
-                    <label class="form-label small fw-semibold mb-1">Run As Of Date (optional)</label>
-                    <input type="date" name="asOfDate" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0,10) %>" />
-                </div>
-                <div class="col-5">
-                    <button type="submit" class="btn btn-outline-success btn-sm w-100 fw-semibold">
-                        <i class="bi bi-play-circle me-1"></i>Run Now
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
 <div class="pro-card overflow-hidden">
     <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
-            <h6 class="fw-bold mb-0"><i class="bi bi-chat-left-text me-2 text-primary"></i>Communication Logs (<%= allLogs.length %>)</h6>
-            <div class="small text-muted">Latest 100 outbound WhatsApp &amp; Email dispatches. Hover over failed statuses for error details.</div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-chat-left-text me-2 text-primary"></i>WhatsApp Communication Logs (<%= allLogs.length %>)</h6>
+            <div class="small text-muted">Latest outbound WhatsApp dispatches. Hover over failed statuses for error details.</div>
         </div>
         <span class="badge bg-success-subtle text-success border border-success-subtle">
             <i class="bi bi-whatsapp me-1"></i><%= waTotalCount %> WhatsApp Logged
@@ -176,7 +94,6 @@
                 <tr>
                     <th class="ps-3">Sent At</th>
                     <th>Type</th>
-                    <th>Channel</th>
                     <th>Guest &amp; Property</th>
                     <th>Recipient Phone</th>
                     <th>Message / Template</th>
@@ -185,7 +102,7 @@
             </thead>
             <tbody>
                 <% if (allLogs.length === 0) { %>
-                    <tr><td colspan="7" class="text-center text-muted py-4">No communications dispatched yet.</td></tr>
+                    <tr><td colspan="6" class="text-center text-muted py-4">No WhatsApp messages dispatched yet.</td></tr>
                 <% } else { %>
                     <% allLogs.forEach(c => {
                         const phoneDisplay = c.recipientPhone || c.guestPhone || '—';
@@ -194,13 +111,6 @@
                         <tr>
                             <td class="ps-3 text-nowrap text-muted"><%= new Date(c.sentAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) %></td>
                             <td><span class="status-pill pill-<%= c.type %>"><%= c.type %></span></td>
-                            <td>
-                                <% if (String(c.channel || '').toLowerCase() === 'whatsapp') { %>
-                                    <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-whatsapp me-1"></i>WhatsApp</span>
-                                <% } else { %>
-                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle"><i class="bi bi-envelope me-1"></i><%= c.channel %></span>
-                                <% } %>
-                            </td>
                             <td>
                                 <div class="fw-semibold"><%= c.guestName || 'Recipient' %></div>
                                 <div class="text-muted"><%= c.propertyName || 'All / General' %></div>

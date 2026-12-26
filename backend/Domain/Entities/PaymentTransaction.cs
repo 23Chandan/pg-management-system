@@ -28,6 +28,7 @@ public class PaymentTransaction : ITenantEntity
     public DateTime? ReviewedAt { get; set; }
     public int? VerifiedByUserId { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
+    public string? ApprovedByUserName { get; set; }
 
     // Navigation properties
     public User PgOwner { get; set; } = null!;

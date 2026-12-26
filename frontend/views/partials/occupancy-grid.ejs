@@ -39,11 +39,21 @@
         No rooms or beds match the selected filters.
     </div>
 <% } else { %>
-    <div class="row g-4">
-        <% occupancy.rooms.forEach(room => { %>
+    <div class="row g-3 align-items-start">
+        <% occupancy.rooms.forEach((room, idx) => {
+            const uniqueRoomKey = `${room.propertyId ?? 'p'}-${room.id ?? room.roomId ?? idx}`;
+            const collapseId = `room-collapse-${uniqueRoomKey}`;
+            const vacantCnt = (room.beds || []).filter(b => b.status === 'Vacant' || b.status === 'Available').length;
+            const totalCnt = (room.beds || []).length;
+        %>
             <div class="col-12 col-xl-6">
-                <div class="room-card h-100">
-                    <div class="room-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="room-card">
+                    <button type="button"
+                        class="room-card-header w-100 border-0 text-start d-flex flex-wrap justify-content-between align-items-center gap-2"
+                        data-room-toggle="<%= collapseId %>"
+                        aria-expanded="false"
+                        aria-controls="<%= collapseId %>"
+                        style="cursor: pointer;">
                         <div>
                             <span class="fw-bold"><%= room.unitType === 'Hall' ? room.roomNumber : `Room ${room.roomNumber}` %></span>
                             <% if (room.unitType === 'Hall') { %><span class="badge bg-info-subtle text-info-emphasis ms-1">Hall</span><% } %>
@@ -52,24 +62,34 @@
                             <% if (room.isAc) { %><span class="badge bg-info-subtle text-info-emphasis ms-1">AC</span><% } %>
                             <% if (room.hasAttachedBathroom) { %><span class="badge bg-success-subtle text-success ms-1">Attached Bath</span><% } %>
                             <% if (room.hasBalcony) { %><span class="badge bg-secondary-subtle text-body border ms-1">Balcony</span><% } %>
-                            <div class="small text-muted mt-1"><%= room.propertyName %></div>
+                            <div class="small text-muted mt-1">
+                                <%= room.propertyName %> · <span class="text-success fw-semibold"><%= vacantCnt %> vacant</span> / <%= totalCnt %> beds
+                            </div>
                         </div>
-                        <div class="text-end small">
-                            <% if (room.hasBeds === false || room.totalBeds === 0) { %>
-                                <div class="fw-semibold text-muted">Common Area</div>
-                            <% } else { %>
-                                <div class="fw-semibold">
-                                    <% if (room.minRent != null && room.maxRent != null && room.minRent !== room.maxRent) { %>
-                                        INR <%= Number(room.minRent).toLocaleString('en-IN') %>–<%= Number(room.maxRent).toLocaleString('en-IN') %>/mo
-                                    <% } else { %>
-                                        INR <%= Number(room.baseRent).toLocaleString('en-IN') %>/mo
-                                    <% } %>
-                                </div>
-                            <% } %>
-                            <div class="text-muted">Deposit: <%= room.securityDeposit != null ? `INR ${Number(room.securityDeposit).toLocaleString('en-IN')}` : 'Per guest' %></div>
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="text-end small">
+                                <% if (room.hasBeds === false || room.totalBeds === 0) { %>
+                                    <div class="fw-semibold text-muted">Common Area</div>
+                                <% } else { %>
+                                    <div class="fw-semibold">
+                                        <% if (room.minRent != null && room.maxRent != null && room.minRent !== room.maxRent) { %>
+                                            INR <%= Number(room.minRent).toLocaleString('en-IN') %>–<%= Number(room.maxRent).toLocaleString('en-IN') %>/mo
+                                        <% } else { %>
+                                            INR <%= Number(room.baseRent).toLocaleString('en-IN') %>/mo
+                                        <% } %>
+                                    </div>
+                                <% } %>
+                                <div class="text-muted">Deposit: <%= room.securityDeposit != null ? `INR ${Number(room.securityDeposit).toLocaleString('en-IN')}` : 'Per guest' %></div>
+                            </div>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center gap-1 px-2 py-1">
+                                <span class="pgms-label-show">Show</span>
+                                <span class="pgms-label-hide">Hide</span>
+                                <i class="bi bi-chevron-down pgms-room-chevron"></i>
+                            </span>
                         </div>
-                    </div>
-                    <div class="p-3">
+                    </button>
+                    <div id="<%= collapseId %>" class="d-none">
+                        <div class="p-3">
                         <div class="row g-3">
                             <% room.beds.forEach(bed => { %>
                                 <div class="col-12 col-sm-6">
@@ -159,9 +179,43 @@
                                 </div>
                             <% }) %>
                         </div>
+                        </div>
                     </div>
                 </div>
             </div>
         <% }) %>
     </div>
+    <style>
+        .room-card-header .pgms-room-chevron { transition: transform 0.2s ease; }
+        .room-card-header[aria-expanded="true"] .pgms-room-chevron { transform: rotate(180deg); }
+        .room-card-header .pgms-label-hide { display: none; }
+        .room-card-header[aria-expanded="true"] .pgms-label-show { display: none; }
+        .room-card-header[aria-expanded="true"] .pgms-label-hide { display: inline; }
+    </style>
+    <script>
+    (function () {
+        const toggles = Array.from(document.querySelectorAll('[data-room-toggle]'));
+        toggles.forEach(btn => {
+            btn.addEventListener('click', function () {
+                const panel = this.nextElementSibling;
+                if (!panel) return;
+                const willOpen = panel.classList.contains('d-none');
+
+                // Close all other rooms when opening one
+                if (willOpen) {
+                    toggles.forEach(otherBtn => {
+                        if (otherBtn !== btn) {
+                            const otherPanel = otherBtn.nextElementSibling;
+                            if (otherPanel) otherPanel.classList.add('d-none');
+                            otherBtn.setAttribute('aria-expanded', 'false');
+                        }
+                    });
+                }
+
+                panel.classList.toggle('d-none', !willOpen);
+                this.setAttribute('aria-expanded', String(willOpen));
+            });
+        });
+    })();
+    </script>
 <% } %>

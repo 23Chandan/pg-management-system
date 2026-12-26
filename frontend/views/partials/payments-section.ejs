@@ -1,47 +1,23 @@
 <%
     const rawPayList = Array.isArray(onboardingPayments) ? onboardingPayments : [];
-    const pendingVerificationCount = rawPayList.filter(p => p.verificationStatus === 'ScreenshotReceived').length;
-    const onlyPendingVerification = (filters && filters.payStatus === 'PendingVerification');
-    const payList = onlyPendingVerification
-        ? rawPayList.filter(p => p.verificationStatus === 'ScreenshotReceived')
-        : rawPayList;
-    const paidCount = rawPayList.filter(p => p.paymentStatus === 'Paid').length;
-    const paidTotal = rawPayList.filter(p => p.paymentStatus === 'Paid').reduce((s, p) => s + Number(p.amount || 0), 0);
-    const pendingOnlineCount = rawPayList.filter(p => p.paymentMode === 'Online' && p.paymentStatus === 'Pending').length;
-    const pendingCashCount = rawPayList.filter(p => p.paymentMode === 'Cash' && p.paymentStatus === 'Pending').length;
-    const pendingTotalCount = pendingOnlineCount + pendingCashCount;
+    const payList = rawPayList.filter(p => p.paymentStatus === 'Paid');
+    const paidCount = payList.length;
+    const paidTotal = payList.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const pendingOnlineCount = 0;
     const formatType = (t) => t === 'AdvanceBooking' ? 'Advance Booking' : 'Registration';
-    const normalizeWaPhone = (raw) => {
-        let digits = String(raw || '').replace(/\D/g, '');
-        if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-        if (digits.length === 10) return `91${digits}`;
-        return digits;
-    };
 %>
 
 <div class="row g-3 mb-4">
-    <div class="col-6 col-md-3">
+    <div class="col-6">
         <div class="kpi-card">
-            <div class="kpi-label">Total Records</div>
-            <div class="kpi-value"><%= payList.length %></div>
+            <div class="kpi-label">Completed Payments</div>
+            <div class="kpi-value"><%= paidCount %></div>
         </div>
     </div>
-    <div class="col-6 col-md-3">
+    <div class="col-6">
         <div class="kpi-card">
-            <div class="kpi-label text-success">Paid Collected (<%= paidCount %>)</div>
+            <div class="kpi-label text-success">Total Collected</div>
             <div class="kpi-value text-success">INR <%= paidTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="kpi-card">
-            <div class="kpi-label text-primary">Online Pending</div>
-            <div class="kpi-value text-primary"><%= pendingOnlineCount %></div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="kpi-card">
-            <div class="kpi-label text-warning">Cash Pending</div>
-            <div class="kpi-value text-warning"><%= pendingCashCount %></div>
         </div>
     </div>
 </div>
@@ -61,15 +37,6 @@
                 </select>
             </div>
         <% } %>
-        <div class="col-sm-4 col-lg-2">
-            <label class="form-label small fw-semibold mb-1">Status</label>
-            <select name="payStatus" class="form-select form-select-sm">
-                <option value="">All</option>
-                <option value="PendingVerification" <%= filters.payStatus === 'PendingVerification' ? 'selected' : '' %>>Pending Verification (<%= pendingVerificationCount %>)</option>
-                <option value="Paid" <%= filters.payStatus === 'Paid' ? 'selected' : '' %>>Paid</option>
-                <option value="Pending" <%= filters.payStatus === 'Pending' ? 'selected' : '' %>>Pending</option>
-            </select>
-        </div>
         <div class="col-sm-4 col-lg-2">
             <label class="form-label small fw-semibold mb-1">Mode</label>
             <select name="payMode" class="form-select form-select-sm">
@@ -93,34 +60,10 @@
     </div>
 </form>
 
-<div class="panel-card overflow-hidden"
-    data-auto-sync-pending="<%= pendingOnlineCount > 0 ? 'true' : 'false' %>"
-    data-sync-url="/ops/onboarding-payments/sync-pending<%= filters.propertyId ? `?propertyId=${filters.propertyId}` : '' %>">
+<div class="panel-card overflow-hidden">
     <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
-            <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Payment Records &amp; Receipts (<%= payList.length %>)</h6>
-            <% if (pendingOnlineCount > 0) { %>
-                <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-arrow-repeat me-1 text-primary"></i>Auto-checking pending Cashfree links every 5s...</div>
-            <% } %>
-        </div>
-        <div class="d-flex flex-wrap gap-2">
-            <a href="<%= basePath %>?tab=payments&payStatus=<%= onlyPendingVerification ? '' : 'PendingVerification' %><%= filters.propertyId ? `&propertyId=${filters.propertyId}` : '' %>"
-               class="btn btn-sm <%= onlyPendingVerification ? 'btn-warning fw-semibold' : 'btn-outline-warning' %>">
-                <i class="bi bi-image-alt me-1"></i>Pending Verification
-                <span class="badge bg-dark text-white ms-1"><%= pendingVerificationCount %></span>
-            </a>
-            <button type="button" class="btn btn-outline-success btn-sm" data-bs-toggle="modal" data-bs-target="#testWhatsAppModal">
-                <i class="bi bi-whatsapp me-1"></i>Send Test WhatsApp
-            </button>
-            <form method="POST" action="/ops/onboarding-payments/send-due-reminders" class="m-0">
-                <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                <input type="hidden" name="propertyId" value="<%= filters.propertyId || '' %>" />
-                <input type="hidden" name="payMode" value="<%= filters.payMode || '' %>" />
-                <input type="hidden" name="payType" value="<%= filters.payType || '' %>" />
-                <button type="submit" class="btn btn-success btn-sm" <%= pendingTotalCount === 0 ? 'disabled' : '' %>>
-                    <i class="bi bi-whatsapp me-1"></i>Send Pending Reminders (<%= pendingTotalCount %>)
-                </button>
-            </form>
+            <h6 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Completed Payment Records &amp; Receipts (<%= payList.length %>)</h6>
         </div>
     </div>
     <!-- Mobile Payment Cards (< 768px) -->
@@ -249,6 +192,9 @@
                             <td>
                                 <% if (p.paymentStatus === 'Paid') { %>
                                     <span class="status-pill pill-Paid"><i class="bi bi-check-circle-fill"></i>Payment Successful</span>
+                                    <% if (p.approvedByUserName) { %>
+                                        <div class="text-muted" style="font-size: 0.7rem;">Approved by <strong><%= p.approvedByUserName %></strong></div>
+                                    <% } %>
                                 <% } else { %>
                                     <span class="status-pill pill-<%= p.paymentStatus %>"><%= p.paymentStatus %></span>
                                 <% } %>
