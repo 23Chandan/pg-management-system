@@ -1,5 +1,9 @@
 # Changelog
 
+## [Mobile-Fullscreen Payment Screenshot Lightbox] - 2026-12-27
+### Updated
+- **Payment Screenshot Lightbox (`frontend/views/partials/community-section.ejs`):** Updated `#upiProofLightboxModal` with `modal-fullscreen-sm-down`, compact single-line header, dark backdrop (`rgba(0, 0, 0, 0.85)`), full-width responsive image (`max-height: 78vh; object-fit: contain;`), `Open Full Image` link, and bottom `Close` button.
+
 ## [Payment Approval Deduplication, Exact Sidebar Count & Screenshot Card Preview] - 2026-12-27
 ### Fixed & Updated
 - **Sidebar Badge Sync (`frontend/views/partials/layout.ejs`):** Derived `pendingCount` strictly from `pendingApprovals.length` so the sidebar badge always matches the rendered `Pending UPI Receipt Approvals` + `Pending Cash Collection Approvals` cards 1:1.
