@@ -61,7 +61,8 @@ public enum PaymentMode
     BankTransfer,
     Card,
     Razorpay,
-    Cashfree
+    Cashfree,
+    DepositAdjusted
 }
 
 public enum CommunicationType

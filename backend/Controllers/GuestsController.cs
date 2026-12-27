@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PgManagement.Api.Data;
+using PgManagement.Api.Domain.Entities;
 using PgManagement.Api.Domain.Enums;
 using PgManagement.Api.DTOs;
 using PgManagement.Api.Services;
@@ -464,6 +465,7 @@ public class GuestsController : ControllerBase
 
         var stay = await _db.GuestStays
             .Include(s => s.Property)
+                .ThenInclude(p => p.PaymentSettings)
             .Include(s => s.Bed)
                 .ThenInclude(b => b.Unit)
             .Include(s => s.GuestUser)
@@ -477,6 +479,124 @@ public class GuestsController : ControllerBase
         if (!stay.IsActive)
         {
             return BadRequest(new { message = "Guest stay is already checked out." });
+        }
+
+        var settlementMode = (request?.SettlementMode ?? "RefundAndCheckOut").Trim();
+        var approverId = _tenantContext.CurrentUserId;
+        var approverName = approverId.HasValue
+            ? await _db.Users.AsNoTracking().Where(u => u.Id == approverId.Value).Select(u => u.FullName).FirstOrDefaultAsync()
+            : null;
+        var nowUtc = DateTime.UtcNow;
+
+        if (string.Equals(settlementMode, "AdjustCurrentBill", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(settlementMode, "AdjustNextMonthBill", StringComparison.OrdinalIgnoreCase))
+        {
+            if (stay.DepositPaid <= 0m)
+            {
+                return BadRequest(new { message = "No security deposit is held on this stay to adjust." });
+            }
+
+            RentInvoice? targetInvoice;
+            if (string.Equals(settlementMode, "AdjustCurrentBill", StringComparison.OrdinalIgnoreCase))
+            {
+                targetInvoice = await _db.RentInvoices
+                    .Where(i => i.StayId == stay.Id && i.Status != InvoiceStatus.Paid && i.AmountPaid < i.TotalAmount)
+                    .OrderBy(i => i.DueDate)
+                    .ThenBy(i => i.Id)
+                    .FirstOrDefaultAsync();
+
+                if (targetInvoice is null)
+                {
+                    return BadRequest(new { message = "No open/unpaid invoice found for the current month." });
+                }
+            }
+            else
+            {
+                var nextDue = stay.NextDueDate == default
+                    ? DateOnly.FromDateTime(nowUtc.AddMinutes(330)).AddMonths(1)
+                    : stay.NextDueDate;
+                var nextMonthKey = nextDue.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+                targetInvoice = await _db.RentInvoices
+                    .Where(i => i.StayId == stay.Id && i.BillingMonth == nextMonthKey)
+                    .OrderByDescending(i => i.Id)
+                    .FirstOrDefaultAsync();
+
+                if (targetInvoice is null)
+                {
+                    targetInvoice = new RentInvoice
+                    {
+                        PgOwnerId = stay.PgOwnerId,
+                        PropertyId = stay.PropertyId,
+                        StayId = stay.Id,
+                        BillingMonth = nextMonthKey,
+                        BaseRent = stay.AgreedMonthlyRent,
+                        ElectricityCharges = 0m,
+                        OtherCharges = 0m,
+                        LateFee = 0m,
+                        Discount = 0m,
+                        TotalAmount = stay.AgreedMonthlyRent,
+                        AmountPaid = 0m,
+                        DueDate = nextDue,
+                        Status = InvoiceStatus.Unpaid,
+                        VerificationStatus = "Unpaid"
+                    };
+                    _db.RentInvoices.Add(targetInvoice);
+                    await _db.SaveChangesAsync();
+                }
+            }
+
+            var balanceDue = Math.Max(0m, Math.Round(targetInvoice.TotalAmount - targetInvoice.AmountPaid, 2));
+            if (balanceDue <= 0m)
+            {
+                return BadRequest(new { message = $"Invoice #{targetInvoice.Id} ({targetInvoice.BillingMonth}) is already settled." });
+            }
+
+            var maxApplicable = Math.Min(stay.DepositPaid, balanceDue);
+            var appliedAmount = request?.AppliedDepositAmount is > 0m
+                ? Math.Min(maxApplicable, Math.Round(request.AppliedDepositAmount.Value, 2))
+                : maxApplicable;
+
+            stay.DepositPaid = Math.Round(stay.DepositPaid - appliedAmount, 2);
+            if (!string.IsNullOrWhiteSpace(request?.CheckoutNotes))
+            {
+                stay.CheckoutNotes = request.CheckoutNotes.Trim();
+            }
+
+            targetInvoice.AmountPaid = Math.Round(targetInvoice.AmountPaid + appliedAmount, 2);
+            if (targetInvoice.AmountPaid >= targetInvoice.TotalAmount)
+            {
+                targetInvoice.Status = InvoiceStatus.Paid;
+                targetInvoice.VerificationStatus = "Paid";
+            }
+            else if (targetInvoice.AmountPaid > 0m)
+            {
+                targetInvoice.Status = InvoiceStatus.Partial;
+            }
+
+            _db.PaymentTransactions.Add(new PaymentTransaction
+            {
+                PgOwnerId = stay.PgOwnerId,
+                PropertyId = stay.PropertyId,
+                InvoiceId = targetInvoice.Id,
+                Amount = appliedAmount,
+                PaymentMode = PaymentMode.DepositAdjusted,
+                PaymentMethod = "DepositAdjusted",
+                VerificationStatus = "Paid",
+                ApprovalStatus = PaymentApprovalStatus.Approved,
+                ReviewedByUserId = approverId,
+                ReviewedAt = nowUtc,
+                VerifiedByUserId = approverId,
+                VerifiedAt = DateTimeOffset.UtcNow,
+                ApprovedByUserName = approverName,
+                UtrReference = "Adjusted from Security Deposit",
+                GatewayPaymentId = "Adjusted from Security Deposit",
+                PaidAt = nowUtc
+            });
+
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return Ok(DomainMappers.ToGuestStayDto(stay));
         }
 
         stay.IsActive = false;

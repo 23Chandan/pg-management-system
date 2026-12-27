@@ -1,5 +1,13 @@
 # Changelog
 
+## [Guest Quick-View Streamlining & Deposit Adjustment Settlement] - 2026-12-27
+### Added & Updated
+- **Guest Quick-View Drawer (`frontend/public/js/app.js`):** Removed `Email` line from `GUEST PROFILE & KYC` and removed `View Full Guest Details`, `Send WhatsApp Link`, and `Generate Current Bill` buttons, keeping only `Check-Out & Deposit Settlement`.
+- **Deposit Settlement Options (`Enums.cs`, `GuestStayDtos.cs`, `DomainMappers.cs`, `GuestsController.cs`, `ops-modals.ejs`, `opsRoutes.js`):**
+  - Added `PaymentMode.DepositAdjusted` and `SettlementMode` (`RefundAndCheckOut`, `AdjustCurrentBill`, `AdjustNextMonthBill`) to `POST /api/guests/stays/{stayId}/check-out`.
+  - `AdjustCurrentBill` and `AdjustNextMonthBill` deduct the applied deposit from `Stay.DepositPaid`, keep the stay `Active` and bed `Occupied`, update/create the target `RentInvoice`, and record a `PaymentTransaction` with `PaymentMode = DepositAdjusted`, `ApprovedByUserName`, and `"Adjusted from Security Deposit"`.
+  - Added `DepositRefundPolicy` badge and interactive settlement mode radio options to `#checkOutModal`.
+
 ## [Next Due Date Column in Registered Guests] - 2026-12-27
 ### Added & Updated
 - **Guest Stay DTO (`GuestStayDtos.cs`, `DomainMappers.cs`):** Exposed `NextDueDate` on `GuestStayDto` for active non-checked-out stays.

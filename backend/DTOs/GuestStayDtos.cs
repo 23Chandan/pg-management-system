@@ -48,7 +48,9 @@ public record GuestCheckOutRequest(
     bool MarkBedMaintenance = false,
     [Range(0, 5000000)] decimal? DepositRefundedAmount = null,
     [Range(0, 5000000)] decimal? DamageDeductionAmount = null,
-    [MaxLength(1000)] string? CheckoutNotes = null);
+    [MaxLength(1000)] string? CheckoutNotes = null,
+    [MaxLength(40)] string SettlementMode = "RefundAndCheckOut",
+    [Range(0, 5000000)] decimal? AppliedDepositAmount = null);
 
 public record GiveNoticeRequest(
     [Required] DateOnly ExpectedCheckoutDate,
@@ -114,7 +116,9 @@ public record GuestStayDto(
     string? Gender = null,
     bool HasAadhaarFront = false,
     bool HasAadhaarBack = false,
-    DateOnly? NextDueDate = null);
+    DateOnly? NextDueDate = null,
+    string? DepositRefundPolicy = null,
+    string? DepositPolicyNote = null);
 
 public record GuestListItemDto(
     int Id,
