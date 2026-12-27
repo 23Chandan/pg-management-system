@@ -248,12 +248,32 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Check-Out Modal
+    // Check-Out & Deposit Settlement Modal
     const checkOutModal = document.getElementById('checkOutModal');
     if (checkOutModal) {
         let heldDeposit = 0;
         const deductionInput = checkOutModal.querySelector('[name="damageDeductionAmount"]');
         const refundInput = checkOutModal.querySelector('[name="depositRefundedAmount"]');
+        const appliedInput = checkOutModal.querySelector('[name="appliedDepositAmount"]');
+        const refundFields = checkOutModal.querySelectorAll('.co-refund-only');
+        const adjustFields = checkOutModal.querySelectorAll('.co-adjust-only');
+        const submitBtn = checkOutModal.querySelector('[data-co-submit-btn]');
+        const modeRadios = checkOutModal.querySelectorAll('input[name="settlementMode"]');
+
+        const syncSettlementMode = () => {
+            const selected = checkOutModal.querySelector('input[name="settlementMode"]:checked');
+            const mode = selected ? selected.value : 'RefundAndCheckOut';
+            const isRefund = mode === 'RefundAndCheckOut';
+            refundFields.forEach(el => el.classList.toggle('d-none', !isRefund));
+            adjustFields.forEach(el => el.classList.toggle('d-none', isRefund));
+            if (submitBtn) {
+                submitBtn.textContent = isRefund ? 'Confirm Check-Out' : 'Apply Deposit Adjustment';
+                submitBtn.classList.toggle('btn-danger', isRefund);
+                submitBtn.classList.toggle('btn-primary', !isRefund);
+            }
+        };
+
+        modeRadios.forEach(r => r.addEventListener('change', syncSettlementMode));
 
         if (deductionInput && refundInput) {
             deductionInput.addEventListener('input', () => {
@@ -267,6 +287,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!btn) return;
             const stayId = btn.getAttribute('data-stay-id');
             heldDeposit = Number(btn.getAttribute('data-deposit-paid') || 0);
+            const policyRaw = btn.getAttribute('data-deposit-policy') || 'Refundable';
+            const policyNote = btn.getAttribute('data-deposit-policy-note') || '';
+
             const form = checkOutModal.querySelector('form');
             if (form) {
                 form.action = `/ops/stays/${stayId}/check-out`;
@@ -279,8 +302,25 @@ document.addEventListener('DOMContentLoaded', () => {
             if (depositHeldEl) {
                 depositHeldEl.textContent = `INR ${heldDeposit.toFixed(2)}`;
             }
+            const policyEl = checkOutModal.querySelector('[data-deposit-policy-badge]');
+            if (policyEl) {
+                const isNonRef = policyRaw === 'NonRefundable';
+                const isPartial = policyRaw === 'PartiallyRefundable';
+                const label = isNonRef ? 'Non-Refundable' : (isPartial ? 'Partially Refundable' : 'Refundable');
+                policyEl.className = `badge ${isNonRef ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : 'bg-success-subtle text-success border border-success-subtle'}`;
+                policyEl.textContent = policyNote ? `Policy: ${label} · ${policyNote}` : `Policy: ${label}`;
+            }
+
             if (deductionInput) deductionInput.value = '0';
             if (refundInput) refundInput.value = heldDeposit.toFixed(2);
+            if (appliedInput) appliedInput.value = heldDeposit.toFixed(2);
+
+            const defaultMode = (policyRaw === 'NonRefundable' && heldDeposit > 0)
+                ? 'AdjustNextMonthBill'
+                : 'RefundAndCheckOut';
+            const targetRadio = checkOutModal.querySelector(`input[name="settlementMode"][value="${defaultMode}"]`);
+            if (targetRadio) targetRadio.checked = true;
+            syncSettlementMode();
         });
     }
 
@@ -1310,7 +1350,6 @@ document.addEventListener('DOMContentLoaded', () => {
             kycBadge.textContent = hasId ? 'KYC On File' : 'KYC Pending';
 
             const lines = [];
-            if (guestRecord?.email) lines.push(`<div><span class="text-muted">Email:</span> <strong>${escapeDrawerHtml(guestRecord.email)}</strong></div>`);
             if (guestRecord?.dateOfBirth) lines.push(`<div><span class="text-muted">DOB:</span> <strong>${escapeDrawerHtml(guestRecord.dateOfBirth)}</strong></div>`);
             if (stayObj) {
                 if (stayObj.gender) lines.push(`<div><span class="text-muted">Gender:</span> <strong>${escapeDrawerHtml(stayObj.gender)}</strong></div>`);
@@ -1353,49 +1392,19 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         };
 
-        const makeProfileLink = (guestId) => {
-            if (!guestId || !drawerCtx.basePath) return null;
-            const a = document.createElement('a');
-            a.href = `${drawerCtx.basePath}/guests/${encodeURIComponent(guestId)}`;
-            a.className = 'btn btn-outline-primary fw-semibold w-100';
-            a.innerHTML = '<i class="bi bi-person-lines-fill me-2"></i>View Full Guest Details';
-            return a;
-        };
-
         const populateOccupiedGuestActions = (actionsPanel, stayId, guestId, guestName, guestPhone, bedLabel, deposit, propertyName, returnTo) => {
             if (!actionsPanel) return;
-            const profileBtn = makeProfileLink(guestId);
-            if (profileBtn) actionsPanel.appendChild(profileBtn);
-            const stayInvoices = openInvoicesByStayId.get(String(stayId)) || [];
-            const totalOpenDue = stayInvoices.reduce((sum, i) => sum + Number(i.balanceDue || 0), 0);
-            const primaryInv = stayInvoices[0] || null;
-
-            const waMsg = primaryInv
-                ? `Hi ${guestName}, reminder from ${propertyName}: your rent balance of INR ${totalOpenDue.toFixed(2)} for ${primaryInv.billingMonth} is due on ${primaryInv.dueDate}.`
-                : `Hi ${guestName}, greeting from ${propertyName} (Bed ${bedLabel}). Let us know if you need any assistance!`;
-            const waBtn = makeWhatsAppAction(guestPhone, waMsg, 'Send WhatsApp Link');
-            if (waBtn) actionsPanel.appendChild(waBtn);
-
-            if (primaryInv) {
-                actionsPanel.appendChild(makeModalButton('#manualPaymentModal', {
-                    'data-invoice-id': primaryInv.id,
-                    'data-guest-name': guestName,
-                    'data-billing-month': primaryInv.billingMonth,
-                    'data-balance-due': primaryInv.balanceDue
-                }, 'btn btn-primary fw-semibold w-100', `Record Payment (INR ${Number(primaryInv.balanceDue).toFixed(0)})`));
-            } else if (stayId) {
-                actionsPanel.appendChild(makePostForm('/ops/invoices/generate-for-stay', {
-                    stayId,
-                    returnTo
-                }, 'btn btn-outline-primary w-100', 'Generate Current Bill'));
-            }
+            const guestRecord = guestsByStayId.get(String(stayId));
+            const stayObj = guestRecord?.activeStay || null;
 
             if (stayId) {
                 actionsPanel.appendChild(makeModalButton('#checkOutModal', {
                     'data-stay-id': stayId,
                     'data-guest-name': guestName,
                     'data-bed-label': bedLabel,
-                    'data-deposit-paid': deposit
+                    'data-deposit-paid': deposit,
+                    'data-deposit-policy': stayObj?.depositRefundPolicy || 'Refundable',
+                    'data-deposit-policy-note': stayObj?.depositPolicyNote || ''
                 }, 'btn btn-outline-danger w-100', 'Check-Out & Deposit Settlement'));
             }
         };

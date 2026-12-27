@@ -187,7 +187,9 @@ public static class DomainMappers
             HasAadhaarBack: stay.AadhaarBackImageData is { Length: > 0 },
             NextDueDate: (stay.IsActive && stay.StayStatus != GuestStayStatus.CheckedOut && !stay.CheckOutDate.HasValue)
                 ? stay.NextDueDate
-                : null);
+                : null,
+            DepositRefundPolicy: stay.Property?.PaymentSettings?.DepositRefundPolicy,
+            DepositPolicyNote: stay.Property?.PaymentSettings?.DepositPolicyNote);
 
     public static readonly System.Linq.Expressions.Expression<Func<PaymentTransaction, PaymentTransactionDto>> PaymentTransactionProjection =
         tx => new PaymentTransactionDto(

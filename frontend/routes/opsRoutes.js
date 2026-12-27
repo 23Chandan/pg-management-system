@@ -396,6 +396,8 @@ router.post('/stays/:stayId/check-out', async (req, res) => {
     const back = safeRedirectPath(req, '/manager');
     const api = createApiClient(req.authToken, req.selectedOwnerId);
 
+    const settlementMode = String(req.body.settlementMode || 'RefundAndCheckOut').trim();
+
     try {
         await api.post(`/api/guests/stays/${req.params.stayId}/check-out`, {
             checkOutDate: req.body.checkOutDate || null,
@@ -406,9 +408,18 @@ router.post('/stays/:stayId/check-out', async (req, res) => {
             damageDeductionAmount: req.body.damageDeductionAmount !== undefined && req.body.damageDeductionAmount !== ''
                 ? Number(req.body.damageDeductionAmount)
                 : null,
-            checkoutNotes: req.body.checkoutNotes || null
+            checkoutNotes: req.body.checkoutNotes || null,
+            settlementMode,
+            appliedDepositAmount: req.body.appliedDepositAmount !== undefined && req.body.appliedDepositAmount !== ''
+                ? Number(req.body.appliedDepositAmount)
+                : null
         });
-        setFlash(res, 'success', 'Guest checked out, deposit settlement recorded, and bed status updated.');
+        const flashMsg = settlementMode === 'AdjustCurrentBill'
+            ? 'Security deposit adjusted against current month bill.'
+            : (settlementMode === 'AdjustNextMonthBill'
+                ? 'Security deposit adjusted against next month rent.'
+                : 'Guest checked out, deposit settlement recorded, and bed status updated.');
+        setFlash(res, 'success', flashMsg);
     } catch (err) {
         if (handleApiUnauthorized(err, req, res)) return;
         setFlash(res, 'danger', extractApiError(err, 'Failed to check out guest.'));
