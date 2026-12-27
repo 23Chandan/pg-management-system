@@ -646,7 +646,12 @@ public class InvoicesController : ControllerBase
             .Include(i => i.Stay)
                 .ThenInclude(s => s.Bed)
                     .ThenInclude(b => b!.Unit)
-            .Where(i => i.Status != InvoiceStatus.Paid && i.AmountPaid < i.TotalAmount);
+            .Where(i =>
+                i.Status != InvoiceStatus.Paid &&
+                i.AmountPaid < i.TotalAmount &&
+                i.Stay.IsActive &&
+                i.Stay.StayStatus != GuestStayStatus.CheckedOut &&
+                !i.Stay.CheckOutDate.HasValue);
 
         if (request?.PropertyId is > 0)
         {
@@ -722,6 +727,23 @@ public class InvoicesController : ControllerBase
         CancellationToken cancellationToken,
         bool overdueOnly = false)
     {
+        if (invoice.Stay is null || !invoice.Stay.IsActive || invoice.Stay.StayStatus == GuestStayStatus.CheckedOut || invoice.Stay.CheckOutDate.HasValue)
+        {
+            return new WhatsAppDispatchResponseDto(
+                Success: false,
+                Simulated: false,
+                NormalizedPhone: null,
+                HttpStatusCode: null,
+                ExternalId: null,
+                UsedTemplateFallback: false,
+                MetaErrorCode: null,
+                ErrorMessage: "Guest has already checked out; WhatsApp reminder skipped.",
+                MessageBody: null,
+                WhatsappShareUrl: null,
+                Provider: null,
+                LastReminderSentAt: invoice.LastReminderSentAt);
+        }
+
         var balanceDue = Math.Round(Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid), 2, MidpointRounding.AwayFromZero);
         var frontendBaseUrl = ResolveFrontendBaseUrl();
         var payLink = $"{frontendBaseUrl}/pay/{invoice.Id}";

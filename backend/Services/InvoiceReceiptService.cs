@@ -110,7 +110,9 @@ public class InvoiceReceiptService : IInvoiceReceiptService
         var guest = invoice.Stay?.GuestUser;
         var waOpts = _whatsAppOptions.CurrentValue;
 
-        if (guest is not null && !string.IsNullOrWhiteSpace(guest.Phone) && !waOpts.IsWaLinkProvider)
+        var stayCheckedOut = invoice.Stay is not null && (!invoice.Stay.IsActive || invoice.Stay.StayStatus == GuestStayStatus.CheckedOut || invoice.Stay.CheckOutDate.HasValue);
+
+        if (guest is not null && !string.IsNullOrWhiteSpace(guest.Phone) && !waOpts.IsWaLinkProvider && !stayCheckedOut)
         {
             try
             {
