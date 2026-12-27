@@ -1430,21 +1430,36 @@ router.post('/properties/:propertyId/payment-settings', requireRole('SuperAdmin'
             const mime = (req.body.qrContentType || 'image/png').trim();
             const fileName = (req.body.qrFileName || 'upi-qr.png').trim();
             const buffer = Buffer.from(String(req.body.qrFileBase64).trim(), 'base64');
-            const form = new FormData();
-            form.append('file', new Blob([buffer], { type: mime }), fileName);
 
             const headers = {};
             if (req.authToken) headers['Authorization'] = `Bearer ${req.authToken}`;
             if (req.selectedOwnerId) headers['X-Owner-Id'] = String(req.selectedOwnerId);
 
-            const qrResp = await fetch(`${API_BASE_URL}/api/properties/${propertyId}/payment-settings/qr`, {
-                method: 'POST',
-                headers,
-                body: form
-            });
-            if (!qrResp.ok) {
-                const errJson = await qrResp.json().catch(() => ({}));
-                throw new Error(errJson.message || 'Settings saved, but QR code upload failed.');
+            const scope = String(req.body.qrApplyScope || 'current').trim();
+            let targetIds = [propertyId];
+            if (scope === 'all') {
+                const { data: propsList } = await api.get('/api/properties');
+                const ids = Array.isArray(propsList) ? propsList.map((p) => Number(p.id)).filter((id) => id > 0) : [];
+                if (ids.length > 0) targetIds = ids;
+            } else if (scope === 'selected') {
+                const rawSelected = req.body.qrTargetPropertyIds;
+                const arr = Array.isArray(rawSelected) ? rawSelected : (rawSelected ? [rawSelected] : []);
+                const ids = arr.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+                if (ids.length > 0) targetIds = ids;
+            }
+
+            for (const targetPid of targetIds) {
+                const form = new FormData();
+                form.append('file', new Blob([buffer], { type: mime }), fileName);
+                const qrResp = await fetch(`${API_BASE_URL}/api/properties/${targetPid}/payment-settings/qr`, {
+                    method: 'POST',
+                    headers,
+                    body: form
+                });
+                if (!qrResp.ok) {
+                    const errJson = await qrResp.json().catch(() => ({}));
+                    throw new Error(errJson.message || `Settings saved, but QR code upload failed for property #${targetPid}.`);
+                }
             }
         }
 

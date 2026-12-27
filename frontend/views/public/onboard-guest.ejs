@@ -103,7 +103,7 @@
             </div>
         </div>
 
-        <% if (invite.onboardingStatus === 'Paid' || (invite.onboardingStatus === 'DetailsSubmitted' && (submitted || paymentReturned))) { %>
+        <% if (invite.onboardingStatus === 'Paid' || paymentReturned) { %>
             <%
                 const initialMsg = (typeof initialVerification !== 'undefined' && initialVerification && (initialVerification.error || initialVerification.message))
                     ? (initialVerification.error ? `${initialVerification.message} (${initialVerification.error})` : initialVerification.message)
@@ -120,67 +120,15 @@
                  data-token="<%= token %>"
                  data-order-id="<%= resolvedOrderId %>"
                  data-poll-status="<%= invite.onboardingStatus %>"
-                 data-auto-poll="<%= (invite.onboardingStatus === 'Paid' || paymentReturned) ? 'true' : 'false' %>">
-                <% if (invite.onboardingStatus === 'Paid' || paymentReturned) { %>
-                    <div id="paymentVerifySpinner" class="spinner-border text-primary mb-3" role="status"></div>
-                    <div id="paymentVerifyIcon" class="pgms-mode-icon mx-auto mb-3 text-warning d-none"><i class="bi bi-clock-history fs-3"></i></div>
-                    <h5 class="fw-bold mb-2" id="paymentVerifyTitle">Verifying Cashfree Payment</h5>
-                    <p class="small text-muted mb-2" id="paymentVerifyMessage"><%= initialMsg %></p>
-                    <div class="small mb-3 <%= initialGatewayStatus ? '' : 'd-none' %>" id="paymentVerifyMeta">
-                        <span class="badge bg-secondary-subtle text-body-secondary border" id="paymentGatewayStatusBadge">
-                            <%= initialGatewayStatus ? `Status: ${initialGatewayStatus}` : '' %>
-                        </span>
-                    </div>
-                <% } else { %>
-                    <div class="pgms-mode-icon mx-auto mb-3 text-success"><i class="bi bi-credit-card-2-front fs-3"></i></div>
-                    <h5 class="fw-bold mb-2" id="paymentVerifyTitle">KYC Details Saved — Complete Payment to Activate</h5>
-                    <p class="small text-muted mb-2" id="paymentVerifyMessage">
-                        Your stay becomes active automatically as soon as your Cashfree payment is confirmed.
-                    </p>
-                    <div class="small mb-3 d-none" id="paymentVerifyMeta">
-                        <span class="badge bg-secondary-subtle text-body-secondary border" id="paymentGatewayStatusBadge"></span>
-                    </div>
-                <% } %>
-
-                <%
-                    const psSelf = invite.paymentSettings || null;
-                    const selfAllowCashfree = psSelf ? Boolean(psSelf.enableCashfree) : true;
-                    const selfAllowDirectUpi = psSelf ? Boolean(psSelf.enableDirectUpi) : false;
-                %>
-                <% if (!selfAllowCashfree && selfAllowDirectUpi && psSelf) { %>
-                    <div class="p-3 rounded-3 border bg-light-subtle text-start mb-3">
-                        <div class="fw-bold small mb-2"><i class="bi bi-qr-code-scan text-info me-1"></i>Pay via Direct UPI (&#8377;0 Fee)</div>
-                        <div class="d-flex flex-wrap gap-3 align-items-center mb-2">
-                            <% if (psSelf.upiQrImageUrl) { %>
-                                <img src="<%= psSelf.upiQrImageUrl %>" alt="UPI QR Code" class="rounded border" style="width: 110px; height: 110px; object-fit: contain; background: #fff;" />
-                            <% } %>
-                            <div class="small flex-grow-1">
-                                <div><strong>UPI ID:</strong> <code><%= psSelf.upiId || '-' %></code></div>
-                                <div><strong>UPI Number:</strong> <%= psSelf.upiMobileNumber || '-' %></div>
-                                <div><strong>Exact Banking Name:</strong> <span class="fw-semibold text-success"><%= psSelf.bankAccountHolderName || invite.propertyName %></span></div>
-                                <% if (psSelf.upiId) { %>
-                                    <a href="upi://pay?pa=<%= encodeURIComponent(psSelf.upiId) %>&pn=<%= encodeURIComponent(psSelf.bankAccountHolderName || invite.propertyName) %>&am=<%= encodeURIComponent(Number(invite.totalPayableAmount || 0).toFixed(2)) %>&cu=INR"
-                                       class="btn btn-info btn-sm text-white mt-2">
-                                        <i class="bi bi-phone me-1"></i>Pay INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %> via UPI App
-                                    </a>
-                                <% } %>
-                            </div>
-                        </div>
-                        <div class="alert alert-warning py-2 px-3 small mb-0">
-                            <i class="bi bi-exclamation-triangle me-1"></i>Please verify the <strong>Exact Banking Name</strong> above before paying and reply with your <strong>payment screenshot</strong> in the same WhatsApp chat for verification.
-                        </div>
-                    </div>
-                <% } %>
-
-                <div class="d-grid gap-2">
-                    <% if (selfAllowCashfree && payUrl && invite.onboardingStatus !== 'Paid') { %>
-                        <a href="<%= payUrl %>" class="btn btn-primary py-2 fw-semibold">
-                            <i class="bi bi-shield-check me-2"></i>Pay INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %> via Cashfree
-                        </a>
-                    <% } %>
-                    <button type="button" id="btnRefreshPaymentStatus" class="btn btn-outline-secondary btn-sm">
-                        <i class="bi bi-arrow-clockwise me-1"></i>Refresh Status
-                    </button>
+                 data-auto-poll="true">
+                <div id="paymentVerifySpinner" class="spinner-border text-primary mb-3" role="status"></div>
+                <div id="paymentVerifyIcon" class="pgms-mode-icon mx-auto mb-3 text-warning d-none"><i class="bi bi-clock-history fs-3"></i></div>
+                <h5 class="fw-bold mb-2" id="paymentVerifyTitle">Verifying Cashfree Payment</h5>
+                <p class="small text-muted mb-2" id="paymentVerifyMessage"><%= initialMsg %></p>
+                <div class="small mb-3 <%= initialGatewayStatus ? '' : 'd-none' %>" id="paymentVerifyMeta">
+                    <span class="badge bg-secondary-subtle text-body-secondary border" id="paymentGatewayStatusBadge">
+                        <%= initialGatewayStatus ? `Status: ${initialGatewayStatus}` : '' %>
+                    </span>
                 </div>
             </div>
 
@@ -365,7 +313,7 @@
                             <div class="col-12 col-sm-6">
                                 <input type="radio" class="btn-check" name="paymentMode" id="soPayCash" value="Cash" />
                                 <label class="btn btn-outline-secondary w-100 text-start p-2" for="soPayCash">
-                                    <div class="fw-semibold small"><i class="bi bi-cash-coin me-1"></i>Cash (Pay at PG Desk)</div>
+                                    <div class="fw-semibold small"><i class="bi bi-cash-coin me-1"></i>Cash/UPI</div>
                                     <div class="text-muted" style="font-size: 0.72rem;">Pending PG Owner/Manager approval</div>
                                 </label>
                             </div>

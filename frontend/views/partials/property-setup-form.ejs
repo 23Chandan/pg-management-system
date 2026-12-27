@@ -89,59 +89,59 @@
                     </div>
                 </div>
 
-                <div class="col-12">
-                    <label class="form-label small fw-semibold mb-1" for="propMapSearchInput">
-                        <i class="bi bi-geo-alt-fill text-danger me-1"></i>Search address on Google Maps
-                    </label>
-                    <div class="position-relative">
-                        <div class="input-group input-group-sm">
-                            <span class="input-group-text"><i class="bi bi-search"></i></span>
-                            <input id="propMapSearchInput" type="text" class="form-control" autocomplete="off"
-                                placeholder="<%= mapsApiKey ? 'Search PG location on Google Maps...' : 'Search address (OpenStreetMap fallback)...' %>" />
-                            <button type="button" class="btn btn-outline-secondary" id="propClearMapSearchBtn" title="Clear search">
-                                <i class="bi bi-x-lg"></i>
-                            </button>
-                        </div>
-                        <div id="propMapSuggestions" class="list-group shadow-sm position-absolute w-100 d-none"
-                            style="z-index: 1050; max-height: 220px; overflow-y: auto; top: 100%; left: 0;"></div>
-                    </div>
-                    <div class="form-text small" id="propMapHint">
-                        <%= mapsApiKey
-                            ? 'Select a Google Places suggestion to autofill Address, City, Latitude & Longitude.'
-                            : 'No Google key configured — using OpenStreetMap search fallback to autofill Address, City, Latitude & Longitude.' %>
-                    </div>
-                </div>
+                <%
+                    const rawAddr = isEdit && property && property.address ? String(property.address).trim() : '';
+                    let streetVal = '';
+                    let cityVal = isEdit && property && property.city ? String(property.city).trim() : '';
+                    let stateVal = '';
+                    let pincodeVal = '';
+                    if (rawAddr) {
+                        const pinMatch = rawAddr.match(/^(.*?)\s*-\s*(\d{4,10})\s*$/);
+                        const beforePin = pinMatch ? pinMatch[1].trim() : rawAddr;
+                        if (pinMatch) pincodeVal = pinMatch[2].trim();
+                        const parts = beforePin.split(',').map(s => s.trim()).filter(Boolean);
+                        if (parts.length >= 3) {
+                            stateVal = parts[parts.length - 1];
+                            if (!cityVal) cityVal = parts[parts.length - 2];
+                            streetVal = parts.slice(0, parts.length - 2).join(', ');
+                        } else if (parts.length === 2) {
+                            if (!cityVal) cityVal = parts[1];
+                            streetVal = parts[0];
+                        } else {
+                            streetVal = beforePin;
+                        }
+                    }
+                %>
 
                 <div class="col-12">
-                    <label class="form-label small fw-semibold mb-1" for="propAddress">Address <span class="text-danger">*</span></label>
-                    <textarea id="propAddress" name="address" rows="2" class="form-control" maxlength="300"
-                        placeholder="Street, Area, Landmark" required><%= isEdit ? property.address : '' %></textarea>
-                    <div class="invalid-feedback">Address is required.</div>
+                    <label class="form-label small fw-semibold mb-1" for="propStreet">Street <span class="text-danger">*</span></label>
+                    <input id="propStreet" type="text" name="street" class="form-control" maxlength="200"
+                        value="<%= streetVal %>" placeholder="e.g. 14, Swastik Society, Navrangpura" required />
+                    <div class="invalid-feedback">Street address is required.</div>
                 </div>
 
-                <div class="col-12">
-                    <label class="form-label small fw-semibold mb-1" for="propCity">City</label>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1" for="propCity">City <span class="text-danger">*</span></label>
                     <input id="propCity" type="text" name="city" class="form-control form-control-sm" maxlength="100"
-                        value="<%= isEdit ? property.city : '' %>" placeholder="e.g. Bengaluru" />
+                        value="<%= cityVal %>" placeholder="e.g. Ahmedabad" required />
+                    <div class="invalid-feedback">City is required.</div>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1" for="propState">State <span class="text-danger">*</span></label>
+                    <input id="propState" type="text" name="state" class="form-control form-control-sm" maxlength="100"
+                        value="<%= stateVal %>" placeholder="e.g. Gujarat" required />
+                    <div class="invalid-feedback">State is required.</div>
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="propPincode">Pincode <span class="text-danger">*</span></label>
+                    <input id="propPincode" type="text" name="pincode" class="form-control form-control-sm font-monospace" maxlength="10"
+                        value="<%= pincodeVal %>" placeholder="e.g. 380009" required />
+                    <div class="invalid-feedback">Pincode is required.</div>
                     <% if (isEdit && property.propertyCode) { %>
                         <input type="hidden" name="propertyCode" value="<%= property.propertyCode %>" />
                     <% } %>
-                </div>
-
-                <div class="col-6">
-                    <label class="form-label small fw-semibold mb-1" for="propLatitude">Latitude</label>
-                    <input id="propLatitude" type="number" step="any" name="latitude" class="form-control form-control-sm font-monospace"
-                        value="<%= isEdit && property.latitude != null ? property.latitude : '' %>" placeholder="e.g. 12.9716" />
-                </div>
-
-                <div class="col-6">
-                    <label class="form-label small fw-semibold mb-1" for="propLongitude">Longitude</label>
-                    <input id="propLongitude" type="number" step="any" name="longitude" class="form-control form-control-sm font-monospace"
-                        value="<%= isEdit && property.longitude != null ? property.longitude : '' %>" placeholder="e.g. 77.5946" />
-                </div>
-
-                <div class="col-12">
-                    <div id="propMapPreview" class="rounded-3 border overflow-hidden d-none" style="height: 180px; background: var(--bg-subtle);"></div>
                 </div>
             </div>
         </div>
@@ -247,10 +247,4 @@
     </div>
 </form>
 
-<% if (mapsApiKey) { %>
-    <script src="https://maps.googleapis.com/maps/api/js?key=<%= encodeURIComponent(mapsApiKey) %>&libraries=places" async defer></script>
-<% } else { %>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
-<% } %>
 <script src="/js/property-setup.js" defer></script>

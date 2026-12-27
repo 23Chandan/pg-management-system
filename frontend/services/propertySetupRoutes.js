@@ -38,14 +38,25 @@ function parseNewPhotosJson(raw) {
 }
 
 function buildPropertyPayload(body, extra = {}) {
+    const street = String(body.street || '').trim();
+    const city = String(body.city || '').trim();
+    const state = String(body.state || '').trim();
+    const pincode = String(body.pincode || '').trim();
+
+    let formattedAddress = String(body.address || '').trim();
+    if (street || state || pincode) {
+        const baseParts = [street, city, state].filter(Boolean).join(', ');
+        formattedAddress = pincode ? (baseParts ? `${baseParts} - ${pincode}` : pincode) : baseParts;
+    }
+
     return {
         ...extra,
         name: body.name,
         pgType: body.pgType || 'Boys',
-        address: body.address,
-        city: body.city || '',
-        latitude: parseNullableNumber(body.latitude),
-        longitude: parseNullableNumber(body.longitude),
+        address: formattedAddress,
+        city,
+        latitude: null,
+        longitude: null,
         gstin: body.gstin || null,
         razorpayKeyId: body.razorpayKeyId || null,
         razorpayKeySecret: body.razorpayKeySecret || null,

@@ -363,4 +363,47 @@ public class AuthController : ControllerBase
                 return (parentOwnerId, new List<int>());
         }
     }
+
+    public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+
+    [HttpPost("change-password")]
+    [Authorize]
+    public async Task<ActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.CurrentPassword) || string.IsNullOrWhiteSpace(request.NewPassword))
+        {
+            return BadRequest(new { message = "Current password and new password are required." });
+        }
+
+        if (request.NewPassword.Trim().Length < 6)
+        {
+            return BadRequest(new { message = "New password must be at least 6 characters." });
+        }
+
+        var userId = ResolveCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized(new { message = "Invalid user context." });
+        }
+
+        var user = await _db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Id == userId.Value && u.IsActive);
+
+        if (user is null)
+        {
+            return Unauthorized(new { message = "User account not found or inactive." });
+        }
+
+        if (!BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash))
+        {
+            return BadRequest(new { message = "Current password is incorrect." });
+        }
+
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword.Trim());
+        user.LastActivityAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "Password updated successfully." });
+    }
 }

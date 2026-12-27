@@ -80,13 +80,16 @@ public class InvoiceReceiptService : IInvoiceReceiptService
         var guest = invoice.Stay?.GuestUser;
         var guestName = string.IsNullOrWhiteSpace(guest?.FullName) ? "Guest" : guest.FullName.Trim();
         var propertyName = string.IsNullOrWhiteSpace(invoice.Property?.Name) ? "Paying Guest" : invoice.Property.Name.Trim();
-        var roomNumber = invoice.Stay?.Bed?.Unit?.Name ?? "-";
+        var rawRoom = invoice.Stay?.Bed?.Unit?.Name?.Trim() ?? "-";
+        var roomLabel = rawRoom.StartsWith("Room ", StringComparison.OrdinalIgnoreCase) || rawRoom.StartsWith("Hall ", StringComparison.OrdinalIgnoreCase)
+            ? rawRoom
+            : $"Room {rawRoom}";
         var bedLabel = invoice.Stay?.Bed?.BedLabel ?? "Unassigned";
         var amount = invoice.TotalAmount.ToString("N2", CultureInfo.InvariantCulture);
 
         var message =
             $"Hello {guestName},\n\n" +
-            $"Thank you! Your payment of INR {amount} for {propertyName} (Room {roomNumber} - Bed {bedLabel}) is confirmed (Invoice INV-{invoice.Id:000}).\n\n" +
+            $"Thank you! Your payment of INR {amount} for {propertyName} ({roomLabel} - Bed {bedLabel}) is confirmed (Invoice INV-{invoice.Id:000}).\n\n" +
             $"Download your Payment Receipt PDF here:\n{receiptPdfUrl}";
 
         return WhatsAppLinkHelper.BuildWhatsAppLink(guest?.Phone ?? string.Empty, message);
@@ -117,6 +120,8 @@ public class InvoiceReceiptService : IInvoiceReceiptService
                 var floorLabel = invoice.Stay?.Bed?.Unit?.Floor?.Label ?? $"Floor {invoice.Stay?.Bed?.Unit?.Floor?.Level ?? 0}";
                 var roomBedLabel = $"{floorLabel} · {invoice.Stay?.Bed?.Unit?.Name ?? "-"} · Bed {invoice.Stay?.Bed?.BedLabel ?? "Unassigned"}";
 
+                var nextDueDate = invoice.Stay?.NextDueDate ?? invoice.DueDate;
+
                 delivery = await _whatsAppNotificationService.SendPaymentReceiptPdfTemplateAsync(
                     guest.Phone,
                     guestName,
@@ -126,6 +131,7 @@ public class InvoiceReceiptService : IInvoiceReceiptService
                     invoice.TotalAmount,
                     DateTime.UtcNow,
                     receiptPdfUrl,
+                    nextDueDate,
                     cancellationToken);
 
                 if (!delivery.Success)

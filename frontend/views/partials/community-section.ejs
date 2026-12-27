@@ -5,166 +5,146 @@
     const menuList = Array.isArray(foodMenus) ? foodMenus : [];
     const noticeList = Array.isArray(notices) ? notices : [];
     const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const activeQrUrl = (typeof paymentSettings !== 'undefined' && paymentSettings && paymentSettings.upiQrImageUrl)
+        ? paymentSettings.upiQrImageUrl
+        : null;
 %>
 
 <!-- 1. Pending UPI Receipt Approvals -->
 <div class="panel-card p-3 mb-4">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
         <h6 class="fw-bold mb-0">
             <i class="bi bi-upi me-2 text-success"></i>Pending UPI Receipt Approvals
             <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><%= upiQueue.length %></span>
         </h6>
+        <% if (activeQrUrl) { %>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#activePgQrModal">
+                <i class="bi bi-qr-code me-1"></i>Show QR
+            </button>
+        <% } %>
     </div>
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0 small">
-            <thead class="table-light">
-                <tr><th>Guest</th><th>Property / Bed</th><th>Invoice Month</th><th>Amount</th><th>UTR / Ref</th><th>Proof Screenshot</th><th class="text-end">Decision</th></tr>
-            </thead>
-            <tbody>
-                <% if (upiQueue.length === 0) { %>
-                    <tr><td colspan="7" class="text-center text-muted py-3">No pending UPI receipts awaiting approval.</td></tr>
-                <% } else { %>
-                    <% upiQueue.forEach(p => {
-                        const srcType = p.sourceType || 'PaymentTransaction';
-                        const isWaScreenshot = p.hasDbScreenshot || srcType === 'OnboardingPayment' || p.verificationStatus === 'ScreenshotReceived';
-                        const proofSrc = p.hasDbScreenshot
-                            ? `/api/payments/${p.id}/screenshot?sourceType=${encodeURIComponent(srcType)}`
-                            : (p.proofScreenshotUrl
-                                ? (/^https?:\/\//i.test(p.proofScreenshotUrl) ? p.proofScreenshotUrl : `/ops/payments/${p.id}/proof`)
-                                : '');
-                        const approveAction = isWaScreenshot
-                            ? `/ops/payments/${p.id}/verify-screenshot`
-                            : `/ops/invoices/payments/${p.id}/approve`;
-                        const rejectAction = isWaScreenshot
-                            ? `/ops/payments/${p.id}/reject-screenshot`
-                            : `/ops/invoices/payments/${p.id}/reject`;
-                    %>
-                        <tr>
-                            <td><strong><%= p.guestName %></strong><div class="text-muted"><%= p.guestPhone %></div></td>
-                            <td><%= p.propertyName %><div class="text-muted">Room <%= p.roomNumber %> · <%= p.bedLabel %></div></td>
-                            <td class="fw-semibold"><%= p.billingMonth %></td>
-                            <td class="fw-bold text-primary">INR <%= Number(p.amount).toFixed(2) %></td>
-                            <td><code><%= p.gatewayPaymentId || '-' %></code></td>
-                            <td>
-                                <% if (proofSrc) { %>
-                                    <button type="button"
-                                        class="btn btn-outline-info btn-sm p-1 d-inline-flex align-items-center gap-2"
-                                        data-bs-toggle="modal"
-                                        data-bs-target="#upiProofLightboxModal"
-                                        data-proof-src="<%= proofSrc %>"
-                                        data-proof-guest="<%= p.guestName %>"
-                                        data-proof-amount="INR <%= Number(p.amount).toFixed(2) %>">
-                                        <img src="<%= proofSrc %>" alt="Proof" class="rounded" style="width: 34px; height: 34px; object-fit: cover;" />
-                                        <span>Preview</span>
-                                    </button>
-                                <% } else { %>
-                                    <span class="text-muted">No image</span>
-                                <% } %>
-                            </td>
-                            <td class="text-end">
-                                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
-                                    <form method="POST" action="<%= approveAction %>" class="d-inline-flex gap-1 m-0">
-                                        <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
-                                        <input type="hidden" name="sourceType" value="<%= srcType %>" />
-                                        <% if (isWaScreenshot) { %>
-                                            <input type="text" name="utrReference" class="form-control form-control-sm" style="width: 115px;" value="<%= p.gatewayPaymentId || '' %>" placeholder="UTR (opt)" />
-                                        <% } %>
-                                        <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-check-circle me-1"></i>Approve &amp; Mark Paid</button>
-                                    </form>
-                                    <form method="POST" action="<%= rejectAction %>" class="d-inline-flex gap-1 m-0">
-                                        <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
-                                        <input type="hidden" name="sourceType" value="<%= srcType %>" />
-                                        <input type="text" name="<%= isWaScreenshot ? 'reason' : 'rejectionReason' %>" class="form-control form-control-sm" style="width: 120px;" placeholder="Reason (opt)" />
-                                        <button type="submit" class="btn btn-outline-danger btn-sm">Reject / Request Again</button>
-                                    </form>
-                                </div>
-                            </td>
-                        </tr>
-                    <% }) %>
-                <% } %>
-            </tbody>
-        </table>
-    </div>
+    <% if (upiQueue.length === 0) { %>
+        <div class="text-center text-muted small py-3">No pending UPI receipts awaiting approval.</div>
+    <% } else { %>
+        <div class="row g-3">
+            <% upiQueue.forEach(p => {
+                const srcType = p.sourceType || 'PaymentTransaction';
+                const isWaScreenshot = p.hasDbScreenshot || srcType === 'OnboardingPayment' || p.verificationStatus === 'ScreenshotReceived';
+                const approveAction = isWaScreenshot
+                    ? `/ops/payments/${p.id}/verify-screenshot`
+                    : `/ops/invoices/payments/${p.id}/approve`;
+                const rejectAction = isWaScreenshot
+                    ? `/ops/payments/${p.id}/reject-screenshot`
+                    : `/ops/invoices/payments/${p.id}/reject`;
+                const roomDisplay = p.roomNumber
+                    ? (/^(room|hall)\b/i.test(String(p.roomNumber).trim()) ? String(p.roomNumber).trim() : `Room ${p.roomNumber}`)
+                    : 'Unassigned';
+            %>
+                <div class="col-12 col-md-6">
+                    <div class="p-3 rounded-3 border h-100 d-flex flex-column justify-content-between gap-3" style="background: var(--bg-subtle);">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="min-w-0">
+                                <div class="fw-bold text-truncate"><%= p.guestName %></div>
+                                <div class="small text-muted"><i class="bi bi-telephone me-1"></i><%= p.guestPhone %></div>
+                                <div class="small text-muted"><i class="bi bi-door-open me-1"></i><%= roomDisplay %><%= p.bedLabel ? ` · Bed ${p.bedLabel}` : '' %></div>
+                            </div>
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle flex-shrink-0">Cash/UPI</span>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <form method="POST" action="<%= rejectAction %>" class="flex-fill m-0">
+                                <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
+                                <input type="hidden" name="sourceType" value="<%= srcType %>" />
+                                <button type="submit" class="btn btn-outline-danger btn-sm w-100">
+                                    <i class="bi bi-x-circle me-1"></i>Reject
+                                </button>
+                            </form>
+                            <form method="POST" action="<%= approveAction %>" class="flex-fill m-0">
+                                <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
+                                <input type="hidden" name="sourceType" value="<%= srcType %>" />
+                                <button type="submit" class="btn btn-success btn-sm w-100">
+                                    <i class="bi bi-check-circle me-1"></i>Approve
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            <% }) %>
+        </div>
+    <% } %>
 </div>
 
-<!-- UPI Proof Lightbox Modal -->
-<div class="modal fade" id="upiProofLightboxModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+<% if (activeQrUrl) { %>
+<!-- Active PG UPI QR Modal -->
+<div class="modal fade" id="activePgQrModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
         <div class="modal-content">
             <div class="modal-header">
-                <h6 class="modal-title fw-bold"><i class="bi bi-image me-2 text-primary"></i>Payment Screenshot · <span id="upiLightboxTitle">-</span></h6>
+                <h6 class="modal-title fw-bold"><i class="bi bi-qr-code me-2 text-primary"></i>PG UPI QR Code</h6>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body text-center">
-                <img id="upiLightboxImg" src="" alt="Payment Proof" class="img-fluid rounded border" style="max-height: 75vh; object-fit: contain;" />
+                <img src="<%= activeQrUrl %>" alt="PG UPI QR Code" class="img-fluid rounded border" style="max-height: 280px; object-fit: contain; background: #fff;" />
             </div>
         </div>
     </div>
 </div>
-<script>
-document.getElementById('upiProofLightboxModal')?.addEventListener('show.bs.modal', function (e) {
-    const btn = e.relatedTarget;
-    if (!btn) return;
-    const img = document.getElementById('upiLightboxImg');
-    const title = document.getElementById('upiLightboxTitle');
-    if (img) img.src = btn.getAttribute('data-proof-src') || '';
-    if (title) title.textContent = `${btn.getAttribute('data-proof-guest') || ''} (${btn.getAttribute('data-proof-amount') || ''})`;
-});
-</script>
+<% } %>
 
 <!-- 2. Pending Cash Collection Approvals -->
 <div class="panel-card p-3 mb-4">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
         <h6 class="fw-bold mb-0">
             <i class="bi bi-cash-coin me-2 text-primary"></i>Pending Cash Collection Approvals
             <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><%= cashQueue.length %></span>
         </h6>
     </div>
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0 small">
-            <thead class="table-light">
-                <tr><th>Guest</th><th>Property / Bed</th><th>Invoice / Purpose</th><th>Amount</th><th>Receipt / Ref</th><th class="text-end">Decision</th></tr>
-            </thead>
-            <tbody>
-                <% if (cashQueue.length === 0) { %>
-                    <tr><td colspan="6" class="text-center text-muted py-3">No pending cash collections awaiting approval.</td></tr>
-                <% } else { %>
-                    <% cashQueue.forEach(p => {
-                        const srcType = p.sourceType || 'PaymentTransaction';
-                        const isOnboarding = srcType === 'OnboardingPayment';
-                        const approveAction = isOnboarding
-                            ? `/ops/onboarding-payments/${p.id}/mark-cash-paid`
-                            : `/ops/invoices/payments/${p.id}/approve`;
-                        const rejectAction = isOnboarding
-                            ? `/ops/payments/${p.id}/reject-screenshot`
-                            : `/ops/invoices/payments/${p.id}/reject`;
-                    %>
-                        <tr>
-                            <td><strong><%= p.guestName %></strong><div class="text-muted"><%= p.guestPhone %></div></td>
-                            <td><%= p.propertyName %><div class="text-muted">Room <%= p.roomNumber %> · <%= p.bedLabel %></div></td>
-                            <td class="fw-semibold"><%= p.billingMonth %></td>
-                            <td class="fw-bold text-primary">INR <%= Number(p.amount).toFixed(2) %></td>
-                            <td><code><%= p.gatewayPaymentId || 'Cash' %></code></td>
-                            <td class="text-end">
-                                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
-                                    <form method="POST" action="<%= approveAction %>" class="m-0">
-                                        <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
-                                        <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-check-circle me-1"></i>Approve Cash</button>
-                                    </form>
-                                    <form method="POST" action="<%= rejectAction %>" class="d-inline-flex gap-1 m-0">
-                                        <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
-                                        <input type="hidden" name="sourceType" value="<%= srcType %>" />
-                                        <input type="text" name="<%= isOnboarding ? 'reason' : 'rejectionReason' %>" class="form-control form-control-sm" style="width: 120px;" placeholder="Reason (opt)" />
-                                        <button type="submit" class="btn btn-outline-danger btn-sm">Reject</button>
-                                    </form>
-                                </div>
-                            </td>
-                        </tr>
-                    <% }) %>
-                <% } %>
-            </tbody>
-        </table>
-    </div>
+    <% if (cashQueue.length === 0) { %>
+        <div class="text-center text-muted small py-3">No pending cash collections awaiting approval.</div>
+    <% } else { %>
+        <div class="row g-3">
+            <% cashQueue.forEach(p => {
+                const srcType = p.sourceType || 'PaymentTransaction';
+                const isOnboarding = srcType === 'OnboardingPayment';
+                const approveAction = isOnboarding
+                    ? `/ops/onboarding-payments/${p.id}/mark-cash-paid`
+                    : `/ops/invoices/payments/${p.id}/approve`;
+                const rejectAction = isOnboarding
+                    ? `/ops/payments/${p.id}/reject-screenshot`
+                    : `/ops/invoices/payments/${p.id}/reject`;
+                const roomDisplay = p.roomNumber
+                    ? (/^(room|hall)\b/i.test(String(p.roomNumber).trim()) ? String(p.roomNumber).trim() : `Room ${p.roomNumber}`)
+                    : 'Unassigned';
+            %>
+                <div class="col-12 col-md-6">
+                    <div class="p-3 rounded-3 border h-100 d-flex flex-column justify-content-between gap-3" style="background: var(--bg-subtle);">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="min-w-0">
+                                <div class="fw-bold text-truncate"><%= p.guestName %></div>
+                                <div class="small text-muted"><i class="bi bi-telephone me-1"></i><%= p.guestPhone %></div>
+                                <div class="small text-muted"><i class="bi bi-door-open me-1"></i><%= roomDisplay %><%= p.bedLabel ? ` · Bed ${p.bedLabel}` : '' %></div>
+                            </div>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle flex-shrink-0">Cash/UPI</span>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <form method="POST" action="<%= rejectAction %>" class="flex-fill m-0">
+                                <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
+                                <input type="hidden" name="sourceType" value="<%= srcType %>" />
+                                <button type="submit" class="btn btn-outline-danger btn-sm w-100">
+                                    <i class="bi bi-x-circle me-1"></i>Reject
+                                </button>
+                            </form>
+                            <form method="POST" action="<%= approveAction %>" class="flex-fill m-0">
+                                <input type="hidden" name="returnTo" value="<%= basePath %>?tab=community" />
+                                <button type="submit" class="btn btn-success btn-sm w-100">
+                                    <i class="bi bi-check-circle me-1"></i>Approve
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            <% }) %>
+        </div>
+    <% } %>
 </div>
 
 <!-- 4. Weekly Food Menu & Property Notice Board -->

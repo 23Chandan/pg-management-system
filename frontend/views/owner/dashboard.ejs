@@ -326,9 +326,9 @@
                                     <i class="bi bi-pencil-square"></i>
                                 </a>
                             </div>
-                            <% if (p.propertyCode) { %>
+                            <% if (p.upiQrImageUrl) { %>
                                 <div class="d-flex justify-content-between align-items-center gap-2 small">
-                                    <div><span class="text-muted">QR:</span> <code><%= p.propertyCode %></code></div>
+                                    <div><span class="text-muted">UPI QR:</span> <span class="badge bg-success-subtle text-success border border-success-subtle">Configured</span></div>
                                 </div>
                             <% } %>
                         </div>
@@ -568,11 +568,11 @@
                                 data-guest-phone="<%= String(g.phone || '').replace(/\D/g, '') %>"
                                 data-guest-floor="<%= stayFloor.toLowerCase() %>">
                                 <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                                    <div>
-                                        <div class="fw-bold"><%= g.fullName %></div>
-                                        <div class="small text-muted"><%= g.phone %><%= g.email ? ` · ${g.email}` : '' %></div>
+                                    <div class="min-w-0 flex-grow-1">
+                                        <div class="fw-bold text-truncate"><%= g.fullName %></div>
+                                        <div class="small text-muted text-truncate"><%= g.phone %><%= g.email ? ` · ${g.email}` : '' %></div>
                                     </div>
-                                    <span class="status-pill <%= g.activeStay ? 'pill-Occupied' : 'pill-Maintenance' %>">
+                                    <span class="status-pill flex-shrink-0 <%= g.activeStay ? 'pill-Occupied' : 'pill-Maintenance' %>">
                                         <%= g.activeStay ? g.activeStay.bedLabel : 'Unassigned' %>
                                     </span>
                                 </div>
