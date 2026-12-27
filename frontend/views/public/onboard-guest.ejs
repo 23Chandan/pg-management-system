@@ -300,24 +300,61 @@
                         <div id="soAadhaarBackStatus" class="form-text small">PNG, JPG, or WEBP (max 5 MB).</div>
                     </div>
 
+                    <%
+                        const psForm = invite.paymentSettings || null;
+                        const allowCashfree = psForm ? Boolean(psForm.enableCashfree) : true;
+                        const hasInlineUpi = Boolean(psForm && (psForm.upiQrImageUrl || psForm.upiId || psForm.upiMobileNumber));
+                    %>
                     <div class="col-12">
                         <label class="form-label small fw-semibold d-block">Payment Mode <span class="text-danger">*</span></label>
                         <div class="row g-2">
-                            <div class="col-12 col-sm-6">
-                                <input type="radio" class="btn-check" name="paymentMode" id="soPayOnline" value="Online" checked />
-                                <label class="btn btn-outline-primary w-100 text-start p-2" for="soPayOnline">
-                                    <div class="fw-semibold small"><i class="bi bi-lightning-fill me-1"></i>Online (Cashfree / UPI)</div>
-                                    <div class="text-muted" style="font-size: 0.72rem;">Pay now &amp; activate bed immediately</div>
-                                </label>
-                            </div>
-                            <div class="col-12 col-sm-6">
-                                <input type="radio" class="btn-check" name="paymentMode" id="soPayCash" value="Cash" />
+                            <% if (allowCashfree) { %>
+                                <div class="col-12 col-sm-6">
+                                    <input type="radio" class="btn-check" name="paymentMode" id="soPayOnline" value="Online" checked />
+                                    <label class="btn btn-outline-primary w-100 text-start p-2" for="soPayOnline">
+                                        <div class="fw-semibold small"><i class="bi bi-lightning-fill me-1"></i>Online (Cashfree / UPI)</div>
+                                        <div class="text-muted" style="font-size: 0.72rem;">Pay now &amp; activate bed immediately</div>
+                                    </label>
+                                </div>
+                            <% } %>
+                            <div class="<%= allowCashfree ? 'col-12 col-sm-6' : 'col-12' %>">
+                                <input type="radio" class="btn-check" name="paymentMode" id="soPayCash" value="Cash" <%= allowCashfree ? '' : 'checked' %> />
                                 <label class="btn btn-outline-secondary w-100 text-start p-2" for="soPayCash">
                                     <div class="fw-semibold small"><i class="bi bi-cash-coin me-1"></i>Cash/UPI</div>
                                     <div class="text-muted" style="font-size: 0.72rem;">Pending PG Owner/Manager approval</div>
                                 </label>
                             </div>
                         </div>
+
+                        <% if (hasInlineUpi) { %>
+                            <div id="soCashUpiDetailsCard" class="mt-3 p-3 rounded-3 border <%= allowCashfree ? 'd-none' : '' %>" style="background: var(--bg-subtle);">
+                                <div class="fw-semibold small mb-2">
+                                    <i class="bi bi-qr-code-scan text-primary me-1"></i>Pay via UPI / QR
+                                </div>
+                                <div class="d-flex flex-column flex-sm-row align-items-start align-items-sm-center gap-3">
+                                    <% if (psForm.upiQrImageUrl) { %>
+                                        <img src="<%= psForm.upiQrImageUrl %>" alt="PG UPI QR Code" class="rounded border flex-shrink-0" style="width: 120px; height: 120px; object-fit: contain; background: #fff;" />
+                                    <% } %>
+                                    <div class="small flex-grow-1 min-w-0 w-100">
+                                        <% if (psForm.upiId) { %>
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                                <span class="text-muted">UPI ID:</span>
+                                                <code id="soInlineUpiId" class="fw-semibold text-break"><%= psForm.upiId %></code>
+                                                <button type="button" id="soCopyUpiIdBtn" class="btn btn-outline-primary btn-sm py-0 px-2" data-copy-upi="<%= psForm.upiId %>">
+                                                    <i class="bi bi-clipboard me-1"></i>Copy
+                                                </button>
+                                            </div>
+                                        <% } %>
+                                        <% if (psForm.bankAccountHolderName) { %>
+                                            <div class="mb-1"><span class="text-muted">Banking Name:</span> <strong><%= psForm.bankAccountHolderName %></strong></div>
+                                        <% } %>
+                                        <div class="text-muted" style="font-size: 0.8rem; line-height: 1.45;">
+                                            Pay via any UPI app (or Cash at desk) and reply with your payment screenshot in the WhatsApp chat for approval.
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
                     </div>
 
                     <!-- House Rules -->
@@ -339,7 +376,7 @@
                     <div class="col-12">
                         <button type="submit" class="btn btn-primary w-100 pgms-submit-pay-btn">
                             <i class="bi bi-arrow-right-circle"></i>
-                            <span>Submit &amp; Proceed to Payment</span>
+                            <span><%= allowCashfree ? 'Submit & Proceed to Payment' : 'Submit Registration' %></span>
                             <span class="text-nowrap">(INR <%= Number(invite.totalPayableAmount || 0).toLocaleString('en-IN') %>)</span>
                         </button>
                     </div>
@@ -352,6 +389,34 @@
 <% if (invite && !['Active', 'Expired', 'Cancelled', 'Paid'].includes(invite.onboardingStatus)) { %>
 <script>
 (() => {
+    const upiDetailsCard = document.getElementById('soCashUpiDetailsCard');
+    const modeRadios = document.querySelectorAll('input[name="paymentMode"]');
+    if (upiDetailsCard && modeRadios.length) {
+        const syncUpiCard = () => {
+            const selected = document.querySelector('input[name="paymentMode"]:checked');
+            const isCash = selected && selected.value === 'Cash';
+            upiDetailsCard.classList.toggle('d-none', !isCash);
+        };
+        modeRadios.forEach((r) => r.addEventListener('change', syncUpiCard));
+        syncUpiCard();
+    }
+
+    const copyUpiBtn = document.getElementById('soCopyUpiIdBtn');
+    if (copyUpiBtn) {
+        copyUpiBtn.addEventListener('click', async () => {
+            const upi = copyUpiBtn.getAttribute('data-copy-upi') || '';
+            if (!upi) return;
+            try {
+                await navigator.clipboard.writeText(upi);
+                const origHtml = copyUpiBtn.innerHTML;
+                copyUpiBtn.innerHTML = '<i class="bi bi-check2 me-1"></i>Copied!';
+                setTimeout(() => { copyUpiBtn.innerHTML = origHtml; }, 1800);
+            } catch {
+                // fallback ignored
+            }
+        });
+    }
+
     const frontInput = document.getElementById('soAadhaarFrontInput');
     const backInput = document.getElementById('soAadhaarBackInput');
     const frontBase64 = document.getElementById('soAadhaarFrontBase64Input');

@@ -1436,7 +1436,9 @@ public class GuestOnboardingService : IGuestOnboardingService
         await transaction.CommitAsync(cancellationToken);
 
         string? waShareUrl = null;
-        if (totalAmount > 0m && !isCashMode && !allowCashfreeSelf)
+        var ps = invite.Property.PaymentSettings;
+        var hasUpiDetails = ps is not null && (ps.UpiQrImageData is { Length: > 0 } || !string.IsNullOrWhiteSpace(ps.UpiId) || !string.IsNullOrWhiteSpace(ps.UpiMobileNumber));
+        if (totalAmount > 0m && ((isCashMode && hasUpiDetails) || (!isCashMode && !allowCashfreeSelf)))
         {
             try
             {
@@ -1448,9 +1450,10 @@ public class GuestOnboardingService : IGuestOnboardingService
                     guestUser.FullName,
                     $"{floorLabel} · {invite.Unit.Name} · Bed {invite.Bed.BedLabel}",
                     totalAmount,
-                    cashfreePaymentLink: allowCashfreeSelf ? (checkoutUrl ?? directPayUrl) : null,
+                    cashfreePaymentLink: null,
                     publicBaseUrl: baseUrl,
-                    cancellationToken);
+                    forceDirectUpi: true,
+                    cancellationToken: cancellationToken);
                 waShareUrl = excl.WhatsAppShareUrl;
             }
             catch (Exception waEx)

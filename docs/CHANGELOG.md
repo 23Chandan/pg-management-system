@@ -1,5 +1,19 @@
 # Changelog
 
+## [Inline UPI QR & WhatsApp QR Dispatch on Self-Registration Cash/UPI] - 2026-12-27
+### Added & Updated
+- **Guest Self-Registration (`frontend/views/public/onboard-guest.ejs`):**
+  - Added inline `#soCashUpiDetailsCard` below `Payment Mode` that automatically displays when `Cash/UPI` is selected (or when `enableCashfree === false`), showing the PG's uploaded UPI QR image, copyable `UpiId` with one-click `Copy` (`"Copied!"` feedback), banking name, and screenshot reply instructions; hidden when `Online (Cashfree / UPI)` is selected.
+- **Backend WhatsApp QR Dispatch (`WhatsAppNotificationService.cs`, `GuestOnboardingService.cs`):**
+  - Added `forceDirectUpi` option to `SendExclusivePaymentRequestAsync` and triggered it non-blockingly when `Cash/UPI` is submitted on `/register/:token` for properties with UPI QR/ID configured, sending the QR image + UPI instructions in the same WhatsApp chat so incoming screenshot replies route to `Pending UPI Receipt Approvals`.
+- **Payment Approval Lightbox (`frontend/views/partials/community-section.ejs`):**
+  - Restored the `Screenshot` preview button + `#upiProofLightboxModal` on `Pending UPI Receipt Approvals` cards.
+
+## [Conditionally Hide Online Payment Mode on Self-Registration] - 2026-12-27
+### Updated
+- **Guest Self-Registration (`frontend/views/public/onboard-guest.ejs`):**
+  - When `invite.paymentSettings.enableCashfree === false`, hid the `Online (Cashfree / UPI)` option, auto-selected `Cash/UPI` (`paymentMode="Cash"`), and updated the submit CTA to `Submit Registration` so guests route straight to `Pending Cash Collection Approvals`.
+
 ## [Guest Profile Details Streamlining & Total Paid Till Date History] - 2026-12-27
 ### Added & Updated
 - **Guest Profile Details (`frontend/views/shared/guest-details.ejs`):**
