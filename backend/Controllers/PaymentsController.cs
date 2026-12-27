@@ -322,6 +322,28 @@ public class PaymentsController : ControllerBase
                     }
                 }
 
+                // Auto-supersede any other stale Pending OnboardingPayments for the same PG + phone/guest/bed
+                var opDigits = new string((op.GuestPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+                var opLast10 = opDigits.Length > 10 ? opDigits[^10..] : opDigits;
+                var siblingPendingOps = await _db.OnboardingPayments
+                    .IgnoreQueryFilters()
+                    .Where(other =>
+                        other.Id != op.Id &&
+                        other.PropertyId == op.PropertyId &&
+                        other.PaymentStatus == OnboardingPaymentStatus.Pending &&
+                        other.VerificationStatus != "Superseded" &&
+                        ((op.GuestStayId.HasValue && other.GuestStayId == op.GuestStayId) ||
+                         (op.GuestUserId.HasValue && other.GuestUserId == op.GuestUserId) ||
+                         (!string.IsNullOrEmpty(opLast10) &&
+                          (other.GuestPhoneNormalized == opLast10 || other.GuestPhone.EndsWith(opLast10)))))
+                    .ToListAsync(cancellationToken);
+
+                foreach (var sibling in siblingPendingOps)
+                {
+                    sibling.VerificationStatus = "Superseded";
+                    sibling.UpdatedAt = now;
+                }
+
                 await _db.SaveChangesAsync(cancellationToken);
 
                 // If linked to an invoice, mark paid & auto-send PDF receipt

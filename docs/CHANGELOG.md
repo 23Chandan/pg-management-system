@@ -1,5 +1,10 @@
 # Changelog
 
+## [Auto-Supersede Stale Duplicate Pending Approvals on Approval] - 2026-12-27
+### Fixed
+- **Sibling Pending Record Cleanup (`PaymentsController.cs`, `OnboardingPaymentsController.cs`):** When an `OnboardingPayment` is approved via `VerifyScreenshot` or `MarkCashPaid`, all other `Pending` `OnboardingPayment` rows for the same `PropertyId` + normalized last-10-digit phone / `GuestStayId` / `GuestUserId` are automatically marked `VerificationStatus = "Superseded"`.
+- **Paid/Active Exclusion (`InvoicesController.cs`):** `GetPendingApprovals` now skips any `Pending` `OnboardingPayment` row if a `Paid` `OnboardingPayment` already exists for that same `PropertyId` + `GuestStayId` or `(Last10(GuestPhone), RoomNumber, BedLabel)`.
+
 ## [Mobile-Fullscreen Payment Screenshot Lightbox] - 2026-12-27
 ### Updated
 - **Payment Screenshot Lightbox (`frontend/views/partials/community-section.ejs`):** Updated `#upiProofLightboxModal` with `modal-fullscreen-sm-down`, compact single-line header, dark backdrop (`rgba(0, 0, 0, 0.85)`), full-width responsive image (`max-height: 78vh; object-fit: contain;`), `Open Full Image` link, and bottom `Close` button.

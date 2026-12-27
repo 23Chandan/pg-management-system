@@ -217,6 +217,32 @@ public class OnboardingPaymentsController : ControllerBase
 
             var updated = await _paymentService.MarkCashPaidAsync(payment, request?.TransactionId);
 
+            // Auto-supersede any other stale Pending OnboardingPayments for the same PG + phone/guest/stay
+            var payDigits = new string((updated.GuestPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+            var payLast10 = payDigits.Length > 10 ? payDigits[^10..] : payDigits;
+            var siblingPendingOps = await _db.OnboardingPayments
+                .IgnoreQueryFilters()
+                .Where(other =>
+                    other.Id != updated.Id &&
+                    other.PropertyId == updated.PropertyId &&
+                    other.PaymentStatus == OnboardingPaymentStatus.Pending &&
+                    other.VerificationStatus != "Superseded" &&
+                    ((updated.GuestStayId.HasValue && other.GuestStayId == updated.GuestStayId) ||
+                     (updated.GuestUserId.HasValue && other.GuestUserId == updated.GuestUserId) ||
+                     (!string.IsNullOrEmpty(payLast10) &&
+                      (other.GuestPhoneNormalized == payLast10 || other.GuestPhone.EndsWith(payLast10)))))
+                .ToListAsync();
+
+            foreach (var sibling in siblingPendingOps)
+            {
+                sibling.VerificationStatus = "Superseded";
+                sibling.UpdatedAt = DateTime.UtcNow;
+            }
+            if (siblingPendingOps.Count > 0)
+            {
+                await _db.SaveChangesAsync();
+            }
+
             if (updated.GuestStayId.HasValue)
             {
                 var stay = await _db.GuestStays
