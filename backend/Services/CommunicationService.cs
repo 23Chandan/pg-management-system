@@ -83,7 +83,9 @@ public class CommunicationService : ICommunicationService
             .Where(i =>
                 i.Status != InvoiceStatus.Paid &&
                 i.AmountPaid < i.TotalAmount &&
-                i.Stay.StayStatus != GuestStayStatus.PendingVerification &&
+                i.Stay.IsActive &&
+                i.Stay.StayStatus == GuestStayStatus.Active &&
+                !i.Stay.CheckOutDate.HasValue &&
                 (i.DueDate == upcomingDueDate || i.DueDate == today || i.DueDate < today));
 
         if (ownerId.HasValue)
@@ -272,17 +274,20 @@ public class CommunicationService : ICommunicationService
 
         foreach (var guest in birthdayGuests)
         {
-            var activeStay = guest.GuestStays.FirstOrDefault(s => s.IsActive);
-            var targetPropertyId = activeStay?.PropertyId ?? guest.PropertyId;
-            var targetOwnerId = activeStay?.PgOwnerId ?? guest.ParentOwnerId;
-            var propertyName = activeStay?.Property.Name ?? guest.ScopedProperty?.Name ?? "Sunrise PG";
-
-            if (!targetPropertyId.HasValue || !targetOwnerId.HasValue)
+            var activeStay = guest.GuestStays.FirstOrDefault(s =>
+                s.IsActive &&
+                s.StayStatus == GuestStayStatus.Active &&
+                !s.CheckOutDate.HasValue);
+            if (activeStay is null)
             {
                 continue;
             }
 
-            if (propertyId.HasValue && targetPropertyId.Value != propertyId.Value)
+            var targetPropertyId = activeStay.PropertyId;
+            var targetOwnerId = activeStay.PgOwnerId;
+            var propertyName = activeStay.Property.Name;
+
+            if (propertyId.HasValue && targetPropertyId != propertyId.Value)
             {
                 continue;
             }
@@ -303,8 +308,8 @@ public class CommunicationService : ICommunicationService
 
                 _db.CommunicationLogs.Add(new CommunicationLog
                 {
-                    PgOwnerId = targetOwnerId.Value,
-                    PropertyId = targetPropertyId.Value,
+                    PgOwnerId = targetOwnerId,
+                    PropertyId = targetPropertyId,
                     GuestId = guest.Id,
                     Type = CommunicationType.BirthdayWish,
                     Channel = channel,
@@ -350,7 +355,7 @@ public class CommunicationService : ICommunicationService
             .AsNoTracking()
             .Include(s => s.Property)
             .Include(s => s.GuestUser)
-            .Where(s => s.IsActive && (!request.PropertyId.HasValue || s.PropertyId == request.PropertyId.Value))
+            .Where(s => s.IsActive && s.StayStatus == GuestStayStatus.Active && !s.CheckOutDate.HasValue && (!request.PropertyId.HasValue || s.PropertyId == request.PropertyId.Value))
             .Where(s => !resolvedOwnerId.HasValue || s.PgOwnerId == resolvedOwnerId.Value)
             .ToListAsync(cancellationToken);
 
@@ -380,7 +385,8 @@ public class CommunicationService : ICommunicationService
                     u.Role == UserRole.Guest &&
                     u.IsActive &&
                     u.PropertyId.HasValue &&
-                    propIdsList.Contains(u.PropertyId.Value))
+                    propIdsList.Contains(u.PropertyId.Value) &&
+                    !u.GuestStays.Any(s => !s.IsActive || s.StayStatus == GuestStayStatus.CheckedOut || s.CheckOutDate.HasValue))
                 .ToListAsync(cancellationToken);
 
             foreach (var g in extraGuests)

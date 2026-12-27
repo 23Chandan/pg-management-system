@@ -1,5 +1,13 @@
 # Changelog
 
+## [Block Outbound WhatsApp Messages to Checked-Out Guests] - 2026-12-27
+### Fixed
+- **Checked-Out Guest WhatsApp Guard (`CommunicationService.cs`, `InvoicesController.cs`, `InvoiceReceiptService.cs`):**
+  - `CommunicationService.RunDailyNotificationsAsync`: Filtered daily due/overdue rent reminders and birthday wishes strictly to stays where `IsActive && StayStatus == GuestStayStatus.Active && !CheckOutDate.HasValue`.
+  - `CommunicationService.SendFestivalBroadcastAsync`: Excluded checked-out guests from both active stay targets and `extraGuests` fallback queries.
+  - `InvoicesController`: Filtered `SendBulkRentReminders` and added an early guard in `DispatchRentReminderForInvoiceAsync` to skip checked-out stays (`!IsActive || StayStatus == CheckedOut || CheckOutDate.HasValue`).
+  - `InvoiceReceiptService.TrySendPaymentReceiptAsync`: Skipped outbound WhatsApp receipt dispatch when the linked stay is checked out.
+
 ## [Inline UPI QR & WhatsApp QR Dispatch on Self-Registration Cash/UPI] - 2026-12-27
 ### Added & Updated
 - **Guest Self-Registration (`frontend/views/public/onboard-guest.ejs`):**
