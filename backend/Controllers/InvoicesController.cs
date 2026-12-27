@@ -1221,6 +1221,7 @@ public class InvoicesController : ControllerBase
                 PropertyName = op.Property != null ? op.Property.Name : "PG Property",
                 op.PaymentType,
                 op.GuestUserId,
+                op.GuestStayId,
                 op.GuestName,
                 op.GuestPhone,
                 op.RoomNumber,
@@ -1234,12 +1235,39 @@ public class InvoicesController : ControllerBase
                 op.VerificationStatus,
                 op.PaymentMode,
                 op.PaymentMethod,
-                HasDb = op.ScreenshotImageData != null && op.ScreenshotImageData.Length > 0
+                HasDb = op.ScreenshotImageData != null && op.ScreenshotImageData.Length > 0,
+                StayIsActive = op.GuestStay != null && op.GuestStay.IsActive && op.GuestStay.StayStatus == GuestStayStatus.Active
             })
             .ToListAsync();
 
+        var paidOpKeys = await _db.OnboardingPayments
+            .AsNoTracking()
+            .Where(op => op.PaymentStatus == OnboardingPaymentStatus.Paid && (!propertyId.HasValue || op.PropertyId == propertyId.Value))
+            .Select(op => new { op.PropertyId, op.GuestPhone, op.RoomNumber, op.BedLabel, op.GuestStayId })
+            .ToListAsync();
+
+        static string Last10(string? phone)
+        {
+            var digits = new string((phone ?? string.Empty).Where(char.IsDigit).ToArray());
+            return digits.Length > 10 ? digits[^10..] : digits;
+        }
+
         foreach (var op in pendingOps)
         {
+            var opLast10 = Last10(op.GuestPhone);
+            var alreadyPaidForGuestBed = paidOpKeys.Any(paid =>
+                paid.PropertyId == op.PropertyId &&
+                ((op.GuestStayId.HasValue && paid.GuestStayId == op.GuestStayId) ||
+                 (!string.IsNullOrEmpty(opLast10) &&
+                  Last10(paid.GuestPhone) == opLast10 &&
+                  string.Equals((paid.RoomNumber ?? "-").Trim(), (op.RoomNumber ?? "-").Trim(), StringComparison.OrdinalIgnoreCase) &&
+                  string.Equals((paid.BedLabel ?? "Unassigned").Trim(), (op.BedLabel ?? "Unassigned").Trim(), StringComparison.OrdinalIgnoreCase))));
+
+            if (alreadyPaidForGuestBed)
+            {
+                continue;
+            }
+
             var url = op.HasDb
                 ? $"/api/payments/{op.Id}/screenshot?sourceType=OnboardingPayment"
                 : op.ScreenshotImageUrl;
@@ -1269,12 +1297,6 @@ public class InvoicesController : ControllerBase
                 url,
                 op.HasDb,
                 methodLabel));
-        }
-
-        static string Last10(string? phone)
-        {
-            var digits = new string((phone ?? string.Empty).Where(char.IsDigit).ToArray());
-            return digits.Length > 10 ? digits[^10..] : digits;
         }
 
         var deduplicated = result
