@@ -802,6 +802,36 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
                 Provider: "WaLink");
         }
 
+        if (!useCashfree && (headerMediaId is not null || headerImageUrl is not null))
+        {
+            var upiId = string.IsNullOrWhiteSpace(settings?.UpiId) ? "-" : settings.UpiId.Trim();
+            var upiMob = string.IsNullOrWhiteSpace(settings?.UpiMobileNumber) ? "-" : settings.UpiMobileNumber.Trim();
+            var bankName = string.IsNullOrWhiteSpace(settings?.BankAccountHolderName) ? safeProp : settings.BankAccountHolderName.Trim();
+
+            var singleImageCaption =
+                $"Hello {safeGuest},\n\n" +
+                $"Please complete your payment for {safeProp} ({safeRoomBed}).\n" +
+                $"• Amount Due: ₹{formattedAmount}\n" +
+                $"• Deposit Policy: {policyText}\n\n" +
+                "Pay via Direct UPI (Zero Fee):\n" +
+                $"• UPI ID: {upiId}\n" +
+                $"• UPI Number: {upiMob}\n" +
+                $"• Exact Banking Name: {bankName}\n\n" +
+                "Please reply with your payment screenshot in this same WhatsApp chat. Once verified by the PG owner/manager, your stay will be activated and your official PDF receipt will be sent here automatically.";
+
+            var imgResult = await TrySendFollowUpImageMessageAsync(
+                normalizedPhone,
+                headerMediaId,
+                headerImageUrl,
+                singleImageCaption,
+                cancellationToken);
+
+            if (imgResult is not null && imgResult.Success)
+            {
+                return imgResult with { WhatsAppShareUrl = shareUrl };
+            }
+        }
+
         var result = await SendTemplateMessageInternalAsync(
             normalizedPhone,
             templateName,
@@ -812,21 +842,10 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             headerMediaId: null,
             cancellationToken);
 
-        // Optional follow-up image message for Direct UPI QR (never blocks or fails if 24h window isn't open)
-        if (!useCashfree && result.Success && (headerMediaId is not null || headerImageUrl is not null))
-        {
-            await TrySendFollowUpImageMessageAsync(
-                normalizedPhone,
-                headerMediaId,
-                headerImageUrl,
-                $"UPI QR Code · {safeProp} · {formattedAmount} · Exact Name: {(string.IsNullOrWhiteSpace(settings?.BankAccountHolderName) ? safeProp : settings.BankAccountHolderName.Trim())}",
-                cancellationToken);
-        }
-
         return result with { WhatsAppShareUrl = shareUrl };
     }
 
-    private async Task TrySendFollowUpImageMessageAsync(
+    private async Task<NotificationDeliveryResult?> TrySendFollowUpImageMessageAsync(
         string normalizedPhone,
         string? mediaId,
         string? imageUrl,
@@ -835,15 +854,17 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
     {
         var opts = CurrentOptions;
         if (!opts.Enabled || string.IsNullOrWhiteSpace(opts.PhoneNumberId) || string.IsNullOrWhiteSpace(opts.AccessToken))
-            return;
+            return null;
 
         try
         {
             var apiVersion = string.IsNullOrWhiteSpace(opts.ApiVersion) ? "v21.0" : opts.ApiVersion.Trim();
             var url = $"https://graph.facebook.com/{apiVersion}/{opts.PhoneNumberId.Trim()}/messages";
+            var cleanCaption = caption.Trim();
+            if (cleanCaption.Length > 1024) cleanCaption = cleanCaption[..1024];
             object imageObj = !string.IsNullOrWhiteSpace(mediaId)
-                ? new { id = mediaId, caption = SanitizeTemplateParameter(caption) }
-                : new { link = imageUrl!, caption = SanitizeTemplateParameter(caption) };
+                ? new { id = mediaId, caption = cleanCaption }
+                : new { link = imageUrl!, caption = cleanCaption };
 
             var payload = new
             {
@@ -861,19 +882,41 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.AccessToken.Trim());
 
             using var resp = await client.SendAsync(req, cancellationToken);
+            var respBody = await resp.Content.ReadAsStringAsync(cancellationToken);
             if (!resp.IsSuccessStatusCode)
             {
-                var errBody = await resp.Content.ReadAsStringAsync(cancellationToken);
                 _logger.LogWarning(
-                    "[WhatsApp QR Image] Optional follow-up QR image message returned {Status} for {Phone} (may require open 24h window): {Body}",
+                    "[WhatsApp QR Image] QR image message returned {Status} for {Phone} (falling back to template): {Body}",
                     (int)resp.StatusCode,
                     normalizedPhone,
-                    errBody);
+                    respBody);
+                return null;
             }
+
+            string? msgId = null;
+            try
+            {
+                using var doc = JsonDocument.Parse(respBody);
+                if (doc.RootElement.TryGetProperty("messages", out var msgs) && msgs.ValueKind == JsonValueKind.Array && msgs.GetArrayLength() > 0)
+                {
+                    msgId = msgs[0].GetProperty("id").GetString();
+                }
+            }
+            catch { /* ignore */ }
+
+            return new NotificationDeliveryResult(
+                Success: true,
+                Simulated: false,
+                ExternalId: msgId,
+                ErrorMessage: null,
+                HttpStatusCode: (int)resp.StatusCode,
+                NormalizedPhone: normalizedPhone,
+                Provider: "MetaCloudApi");
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[WhatsApp QR Image] Non-blocking failure sending follow-up QR image to {Phone}.", normalizedPhone);
+            _logger.LogWarning(ex, "[WhatsApp QR Image] Non-blocking failure sending QR image to {Phone}.", normalizedPhone);
+            return null;
         }
     }
 

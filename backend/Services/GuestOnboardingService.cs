@@ -471,7 +471,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         WhatsAppDispatchResponseDto waResult;
         if (!isPaid && (isAwaitingScreenshot || !allowCashfree || cashfreeDto is not null))
         {
-            var roomBedLabel = $"Room {bed.Unit.Name} - Bed {bed.BedLabel}";
+            var roomBedLabel = FormatRoomBedLabel(bed.Unit.Name, bed.BedLabel) ?? $"Bed {bed.BedLabel}";
             var amountDue = Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
             var exclResult = await _whatsAppNotificationService.SendExclusivePaymentRequestAsync(
                 bed.Property,
@@ -757,7 +757,7 @@ public class GuestOnboardingService : IGuestOnboardingService
             var amtText = ComputeInitialPayable(invite.AgreedMonthlyRent, invite.SecurityDepositAmount, invite.InitialPaymentOption).ToString("N2", System.Globalization.CultureInfo.InvariantCulture);
             var waMsg =
                 $"Hello {invite.GuestName},\n\n" +
-                $"Thank you! Your payment of INR {amtText} for {invite.Property.Name} (Room {invite.Unit.Name} - Bed {invite.Bed.BedLabel}) is confirmed (Invoice INV-{invite.InitialInvoiceId.Value:000}).\n\n" +
+                $"Thank you! Your payment of INR {amtText} for {invite.Property.Name} ({FormatRoomBedLabel(invite.Unit.Name, invite.Bed.BedLabel)}) is confirmed (Invoice INV-{invite.InitialInvoiceId.Value:000}).\n\n" +
                 $"Download your Payment Receipt PDF here:\n{receiptPdfUrl}";
             whatsappReceiptUrl = WhatsAppLinkHelper.BuildWhatsAppLink(invite.WhatsAppNumber, waMsg);
         }
@@ -1443,12 +1443,13 @@ public class GuestOnboardingService : IGuestOnboardingService
             try
             {
                 var floorLabel = invite.Unit.Floor?.Label ?? $"Floor {invite.Unit.Floor?.Level ?? 0}";
+                var roomBedText = FormatRoomBedLabel(invite.Unit.Name, invite.Bed.BedLabel) ?? $"Bed {invite.Bed.BedLabel}";
                 var excl = await _whatsAppNotificationService.SendExclusivePaymentRequestAsync(
                     invite.Property,
                     invite.Property.PaymentSettings,
                     guestUser.Phone,
                     guestUser.FullName,
-                    $"{floorLabel} · {invite.Unit.Name} · Bed {invite.Bed.BedLabel}",
+                    $"{floorLabel} · {roomBedText}",
                     totalAmount,
                     cashfreePaymentLink: null,
                     publicBaseUrl: baseUrl,
@@ -2157,7 +2158,7 @@ public class GuestOnboardingService : IGuestOnboardingService
         string bedLabel,
         decimal amount,
         string directPayUrl) =>
-        $"PG Payment Link - {propertyName} (Room {roomNumber}-{bedLabel}): Total Amount Payable INR {amount:F2}. Complete your payment online here: {directPayUrl}";
+        $"PG Payment Link - {propertyName} ({FormatRoomBedLabel(roomNumber, bedLabel) ?? $"Bed {bedLabel}"}): Total Amount Payable INR {amount:F2}. Complete your payment online here: {directPayUrl}";
 
     public static PublicOnboardingInviteDetailDto BuildPublicInviteDetailDto(
         GuestOnboardingInvite invite,
