@@ -1,5 +1,23 @@
 # Changelog
 
+## [Payment Approval Deduplication, Exact Sidebar Count & Screenshot Card Preview] - 2026-12-27
+### Fixed & Updated
+- **Sidebar Badge Sync (`frontend/views/partials/layout.ejs`):** Derived `pendingCount` strictly from `pendingApprovals.length` so the sidebar badge always matches the rendered `Pending UPI Receipt Approvals` + `Pending Cash Collection Approvals` cards 1:1.
+- **Deduplication & Stale Pending Superseding (`GuestOnboardingService.cs`, `InvoicesController.cs`):**
+  - Auto-superseded older `Pending` `OnboardingPayment` rows for the same `PropertyId` + normalized last-10-digit phone + bed when a new `Cash/UPI` self-registration is submitted.
+  - Deduplicated `GET /api/invoices/pending-approvals` by `(PropertyId, Last10(GuestPhone), RoomNumber, BedLabel)` (prioritizing `ScreenshotReceived` / `HasDbScreenshot` and newest timestamp) and routed screenshot-received `OnboardingPayment` rows to `DirectUpi`.
+- **Approval Card Screenshot Preview (`frontend/views/partials/community-section.ejs`):** Rendered a clickable thumbnail preview (`<img src="...">`) opening `#upiProofLightboxModal` when a screenshot is saved in PostgreSQL, or a muted `Awaiting screenshot on WhatsApp` pill when no screenshot has arrived yet.
+
+## [Hide Payment Mode & Inline QR When Cashfree Disabled] - 2026-12-27
+### Updated
+- **Guest Self-Registration (`frontend/views/public/onboard-guest.ejs`):**
+  - When `enableCashfree === false`, hid the entire `Payment Mode *` section and inline `Pay via UPI / QR` card, keeping `<input type="hidden" name="paymentMode" value="Cash" />` so submission routes cleanly to `Cash/UPI` and triggers the single WhatsApp QR + UPI caption message.
+  - Kept the `Payment Mode *` selector (`Online (Cashfree / UPI)` vs `Cash/UPI`) visible when `enableCashfree === true`.
+
+## [Phone-Only Contact Column in Registered Guests] - 2026-12-27
+### Updated
+- **Registered Guests (`frontend/views/owner/dashboard.ejs`):** Removed `guest.email` (and `Not provided` fallback) from both the desktop `Contact` column and mobile guest summary cards so only the guest's phone number is displayed.
+
 ## [Single-Message WhatsApp QR, Centered Large QR, Post-Submit Confirmation & Room Label Fix] - 2026-12-27
 ### Fixed & Updated
 - **Duplicate `"Room "` Label (`GuestOnboardingService.cs`):** Updated `CreateInviteAsync`, `VerifyInvitePaymentAsync`, `CompleteInviteOnboarding`, and `BuildPaymentShareMessage` to use `FormatRoomBedLabel` so unit names like `Room 101` never output `Room Room 101`.

@@ -1370,6 +1370,27 @@ public class GuestOnboardingService : IGuestOnboardingService
             }
         }
 
+        if ((isCashMode || !allowCashfreeSelf) && totalAmount > 0m)
+        {
+            var normDigits = new string((guestUser.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
+            var last10 = normDigits.Length > 10 ? normDigits[^10..] : normDigits;
+            var stalePending = await _db.OnboardingPayments
+                .IgnoreQueryFilters()
+                .Where(op =>
+                    op.PropertyId == invite.PropertyId &&
+                    op.PaymentStatus == OnboardingPaymentStatus.Pending &&
+                    (op.GuestStayId == stay.Id ||
+                     ((op.GuestPhoneNormalized == last10 || op.GuestPhone.EndsWith(last10)) &&
+                      op.BedLabel == invite.Bed.BedLabel)))
+                .ToListAsync(cancellationToken);
+
+            foreach (var stale in stalePending)
+            {
+                stale.VerificationStatus = "Superseded";
+                stale.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+
         if (isCashMode && totalAmount > 0m)
         {
             invoice.PaymentMethod = "Cash";
