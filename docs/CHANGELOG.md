@@ -1,5 +1,13 @@
 # Changelog
 
+## [Single-Message WhatsApp QR, Centered Large QR, Post-Submit Confirmation & Room Label Fix] - 2026-12-27
+### Fixed & Updated
+- **Duplicate `"Room "` Label (`GuestOnboardingService.cs`):** Updated `CreateInviteAsync`, `VerifyInvitePaymentAsync`, `CompleteInviteOnboarding`, and `BuildPaymentShareMessage` to use `FormatRoomBedLabel` so unit names like `Room 101` never output `Room Room 101`.
+- **Single-Message WhatsApp QR (`WhatsAppNotificationService.cs`):** Combined the Direct UPI QR image and full payment details into a single WhatsApp `image` message caption (`TrySendFollowUpImageMessageAsync`), falling back to the template only when no QR image is uploaded or the image send fails.
+- **Self-Registration QR & Confirmation UI (`frontend/views/public/onboard-guest.ejs`):**
+  - Centered and enlarged the inline UPI QR (`width: 240px`) with centered `UPI ID` + `Copy` button, banking name, and instructions below.
+  - Added `#soSubmittedConfirmationCard` (`Registration Completed!`) when `submitted || invite.onboardingStatus === 'DetailsSubmitted'` so the registration form, inputs, QR box, and rules are hidden after `Cash/UPI` submission.
+
 ## [Block Outbound WhatsApp Messages to Checked-Out Guests] - 2026-12-27
 ### Fixed
 - **Checked-Out Guest WhatsApp Guard (`CommunicationService.cs`, `InvoicesController.cs`, `InvoiceReceiptService.cs`):**
