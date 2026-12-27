@@ -88,6 +88,7 @@ public interface IWhatsAppNotificationService
         decimal amountPaid,
         DateTime paidDateUtc,
         string receiptPdfUrl,
+        DateOnly? nextDueDate = null,
         CancellationToken cancellationToken = default);
 }
 
@@ -1130,6 +1131,7 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
         decimal amountPaid,
         DateTime paidDateUtc,
         string receiptPdfUrl,
+        DateOnly? nextDueDate = null,
         CancellationToken cancellationToken = default)
     {
         var opts = CurrentOptions;
@@ -1138,6 +1140,9 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             : opts.Templates.PaymentReceiptPdf.Trim();
         var paidDateStr = paidDateUtc.AddMinutes(330).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
         var amountStr = $"{amountPaid:N2}";
+        var nextDueDateStr = nextDueDate.HasValue
+            ? nextDueDate.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)
+            : "N/A";
 
         var bodyParams = new[]
         {
@@ -1147,7 +1152,8 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             invoiceNo,
             amountStr,
             paidDateStr,
-            receiptPdfUrl
+            receiptPdfUrl,
+            nextDueDateStr
         };
 
         return await SendTemplateMessageInternalAsync(

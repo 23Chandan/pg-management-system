@@ -350,12 +350,15 @@
                             <div class="fw-semibold"><%= user?.fullName %></div>
                             <div class="text-muted" style="font-size:0.75rem;"><%= user?.email %> · <%= role %></div>
                         </li>
-                        <% if (role === 'SuperAdmin' || role === 'PgOwner' || role === 'PgManager') { %>
+                        <% if (role === 'PgOwner' || role === 'PgManager') { %>
                             <li><button type="button" class="dropdown-item py-2" data-bs-toggle="modal" data-bs-target="#quickAddGuestModal"><i class="bi bi-person-plus me-2"></i>Quick Register Guest</button></li>
                         <% } else if (role === 'Guest') { %>
                             <li><a class="dropdown-item py-2" href="/guest?tab=profile"><i class="bi bi-person-badge me-2"></i>My Profile &amp; KYC</a></li>
                         <% } %>
-                        <li><a class="dropdown-item py-2" href="/find-pg"><i class="bi bi-search me-2"></i>Public PG Directory</a></li>
+                        <% if (role !== 'SuperAdmin') { %>
+                            <li><a class="dropdown-item py-2" href="/find-pg"><i class="bi bi-search me-2"></i>Public PG Directory</a></li>
+                        <% } %>
+                        <li><button type="button" class="dropdown-item py-2" data-bs-toggle="modal" data-bs-target="#changePasswordModal"><i class="bi bi-key me-2"></i>Reset / Change Password</button></li>
                         <li><button type="button" class="dropdown-item py-2" data-bs-toggle="modal" data-bs-target="#userSettingsModal"><i class="bi bi-gear me-2"></i>Settings</button></li>
                         <li><hr class="dropdown-divider my-1"></li>
                         <li>

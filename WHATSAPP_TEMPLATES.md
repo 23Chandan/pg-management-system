@@ -75,3 +75,20 @@ This document is a read-only reference generated from the Meta WhatsApp Business
 - **Variables:** None
 - **Footer:** None
 - **Buttons:** None
+
+---
+
+## PGMS Pro Production Templates — Meta WhatsApp Manager Notes
+
+### `pg_payment_receipt_pdf` (Language: `en`)
+> [!IMPORTANT]
+> **Meta WhatsApp Manager Update Required:** Ensure the `pg_payment_receipt_pdf` template body in Meta WhatsApp Manager includes `{{8}}` for **Next Payment Date** (`dd/MM/yyyy`).
+- **Body Parameters:**
+  - `{{1}}`: Guest Full Name
+  - `{{2}}`: PG Property Name
+  - `{{3}}`: Floor / Room / Bed label
+  - `{{4}}`: Invoice Number (e.g., `INV-007`)
+  - `{{5}}`: Amount Paid (formatted, e.g., `10,145.00`)
+  - `{{6}}`: Payment Date (`dd/MM/yyyy`)
+  - `{{7}}`: Public Receipt PDF URL (`/invoices/{id}/pdf?token=...`)
+  - `{{8}}`: Next Payment Date (`dd/MM/yyyy` from `Stay.NextDueDate` or `Invoice.DueDate`, fallback `N/A`)

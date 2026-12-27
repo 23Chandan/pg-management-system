@@ -188,6 +188,33 @@
                                                     <label for="upiQrFileInput" class="form-label small fw-semibold">Upload UPI QR Code (PNG/JPEG/WebP, max 5 MB)</label>
                                                     <input type="file" id="upiQrFileInput" class="form-control" accept="image/png,image/jpeg,image/webp" />
                                                     <div id="upiQrFileError" class="text-danger small mt-1 d-none"></div>
+                                                    <% if (Array.isArray(properties) && properties.length > 1) { %>
+                                                        <div class="mt-2 p-2 rounded border" style="background: var(--bg-surface);">
+                                                            <div class="small fw-semibold mb-1">Apply uploaded QR code to:</div>
+                                                            <div class="d-flex flex-wrap gap-3 small mb-2">
+                                                                <div class="form-check mb-0">
+                                                                    <input class="form-check-input" type="radio" name="qrApplyScope" id="qrScopeCurrent" value="current" checked />
+                                                                    <label class="form-check-label" for="qrScopeCurrent">This PG only</label>
+                                                                </div>
+                                                                <div class="form-check mb-0">
+                                                                    <input class="form-check-input" type="radio" name="qrApplyScope" id="qrScopeAll" value="all" />
+                                                                    <label class="form-check-label" for="qrScopeAll">All Properties (<%= properties.length %>)</label>
+                                                                </div>
+                                                                <div class="form-check mb-0">
+                                                                    <input class="form-check-input" type="radio" name="qrApplyScope" id="qrScopeSelected" value="selected" />
+                                                                    <label class="form-check-label" for="qrScopeSelected">Select specific PGs</label>
+                                                                </div>
+                                                            </div>
+                                                            <div id="qrTargetPropertiesBox" class="d-none d-flex flex-wrap gap-2">
+                                                                <% properties.forEach(p => { %>
+                                                                    <div class="form-check form-check-inline small m-0">
+                                                                        <input class="form-check-input" type="checkbox" name="qrTargetPropertyIds" id="qrTargetProp_<%= p.id %>" value="<%= p.id %>" <%= Number(p.id) === Number(selectedPropertyId) ? 'checked' : '' %> />
+                                                                        <label class="form-check-label" for="qrTargetProp_<%= p.id %>"><%= p.name %></label>
+                                                                    </div>
+                                                                <% }) %>
+                                                            </div>
+                                                        </div>
+                                                    <% } %>
                                                 </div>
                                             <% } %>
                                         </div>
@@ -286,6 +313,16 @@
     const emptyState = document.getElementById('upiQrEmptyState');
     const errorEl = document.getElementById('upiQrFileError');
     const form = document.getElementById('paymentRulesForm');
+    const qrScopeRadios = document.querySelectorAll('input[name="qrApplyScope"]');
+    const qrTargetBox = document.getElementById('qrTargetPropertiesBox');
+
+    if (qrScopeRadios.length && qrTargetBox) {
+        qrScopeRadios.forEach((radio) => {
+            radio.addEventListener('change', () => {
+                qrTargetBox.classList.toggle('d-none', radio.value !== 'selected' || !radio.checked);
+            });
+        });
+    }
 
     if (fileInput) {
         fileInput.addEventListener('change', function () {

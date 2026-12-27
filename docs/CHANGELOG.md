@@ -1,5 +1,31 @@
 # Changelog
 
+## [Guest Profile Details Streamlining & Total Paid Till Date History] - 2026-12-27
+### Added & Updated
+- **Guest Profile Details (`frontend/views/shared/guest-details.ejs`):**
+  - Simplified `Personal Details` card to display only `Full Name` and `Phone` (removed `Email`, `Date of Birth`, `Gender`, `Occupation / College`, and `Permanent Address`).
+  - Simplified top-right header action bar to keep only the red `Check-Out` button (removed `Resend WhatsApp`, `Open wa.me`, `Generate Bill`, and invoice action shortcuts).
+  - Moved clickable `Total Paid Till Date` card into the top KPI row (`col-lg` 5-column desktop / 2x2 + full-width mobile) and removed the `Invoices & Payments` table.
+  - Updated `#paidHistoryModal` to show 3 columns (`Month`, `Payment Date`, `Amount Paid`) sorted most recent first for `Paid` invoices.
+
+## [10-Item UI/Backend Polish, Change Password, Structured Address, Multi-PG QR & Receipt Next Due Date] - 2026-12-27
+### Added & Updated
+- **SuperAdmin Dropdown & Password Change (`AuthController.cs`, `authRoutes.js`, `layout.ejs`, `layout-footer.ejs`):**
+  - Added `POST /api/auth/change-password` and BFF `POST /change-password` with `#changePasswordModal` for authenticated users.
+  - Removed `Quick Register Guest` and `Public PG Directory` from the `SuperAdmin` profile dropdown.
+- **Create / Edit Property Form (`property-setup-form.ejs`, `propertySetupRoutes.js`):**
+  - Replaced Google Maps search, OSM fallback, `Latitude`, and `Longitude` with 4 structured fields (`Street`, `City`, `State`, `Pincode`) formatted cleanly as `Street, City, State - Pincode`.
+- **Property QR & Payment Rules (`owner/dashboard.ejs`, `payment-rules-section.ejs`, `opsRoutes.js`, `property-layout.ejs`):**
+  - Removed default `QR: <propertyCode>` display on property cards when no UPI QR is uploaded; added multi-PG QR scope (`This PG only`, `All Properties`, or `Select specific PGs`) in Rules & Payment Settings.
+  - Removed `Edit Property & Amenities` and `All Properties` buttons from `property-layout.ejs` header.
+- **Self-Registration & Mobile Guest Cards (`onboard-guest.ejs`, `owner/dashboard.ejs`):**
+  - Renamed `Cash (Pay at PG Desk)` to `Cash/UPI`, removed the `KYC Details Saved — Complete Payment to Activate` card + `Pay via Cashfree` / `Refresh Status` buttons, and fixed mobile `Unassigned` badge overflow.
+- **Payment Approval Queue (`community-section.ejs`):**
+  - Replaced wide approval tables with compact mobile-first cards (`Guest Name`, `Mobile Number`, `Room Number`, `Cash/UPI`, `Reject`, `Approve`) and added a `Show QR` modal for the active PG's uploaded UPI QR.
+- **WhatsApp Receipt & Room Label (`WhatsAppNotificationService.cs`, `InvoiceReceiptService.cs`, `GuestOnboardingService.cs`, `WHATSAPP_TEMPLATES.md`):**
+  - Added `{{8}}` (`Next Payment Date` in `dd/MM/yyyy`) to `pg_payment_receipt_pdf` and documented the Meta WhatsApp Manager template update reminder in `WHATSAPP_TEMPLATES.md`.
+  - Fixed `FormatRoomBedLabel` and `BuildWhatsappReceiptUrl` so `"Room Room 201"` / `"Room Hall 1"` no longer double-prefix `"Room "`.
+
 ## [Suppress Gateway Link on Online Self-Registration & Fix Currency Prefix] - 2026-12-27
 ### Fixed
 - **Self-Registration Online Flow (`GuestOnboardingService.cs`):** Suppressed `pg_gateway_payment_link` WhatsApp dispatch when `PaymentMode == "Online"` (Cashfree), redirecting straight to Cashfree while keeping Direct UPI instructions (`!allowCashfreeSelf`) and automatic `pg_payment_receipt_pdf` after verified payment.

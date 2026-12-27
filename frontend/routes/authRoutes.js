@@ -243,4 +243,38 @@ router.get('/payments/cashfree-link/return', async (req, res) => {
     }
 });
 
+router.post('/change-password', requireAuth, async (req, res) => {
+    const returnTo = String(req.body.returnTo || '').trim() || getDashboardPathForRole(req.user.role);
+    const currentPassword = String(req.body.currentPassword || '');
+    const newPassword = String(req.body.newPassword || '');
+    const confirmPassword = String(req.body.confirmPassword || '');
+
+    if (!currentPassword || !newPassword) {
+        setFlash(res, 'danger', 'Current password and new password are required.');
+        return res.redirect(returnTo);
+    }
+    if (newPassword.trim().length < 6) {
+        setFlash(res, 'danger', 'New password must be at least 6 characters.');
+        return res.redirect(returnTo);
+    }
+    if (confirmPassword && newPassword !== confirmPassword) {
+        setFlash(res, 'danger', 'New password and confirmation do not match.');
+        return res.redirect(returnTo);
+    }
+
+    try {
+        const api = createApiClient(req.authToken);
+        await api.post('/api/auth/change-password', {
+            currentPassword,
+            newPassword: newPassword.trim()
+        });
+        setFlash(res, 'success', 'Password updated successfully.');
+        return res.redirect(returnTo);
+    } catch (err) {
+        if (handleApiUnauthorized(err, req, res)) return;
+        setFlash(res, 'danger', extractApiError(err, 'Unable to update password.'));
+        return res.redirect(returnTo);
+    }
+});
+
 module.exports = router;

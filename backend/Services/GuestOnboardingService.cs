@@ -2068,13 +2068,22 @@ public class GuestOnboardingService : IGuestOnboardingService
     {
         var r = roomNumber?.Trim();
         var b = bedLabel?.Trim();
-        if (!string.IsNullOrWhiteSpace(r) && !string.IsNullOrWhiteSpace(b))
+        var roomLabel = string.IsNullOrWhiteSpace(r)
+            ? null
+            : (r.StartsWith("Room ", StringComparison.OrdinalIgnoreCase) ||
+               r.StartsWith("Hall ", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("Room", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("Hall", StringComparison.OrdinalIgnoreCase))
+                ? r
+                : $"Room {r}";
+
+        if (!string.IsNullOrWhiteSpace(roomLabel) && !string.IsNullOrWhiteSpace(b))
         {
-            return $"Room {r} - Bed {b}";
+            return $"{roomLabel} - Bed {b}";
         }
-        if (!string.IsNullOrWhiteSpace(r))
+        if (!string.IsNullOrWhiteSpace(roomLabel))
         {
-            return $"Room {r}";
+            return roomLabel;
         }
         if (!string.IsNullOrWhiteSpace(b))
         {
