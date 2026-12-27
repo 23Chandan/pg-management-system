@@ -17,8 +17,9 @@
     const currentTab = typeof activeTab !== 'undefined' && activeTab ? activeTab : 'overview';
     const propList = typeof properties !== 'undefined' && Array.isArray(properties) ? properties : [];
     const currentFilters = typeof filters !== 'undefined' && filters ? filters : {};
-    const pendingCount = (typeof pendingApprovals !== 'undefined' && Array.isArray(pendingApprovals) ? pendingApprovals.length : 0)
-        + (typeof pendingVerifications !== 'undefined' && Array.isArray(pendingVerifications) ? pendingVerifications.length : 0);
+    const pendingCount = typeof pendingApprovals !== 'undefined' && Array.isArray(pendingApprovals)
+        ? pendingApprovals.length
+        : 0;
 
     let navGroups = [];
     if (role === 'SuperAdmin') {

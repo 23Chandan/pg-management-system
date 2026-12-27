@@ -1202,6 +1202,7 @@ public class InvoicesController : ControllerBase
         var opQuery = _db.OnboardingPayments
             .AsNoTracking()
             .Where(op => op.PaymentStatus == OnboardingPaymentStatus.Pending &&
+                         op.VerificationStatus != "Superseded" &&
                          (op.VerificationStatus == "ScreenshotReceived" ||
                           op.VerificationStatus == "AwaitingCashApproval" ||
                           op.PaymentMode == OnboardingPaymentMode.Cash));
@@ -1242,9 +1243,11 @@ public class InvoicesController : ControllerBase
             var url = op.HasDb
                 ? $"/api/payments/{op.Id}/screenshot?sourceType=OnboardingPayment"
                 : op.ScreenshotImageUrl;
-            var methodLabel = op.PaymentMode == OnboardingPaymentMode.Cash || string.Equals(op.PaymentMethod, "Cash", StringComparison.OrdinalIgnoreCase)
-                ? "Cash"
-                : (string.IsNullOrWhiteSpace(op.PaymentMethod) ? "DirectUpi" : op.PaymentMethod);
+            var methodLabel = (op.HasDb || string.Equals(op.VerificationStatus, "ScreenshotReceived", StringComparison.OrdinalIgnoreCase))
+                ? "DirectUpi"
+                : (op.PaymentMode == OnboardingPaymentMode.Cash || string.Equals(op.PaymentMethod, "Cash", StringComparison.OrdinalIgnoreCase)
+                    ? "Cash"
+                    : (string.IsNullOrWhiteSpace(op.PaymentMethod) ? "DirectUpi" : op.PaymentMethod));
             result.Add(new PendingPaymentApprovalDto(
                 op.Id,
                 op.PropertyId,
@@ -1268,7 +1271,28 @@ public class InvoicesController : ControllerBase
                 methodLabel));
         }
 
-        return Ok(result.OrderByDescending(r => r.PaidAt).ToList());
+        static string Last10(string? phone)
+        {
+            var digits = new string((phone ?? string.Empty).Where(char.IsDigit).ToArray());
+            return digits.Length > 10 ? digits[^10..] : digits;
+        }
+
+        var deduplicated = result
+            .OrderByDescending(r => r.HasDbScreenshot || string.Equals(r.VerificationStatus, "ScreenshotReceived", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(r => r.PaidAt)
+            .ThenByDescending(r => r.Id)
+            .GroupBy(r => new
+            {
+                r.PropertyId,
+                Phone = Last10(r.GuestPhone),
+                Room = (r.RoomNumber ?? "-").Trim().ToLowerInvariant(),
+                Bed = (r.BedLabel ?? "Unassigned").Trim().ToLowerInvariant()
+            })
+            .Select(g => g.First())
+            .OrderByDescending(r => r.PaidAt)
+            .ToList();
+
+        return Ok(deduplicated);
     }
 
     [HttpPost("payments/{paymentId:int}/approve")]

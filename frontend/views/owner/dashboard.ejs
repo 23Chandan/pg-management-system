@@ -570,7 +570,7 @@
                                 <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                                     <div class="min-w-0 flex-grow-1">
                                         <div class="fw-bold text-truncate"><%= g.fullName %></div>
-                                        <div class="small text-muted text-truncate"><%= g.phone %><%= g.email ? ` · ${g.email}` : '' %></div>
+                                        <div class="small text-muted text-truncate"><%= g.phone || '—' %></div>
                                     </div>
                                     <span class="status-pill flex-shrink-0 <%= g.activeStay ? 'pill-Occupied' : 'pill-Maintenance' %>">
                                         <%= g.activeStay ? g.activeStay.bedLabel : 'Unassigned' %>
@@ -611,7 +611,7 @@
                                     data-guest-phone="<%= String(g.phone || '').replace(/\D/g, '') %>"
                                     data-guest-floor="<%= stayFloor.toLowerCase() %>">
                                     <td class="fw-semibold"><%= g.fullName %></td>
-                                    <td><%= g.email || 'Not provided' %><div class="text-muted"><%= g.phone %></div></td>
+                                    <td class="font-monospace"><%= g.phone || '—' %></td>
                                     <td>
                                         <%= g.activeStay ? `${g.activeStay.propertyName} · ${g.activeStay.bedLabel}` : 'Not checked in' %>
                                         <% if (g.activeStay && g.activeStay.expectedCheckoutDate) { %>
