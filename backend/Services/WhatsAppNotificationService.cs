@@ -59,7 +59,8 @@ public interface IWhatsAppNotificationService
         decimal amount,
         string? cashfreePaymentLink,
         string? publicBaseUrl = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool forceDirectUpi = false);
 
     Task<(byte[] Bytes, string ContentType)?> DownloadMediaAsync(
         string mediaId,
@@ -700,7 +701,8 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
         decimal amount,
         string? cashfreePaymentLink,
         string? publicBaseUrl = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool forceDirectUpi = false)
     {
         var opts = CurrentOptions;
         var normalizedPhone = NormalizePhoneNumber(guestPhone, opts.DefaultCountryCode);
@@ -724,7 +726,7 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             ? $"{policyLabel}: {settings.DepositPolicyNote.Trim()}"
             : $"{policyLabel}";
 
-        var useCashfree = settings?.EnableCashfree ?? true;
+        var useCashfree = !forceDirectUpi && (settings?.EnableCashfree ?? true);
         string waMessage;
         string templateName;
         IReadOnlyList<string> bodyParams;
