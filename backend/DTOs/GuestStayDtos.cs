@@ -113,7 +113,8 @@ public record GuestStayDto(
     string? WhatsAppWarningMessage = null,
     string? Gender = null,
     bool HasAadhaarFront = false,
-    bool HasAadhaarBack = false);
+    bool HasAadhaarBack = false,
+    DateOnly? NextDueDate = null);
 
 public record GuestListItemDto(
     int Id,
