@@ -184,7 +184,10 @@ public static class DomainMappers
             stay.IdProofFileKey,
             Gender: stay.Gender,
             HasAadhaarFront: stay.AadhaarFrontImageData is { Length: > 0 },
-            HasAadhaarBack: stay.AadhaarBackImageData is { Length: > 0 });
+            HasAadhaarBack: stay.AadhaarBackImageData is { Length: > 0 },
+            NextDueDate: (stay.IsActive && stay.StayStatus != GuestStayStatus.CheckedOut && !stay.CheckOutDate.HasValue)
+                ? stay.NextDueDate
+                : null);
 
     public static readonly System.Linq.Expressions.Expression<Func<PaymentTransaction, PaymentTransactionDto>> PaymentTransactionProjection =
         tx => new PaymentTransactionDto(

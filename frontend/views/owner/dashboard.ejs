@@ -576,8 +576,21 @@
                                         <%= g.activeStay ? g.activeStay.bedLabel : 'Unassigned' %>
                                     </span>
                                 </div>
-                                <% if (g.activeStay) { %>
-                                    <div class="small text-muted mb-2"><%= g.activeStay.propertyName %> · Rent &#8377;<%= Number(g.activeStay.agreedMonthlyRent).toFixed(0) %>/mo</div>
+                                <% if (g.activeStay) {
+                                    let nextDueLabel = '—';
+                                    if (g.activeStay.nextDueDate) {
+                                        const nd = new Date(`${g.activeStay.nextDueDate}T00:00:00`);
+                                        if (!Number.isNaN(nd.getTime())) {
+                                            nextDueLabel = nd.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+                                        }
+                                    }
+                                %>
+                                    <div class="small text-muted mb-2 d-flex flex-wrap gap-x-2 gap-1">
+                                        <span><%= g.activeStay.propertyName %> · Rent &#8377;<%= Number(g.activeStay.agreedMonthlyRent).toFixed(0) %>/mo</span>
+                                        <% if (g.activeStay.nextDueDate) { %>
+                                            <span>· Next Due: <strong><%= nextDueLabel %></strong></span>
+                                        <% } %>
+                                    </div>
                                 <% } %>
                                 <div class="d-flex gap-2">
                                     <a href="/owner/guests/<%= g.id %>" class="btn btn-primary btn-sm flex-fill">Profile</a>
@@ -598,10 +611,17 @@
                 </div>
                 <div class="table-responsive d-none d-md-block">
                     <table class="table table-hover align-middle mb-0 small">
-                        <thead class="table-light"><tr><th>Name</th><th>Contact</th><th>Current Bed</th><th>Monthly Rent</th><th class="text-end">Action</th></tr></thead>
+                        <thead class="table-light"><tr><th>Name</th><th>Contact</th><th>Current Bed</th><th>Monthly Rent</th><th>Next Due Date</th><th class="text-end">Action</th></tr></thead>
                         <tbody>
                             <% guests.forEach(g => {
                                 const stayFloor = g.activeStay ? String(g.activeStay.floor ?? g.activeStay.roomNumber ?? '') : '';
+                                let nextDueDesk = '—';
+                                if (g.activeStay && g.activeStay.nextDueDate) {
+                                    const nd = new Date(`${g.activeStay.nextDueDate}T00:00:00`);
+                                    if (!Number.isNaN(nd.getTime())) {
+                                        nextDueDesk = nd.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+                                    }
+                                }
                             %>
                                 <tr class="guest-filter-item"
                                     style="cursor: pointer;"
@@ -619,6 +639,7 @@
                                         <% } %>
                                     </td>
                                     <td><%= g.activeStay ? `INR ${Number(g.activeStay.agreedMonthlyRent).toFixed(2)}` : '-' %></td>
+                                    <td class="text-nowrap"><%= nextDueDesk %></td>
                                     <td class="text-end text-nowrap">
                                         <a href="/owner/guests/<%= g.id %>" class="btn btn-primary btn-sm">Profile</a>
                                         <button type="button" class="btn btn-outline-primary btn-sm" data-guest-drawer-btn data-guest-id="<%= g.id %>">Details</button>

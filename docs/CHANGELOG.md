@@ -1,5 +1,10 @@
 # Changelog
 
+## [Next Due Date Column in Registered Guests] - 2026-12-27
+### Added & Updated
+- **Guest Stay DTO (`GuestStayDtos.cs`, `DomainMappers.cs`):** Exposed `NextDueDate` on `GuestStayDto` for active non-checked-out stays.
+- **Registered Guests (`frontend/views/owner/dashboard.ejs`):** Added `Next Due Date` column after `Monthly Rent` in the desktop table and `Next Due: <DD MMM YYYY>` in mobile guest cards.
+
 ## [Auto-Supersede Stale Duplicate Pending Approvals on Approval] - 2026-12-27
 ### Fixed
 - **Sibling Pending Record Cleanup (`PaymentsController.cs`, `OnboardingPaymentsController.cs`):** When an `OnboardingPayment` is approved via `VerifyScreenshot` or `MarkCashPaid`, all other `Pending` `OnboardingPayment` rows for the same `PropertyId` + normalized last-10-digit phone / `GuestStayId` / `GuestUserId` are automatically marked `VerificationStatus = "Superseded"`.
