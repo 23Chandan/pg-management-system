@@ -2,22 +2,44 @@
     const rawPayList = Array.isArray(onboardingPayments) ? onboardingPayments : [];
     const payList = rawPayList.filter(p => p.paymentStatus === 'Paid');
     const paidCount = payList.length;
-    const paidTotal = payList.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const onboardingTotal = payList.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const invListAll = Array.isArray(invoices) ? invoices : [];
+    const invPaidTotal = invListAll.reduce((s, i) => s + Number(i.amountPaid || 0), 0);
+    const acCollected = invListAll.reduce((s, i) => {
+        const paid = Number(i.amountPaid || 0);
+        const tot = Number(i.totalAmount || 0);
+        const elec = Number(i.electricityCharges || 0);
+        return (paid > 0 && tot > 0 && elec > 0) ? s + (paid * (elec / tot)) : s;
+    }, 0);
+    const totalCollected = onboardingTotal + invPaidTotal;
+    const rentCollected = Math.max(0, totalCollected - acCollected);
     const pendingOnlineCount = 0;
     const formatType = (t) => t === 'AdvanceBooking' ? 'Advance Booking' : 'Registration';
 %>
 
 <div class="row g-3 mb-4">
-    <div class="col-6">
+    <div class="col-6 col-lg-3">
         <div class="kpi-card">
             <div class="kpi-label">Completed Payments</div>
             <div class="kpi-value"><%= paidCount %></div>
         </div>
     </div>
-    <div class="col-6">
+    <div class="col-6 col-lg-3">
+        <div class="kpi-card">
+            <div class="kpi-label text-primary">Rent Collected</div>
+            <div class="kpi-value text-primary">INR <%= rentCollected.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="kpi-card">
+            <div class="kpi-label text-warning-emphasis">AC Electricity Collected</div>
+            <div class="kpi-value text-warning-emphasis">INR <%= acCollected.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
         <div class="kpi-card">
             <div class="kpi-label text-success">Total Collected</div>
-            <div class="kpi-value text-success">INR <%= paidTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+            <div class="kpi-value text-success">INR <%= totalCollected.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
         </div>
     </div>
 </div>

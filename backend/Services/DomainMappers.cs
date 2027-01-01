@@ -272,7 +272,8 @@ public static class DomainMappers
             invoice.CashfreePaymentSessionId,
             invoice.LastReminderSentAt,
             invoice.DueDate.AddDays(-2),
-            invoice.Stay?.CheckInDate);
+            invoice.Stay?.CheckInDate,
+            invoice.AcBillBreakdown);
     }
 
     public static CommunicationLogDto ToCommunicationLogDto(

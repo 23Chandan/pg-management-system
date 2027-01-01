@@ -88,7 +88,8 @@ public partial class InvoicePdfService : IInvoicePdfService
             : (isPaid ? "Paid" : "Pending");
 
         var displayTotal = isPaid ? invoice.TotalAmount : Math.Max(0m, invoice.TotalAmount - invoice.AmountPaid);
-        var extrasAndLateFee = Math.Round(invoice.ElectricityCharges + invoice.LateFee, 2, MidpointRounding.AwayFromZero);
+        var acElectricity = Math.Round(invoice.ElectricityCharges, 2, MidpointRounding.AwayFromZero);
+        var lateFee = Math.Round(invoice.LateFee, 2, MidpointRounding.AwayFromZero);
         var securityDeposit = Math.Round(invoice.OtherCharges, 2, MidpointRounding.AwayFromZero);
         var baseRent = Math.Round(invoice.BaseRent, 2, MidpointRounding.AwayFromZero);
         var discount = Math.Round(invoice.Discount, 2, MidpointRounding.AwayFromZero);
@@ -225,14 +226,27 @@ public partial class InvoicePdfService : IInvoicePdfService
                             {
                                 AddAmountRow(lines, "Monthly Rent", $"INR {baseRent:N2}");
 
+                                if (acElectricity > 0m)
+                                {
+                                    AddAmountRow(lines, "AC Electricity Bill", $"INR {acElectricity:N2}");
+                                    if (!string.IsNullOrWhiteSpace(invoice.AcBillBreakdown))
+                                    {
+                                        lines.Item()
+                                            .PaddingBottom(3)
+                                            .Text(invoice.AcBillBreakdown)
+                                            .FontSize(6.5f)
+                                            .FontColor(MutedText);
+                                    }
+                                }
+
                                 if (securityDeposit > 0m)
                                 {
                                     AddAmountRow(lines, "Security Deposit", $"INR {securityDeposit:N2}");
                                 }
 
-                                if (extrasAndLateFee > 0m)
+                                if (lateFee > 0m)
                                 {
-                                    AddAmountRow(lines, "Extras / Late Fee", $"INR {extrasAndLateFee:N2}");
+                                    AddAmountRow(lines, "Late Fee", $"INR {lateFee:N2}");
                                 }
 
                                 if (discount > 0m)

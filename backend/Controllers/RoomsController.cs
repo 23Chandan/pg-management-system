@@ -130,7 +130,9 @@ public class RoomsController : ControllerBase
                 unit.HasBalcony,
                 minRent,
                 maxRent,
-                unit.HasCommonBathroom));
+                unit.HasCommonBathroom,
+                unit.HasAcMeter,
+                unit.LastAcMeterReading));
         }
 
         var totalBeds = unitDtos.Sum(r => r.TotalBeds);
@@ -277,7 +279,10 @@ public class RoomsController : ControllerBase
             request.IsAc,
             request.HasAttachedBathroom,
             request.HasBalcony,
-            request.SecurityDeposit);
+            request.SecurityDeposit,
+            request.HasCommonBathroom,
+            request.HasAcMeter,
+            request.LastAcMeterReading);
 
         var result = await _setupService.CreateUnitAsync(floor.Id, upsertReq, ct);
         if (!result.Success)
@@ -338,7 +343,10 @@ public class RoomsController : ControllerBase
             request.IsAc,
             request.HasAttachedBathroom,
             request.HasBalcony,
-            request.SecurityDeposit);
+            request.SecurityDeposit,
+            request.HasCommonBathroom,
+            request.HasAcMeter ?? existing.HasAcMeter,
+            request.LastAcMeterReading);
 
         var result = await _setupService.UpdateUnitAsync(id, upsertReq, ct);
         if (!result.Success)

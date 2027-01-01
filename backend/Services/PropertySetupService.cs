@@ -610,7 +610,9 @@ public class PropertySetupService : IPropertySetupService
             HasAttachedBathroom = request.HasAttachedBathroom,
             HasCommonBathroom = !request.HasAttachedBathroom && request.HasCommonBathroom,
             HasBalcony = request.HasBalcony,
-            SecurityDeposit = request.SecurityDeposit
+            SecurityDeposit = request.SecurityDeposit,
+            HasAcMeter = request.HasAcMeter,
+            LastAcMeterReading = Math.Max(0m, request.LastAcMeterReading ?? 0m)
         };
 
         _db.Units.Add(unit);
@@ -724,7 +726,9 @@ public class PropertySetupService : IPropertySetupService
                 HasAttachedBathroom = request.HasAttachedBathroom,
             HasCommonBathroom = !request.HasAttachedBathroom && request.HasCommonBathroom,
                 HasBalcony = request.HasBalcony,
-                SecurityDeposit = request.SecurityDeposit
+                SecurityDeposit = request.SecurityDeposit,
+                HasAcMeter = request.HasAcMeter,
+                LastAcMeterReading = 0m
             };
             _db.Units.Add(unit);
             createdUnits.Add(unit);
@@ -847,6 +851,11 @@ public class PropertySetupService : IPropertySetupService
         unit.HasAttachedBathroom = request.HasAttachedBathroom;
         unit.HasCommonBathroom = !request.HasAttachedBathroom && request.HasCommonBathroom;
         unit.HasBalcony = request.HasBalcony;
+        unit.HasAcMeter = request.HasAcMeter;
+        if (request.LastAcMeterReading.HasValue && request.LastAcMeterReading.Value >= 0m)
+        {
+            unit.LastAcMeterReading = decimal.Round(request.LastAcMeterReading.Value, 2, MidpointRounding.AwayFromZero);
+        }
         if (request.SecurityDeposit.HasValue)
         {
             unit.SecurityDeposit = request.SecurityDeposit;
@@ -1243,6 +1252,8 @@ public class PropertySetupService : IPropertySetupService
             unit.HasAttachedBathroom,
             unit.HasBalcony,
             bedDtos,
-            unit.HasCommonBathroom);
+            unit.HasCommonBathroom,
+            unit.HasAcMeter,
+            unit.LastAcMeterReading);
     }
 }

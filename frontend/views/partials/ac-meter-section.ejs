@@ -1,0 +1,149 @@
+<%
+    const meterRooms = Array.isArray(acMeterRooms) ? acMeterRooms : [];
+    const meterHistory = Array.isArray(acMeterReadings) ? acMeterReadings : [];
+    const todayStr = new Date().toISOString().slice(0, 10);
+%>
+
+<div class="pro-card p-3 p-md-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 pb-3 mb-4 border-bottom">
+        <div>
+            <h5 class="fw-bold mb-1">
+                <i class="bi bi-lightning-charge text-warning me-2"></i>AC Meter Readings
+            </h5>
+            <div class="text-muted small">
+                Capture AC sub-meter readings for Check-In, Check-Out, or Monthly Billing. Consumed units split day-wise pro-rata among active guests in that room on their next invoice (empty beds are never charged).
+            </div>
+        </div>
+        <a href="<%= (typeof basePath !== 'undefined' && basePath) ? basePath : '/owner' %>?tab=payment-rules<%= selectedPropertyId ? '&propertyId=' + selectedPropertyId : '' %>" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-sliders2 me-1"></i>Configure AC Rate
+        </a>
+    </div>
+
+    <% if (meterRooms.length === 0) { %>
+        <div class="alert alert-info mb-0">
+            <i class="bi bi-info-circle me-2"></i>
+            No rooms have <strong>Has Separate AC Sub-Meter</strong> enabled yet. Enable it in <strong>Properties &amp; Rooms → Edit Room</strong>.
+        </div>
+    <% } else { %>
+        <div class="row g-3 mb-4">
+            <% meterRooms.forEach(function(r) { %>
+                <div class="col-12 col-lg-6">
+                    <form method="POST" action="/ops/ac-meters/readings" class="border rounded-3 p-3 bg-body-tertiary h-100 ac-meter-card" data-last-reading="<%= Number(r.lastAcMeterReading || 0) %>" data-rate="<%= Number(r.acElectricityRatePerUnit || 0) %>">
+                        <input type="hidden" name="roomId" value="<%= r.roomId %>" />
+                        <input type="hidden" name="propertyId" value="<%= r.propertyId %>" />
+
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div>
+                                <div class="fw-bold"><%= r.roomNumber %> <span class="text-muted fw-normal small">· <%= r.floorLabel %></span></div>
+                                <div class="small text-muted"><%= r.propertyName %></div>
+                            </div>
+                            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">
+                                <i class="bi bi-people me-1"></i><%= r.activeGuestsCount %> Active Guest<%= r.activeGuestsCount === 1 ? '' : 's' %>
+                            </span>
+                        </div>
+
+                        <% if (Array.isArray(r.activeGuestNames) && r.activeGuestNames.length > 0) { %>
+                            <div class="small text-muted mb-2">
+                                Occupants: <span class="fw-medium text-body"><%= r.activeGuestNames.join(', ') %></span>
+                            </div>
+                        <% } %>
+
+                        <div class="d-flex flex-wrap gap-3 small mb-3 py-2 px-2 rounded bg-body border">
+                            <div>Last Reading: <strong><%= Number(r.lastAcMeterReading || 0).toFixed(2) %> kWh</strong></div>
+                            <div>Rate: <strong>INR <%= Number(r.acElectricityRatePerUnit || 0).toFixed(2) %>/unit</strong></div>
+                            <% if (r.lastReadingDate) { %>
+                                <div class="text-muted">Prev: <%= r.lastReadingDate %> (<%= r.lastReadingType %>)</div>
+                            <% } %>
+                        </div>
+
+                        <div class="row g-2 mb-2">
+                            <div class="col-6 col-sm-4">
+                                <label class="form-label small fw-semibold mb-1">Reading Type</label>
+                                <select name="readingType" class="form-select form-select-sm" required>
+                                    <option value="MonthlyBilling">Monthly Billing</option>
+                                    <option value="CheckIn">Mid-Month Check-In</option>
+                                    <option value="CheckOut">Mid-Month Check-Out</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-sm-4">
+                                <label class="form-label small fw-semibold mb-1">Reading Date</label>
+                                <input type="date" name="readingDate" class="form-control form-control-sm" value="<%= todayStr %>" required />
+                            </div>
+                            <div class="col-12 col-sm-4">
+                                <label class="form-label small fw-semibold mb-1">Current Reading</label>
+                                <input type="number" step="0.01" min="<%= Number(r.lastAcMeterReading || 0) %>" name="currentReading"
+                                    class="form-control form-control-sm ac-current-input"
+                                    placeholder="<%= Number(r.lastAcMeterReading || 0).toFixed(2) %>" required />
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top mt-2">
+                            <div class="small text-muted ac-calc-preview">
+                                Consumed: <strong class="text-body ac-units-out">0.00</strong> u · Est: <strong class="text-success ac-bill-out">INR 0.00</strong>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-primary fw-semibold">
+                                <i class="bi bi-save me-1"></i>Save Reading
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            <% }); %>
+        </div>
+    <% } %>
+
+    <h6 class="fw-bold mb-2">Recent AC Meter Readings</h6>
+    <% if (meterHistory.length === 0) { %>
+        <div class="text-muted small">No AC meter readings recorded yet.</div>
+    <% } else { %>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Property / Room</th>
+                        <th>Type</th>
+                        <th class="text-end">Prev → Curr</th>
+                        <th class="text-end">Units</th>
+                        <th class="text-end">Rate</th>
+                        <th class="text-end">Total Bill</th>
+                        <th>Recorded By</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% meterHistory.forEach(function(h) { %>
+                        <tr>
+                            <td class="small text-nowrap"><%= h.readingDate %></td>
+                            <td class="small"><span class="fw-semibold"><%= h.roomNumber %></span> <span class="text-muted">· <%= h.propertyName %></span></td>
+                            <td><span class="badge bg-secondary-subtle text-secondary-emphasis"><%= h.readingType %></span></td>
+                            <td class="text-end small"><%= Number(h.previousReading).toFixed(2) %> → <%= Number(h.currentReading).toFixed(2) %></td>
+                            <td class="text-end small fw-semibold"><%= Number(h.consumedUnits).toFixed(2) %></td>
+                            <td class="text-end small">INR <%= Number(h.ratePerUnit).toFixed(2) %></td>
+                            <td class="text-end small fw-bold text-success">INR <%= Number(h.totalBillAmount).toFixed(2) %></td>
+                            <td class="small text-muted"><%= h.recordedByUserName %></td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+    <% } %>
+</div>
+
+<script>
+(function () {
+    document.querySelectorAll('.ac-meter-card').forEach(function (card) {
+        const last = Number(card.getAttribute('data-last-reading') || 0);
+        const rate = Number(card.getAttribute('data-rate') || 0);
+        const input = card.querySelector('.ac-current-input');
+        const unitsEl = card.querySelector('.ac-units-out');
+        const billEl = card.querySelector('.ac-bill-out');
+        if (!input || !unitsEl || !billEl) return;
+        input.addEventListener('input', function () {
+            const val = Number(input.value);
+            const units = Number.isFinite(val) && val > last ? (val - last) : 0;
+            const bill = units * rate;
+            unitsEl.textContent = units.toFixed(2);
+            billEl.textContent = 'INR ' + bill.toFixed(2);
+        });
+    });
+})();
+</script>

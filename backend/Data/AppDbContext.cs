@@ -40,6 +40,7 @@ public class AppDbContext : DbContext
     public DbSet<PropertyExpense> PropertyExpenses => Set<PropertyExpense>();
     public DbSet<StaffSalaryPayment> StaffSalaryPayments => Set<StaffSalaryPayment>();
     public DbSet<ElectricityReading> ElectricityReadings => Set<ElectricityReading>();
+    public DbSet<AcMeterReading> AcMeterReadings => Set<AcMeterReading>();
     public DbSet<MaintenanceComplaint> MaintenanceComplaints => Set<MaintenanceComplaint>();
     public DbSet<FoodMenu> FoodMenus => Set<FoodMenu>();
     public DbSet<PropertyNotice> PropertyNotices => Set<PropertyNotice>();
@@ -70,6 +71,7 @@ public class AppDbContext : DbContext
         ConfigurePropertyExpense(modelBuilder);
         ConfigureStaffSalaryPayment(modelBuilder);
         ConfigureElectricityReading(modelBuilder);
+        ConfigureAcMeterReading(modelBuilder);
         ConfigureMaintenanceComplaint(modelBuilder);
         ConfigureFoodMenu(modelBuilder);
         ConfigurePropertyNotice(modelBuilder);
@@ -107,6 +109,7 @@ public class AppDbContext : DbContext
         ConfigureTenantFilter<PropertyExpense>(modelBuilder);
         ConfigureTenantFilter<StaffSalaryPayment>(modelBuilder);
         ConfigureTenantFilter<ElectricityReading>(modelBuilder);
+        ConfigureTenantFilter<AcMeterReading>(modelBuilder);
         ConfigureTenantFilter<MaintenanceComplaint>(modelBuilder);
         ConfigureTenantFilter<FoodMenu>(modelBuilder);
         ConfigureTenantFilter<PropertyNotice>(modelBuilder);
@@ -336,6 +339,7 @@ public class AppDbContext : DbContext
             entity.Property(u => u.Type).HasConversion<string>().HasMaxLength(16).IsRequired();
             entity.Property(u => u.Name).HasMaxLength(30).IsRequired();
             entity.Property(u => u.SecurityDeposit).HasPrecision(12, 2);
+            entity.Property(u => u.LastAcMeterReading).HasPrecision(12, 2);
 
             entity.HasIndex(u => new { u.PropertyId, u.Name }).IsUnique();
             entity.HasIndex(u => new { u.PgOwnerId, u.PropertyId, u.FloorId });
@@ -488,6 +492,7 @@ public class AppDbContext : DbContext
             entity.Property(i => i.VerificationStatus).HasMaxLength(32);
             entity.Property(i => i.GatewayOrderId).HasMaxLength(150);
             entity.Property(i => i.CashfreePaymentSessionId).HasMaxLength(300);
+            entity.Property(i => i.AcBillBreakdown).HasMaxLength(1000);
 
             entity.HasIndex(i => new { i.StayId, i.BillingMonth }).IsUnique();
             entity.HasIndex(i => i.GatewayOrderId);
@@ -779,6 +784,39 @@ public class AppDbContext : DbContext
         });
     }
 
+    private static void ConfigureAcMeterReading(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AcMeterReading>(entity =>
+        {
+            entity.ToTable("AcMeterReadings");
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.PreviousReading).HasPrecision(12, 2);
+            entity.Property(r => r.CurrentReading).HasPrecision(12, 2);
+            entity.Property(r => r.ConsumedUnits).HasPrecision(12, 2);
+            entity.Property(r => r.RatePerUnit).HasPrecision(12, 2);
+            entity.Property(r => r.TotalBillAmount).HasPrecision(12, 2);
+            entity.Property(r => r.ReadingType).HasMaxLength(32).IsRequired();
+            entity.Property(r => r.RecordedByUserName).HasMaxLength(150).IsRequired();
+
+            entity.HasIndex(r => new { r.PgOwnerId, r.PropertyId, r.RoomId, r.ReadingDate });
+
+            entity.HasOne(r => r.PgOwner)
+                .WithMany()
+                .HasForeignKey(r => r.PgOwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.Property)
+                .WithMany()
+                .HasForeignKey(r => r.PropertyId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.Room)
+                .WithMany(u => u.AcMeterReadings)
+                .HasForeignKey(r => r.RoomId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
     private static void ConfigureMaintenanceComplaint(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<MaintenanceComplaint>(entity =>
@@ -974,6 +1012,7 @@ public class AppDbContext : DbContext
             entity.Property(s => s.BankAccountHolderName).HasMaxLength(150);
             entity.Property(s => s.UpiQrImageUrl).HasMaxLength(1000);
             entity.Property(s => s.UpiQrContentType).HasMaxLength(64);
+            entity.Property(s => s.AcElectricityRatePerUnit).HasPrecision(12, 2);
 
             entity.HasIndex(s => s.PropertyId).IsUnique();
             entity.HasIndex(s => new { s.PgOwnerId, s.PropertyId });

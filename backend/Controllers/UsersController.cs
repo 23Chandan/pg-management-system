@@ -508,7 +508,7 @@ public class UsersController : ControllerBase
                         PropertyId = scopedProperty.Id,
                         GuestId = guest.Id,
                         GuestName = guest.FullName,
-                        RecipientPhone = waResult.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(guest.Phone),
+                        RecipientPhone = WhatsAppLinkHelper.FormatE164(waResult.NormalizedPhone ?? guest.Phone),
                         TemplateName = "pg_guest_welcome_onboarding",
                         ExternalMessageId = waResult.ExternalId,
                         ErrorMessage = waResult.Success ? null : waResult.ErrorMessage,

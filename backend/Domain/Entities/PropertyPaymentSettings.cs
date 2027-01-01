@@ -21,6 +21,7 @@ public class PropertyPaymentSettings : ITenantEntity
     public string? UpiQrImageUrl { get; set; }
     public byte[]? UpiQrImageData { get; set; }
     public string? UpiQrContentType { get; set; }
+    public decimal AcElectricityRatePerUnit { get; set; } = 0m;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     // Navigation properties

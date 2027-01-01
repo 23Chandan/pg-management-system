@@ -22,6 +22,73 @@ namespace PgManagement.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.AcMeterReading", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("ConsumedUnits")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("CurrentReading")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("PgOwnerId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("PreviousReading")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("RatePerUnit")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly>("ReadingDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ReadingType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("RecordedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RecordedByUserName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int>("RoomId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("TotalBillAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("RoomId");
+
+                    b.HasIndex("PgOwnerId", "PropertyId", "RoomId", "ReadingDate");
+
+                    b.ToTable("AcMeterReadings", (string)null);
+                });
+
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.AdvanceBooking", b =>
                 {
                     b.Property<int>("Id")
@@ -1574,6 +1641,10 @@ namespace PgManagement.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("AcElectricityRatePerUnit")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<string>("BankAccountHolderName")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
@@ -1641,6 +1712,10 @@ namespace PgManagement.Api.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AcBillBreakdown")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<decimal>("AmountPaid")
                         .HasPrecision(12, 2)
@@ -1866,6 +1941,9 @@ namespace PgManagement.Api.Migrations
                     b.Property<int>("FloorId")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("HasAcMeter")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("HasAttachedBathroom")
                         .HasColumnType("boolean");
 
@@ -1880,6 +1958,10 @@ namespace PgManagement.Api.Migrations
 
                     b.Property<bool>("IsAc")
                         .HasColumnType("boolean");
+
+                    b.Property<decimal>("LastAcMeterReading")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1991,6 +2073,33 @@ namespace PgManagement.Api.Migrations
                     b.HasIndex("PropertyId");
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("PgManagement.Api.Domain.Entities.AcMeterReading", b =>
+                {
+                    b.HasOne("PgManagement.Api.Domain.Entities.User", "PgOwner")
+                        .WithMany()
+                        .HasForeignKey("PgOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.PgProperty", "Property")
+                        .WithMany()
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PgManagement.Api.Domain.Entities.Unit", "Room")
+                        .WithMany("AcMeterReadings")
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PgOwner");
+
+                    b.Navigation("Property");
+
+                    b.Navigation("Room");
                 });
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.AdvanceBooking", b =>
@@ -2720,6 +2829,8 @@ namespace PgManagement.Api.Migrations
 
             modelBuilder.Entity("PgManagement.Api.Domain.Entities.Unit", b =>
                 {
+                    b.Navigation("AcMeterReadings");
+
                     b.Navigation("Beds");
 
                     b.Navigation("ElectricityReadings");

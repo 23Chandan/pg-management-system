@@ -19,7 +19,9 @@ public record CreateRoomRequest(
     int? BedCount = null,
     Dictionary<string, decimal>? BedRentOverrides = null,
     int? OwnerId = null,
-    bool HasCommonBathroom = false);
+    bool HasCommonBathroom = false,
+    bool HasAcMeter = false,
+    decimal LastAcMeterReading = 0m);
 
 public record UpdateRoomRequest(
     [Required, MaxLength(30)] string RoomNumber,
@@ -34,7 +36,9 @@ public record UpdateRoomRequest(
     bool HasBeds = true,
     int? BedCount = null,
     Dictionary<string, decimal>? BedRentOverrides = null,
-    bool HasCommonBathroom = false);
+    bool HasCommonBathroom = false,
+    bool? HasAcMeter = null,
+    decimal? LastAcMeterReading = null);
 
 public record CreateFloorRequest(
     int Level,
@@ -59,7 +63,9 @@ public record UpsertUnitRequest(
     bool HasAttachedBathroom = false,
     bool HasBalcony = false,
     [Range(0, 5000000)] decimal? SecurityDeposit = null,
-    bool HasCommonBathroom = false);
+    bool HasCommonBathroom = false,
+    bool HasAcMeter = false,
+    decimal? LastAcMeterReading = null);
 
 public record BulkCreateUnitsRequest(
     [Required] UnitType Type,
@@ -73,7 +79,8 @@ public record BulkCreateUnitsRequest(
     bool HasAttachedBathroom = false,
     bool HasBalcony = false,
     [Range(0, 5000000)] decimal? SecurityDeposit = null,
-    bool HasCommonBathroom = false);
+    bool HasCommonBathroom = false,
+    bool HasAcMeter = false);
 
 public record DuplicateUnitRequest(
     [MaxLength(30)] string? NewName = null);
@@ -104,7 +111,9 @@ public record UnitDto(
     bool HasAttachedBathroom,
     bool HasBalcony,
     List<BedSetupDto> Beds,
-    bool HasCommonBathroom = false);
+    bool HasCommonBathroom = false,
+    bool HasAcMeter = false,
+    decimal LastAcMeterReading = 0m);
 
 public record FloorDto(
     int Id,
@@ -192,7 +201,9 @@ public record RoomMatrixDto(
     bool HasBalcony = false,
     decimal? MinRent = null,
     decimal? MaxRent = null,
-    bool HasCommonBathroom = false);
+    bool HasCommonBathroom = false,
+    bool HasAcMeter = false,
+    decimal LastAcMeterReading = 0m);
 
 public record OccupancySummaryDto(
     int TotalRooms,

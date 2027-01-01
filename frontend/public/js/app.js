@@ -1432,7 +1432,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const facTags = [sharing, isAc ? 'AC' : 'Non-AC', hasAttachedBath ? 'Attached Bath' : 'Common Bath'].filter(Boolean).join(' · ');
             setDrawerText('bedDetailDrawerLabel', `Bed ${bedLabel}`);
-            setDrawerText('drawerBedSub', `${propertyName} · Room ${roomNumber}`);
+            const cleanRoomNum = String(roomNumber || '').replace(/^room\s+/i, '');
+            setDrawerText('drawerBedSub', `${propertyName} · Room ${cleanRoomNum}`);
             setDrawerText('drawerSharing', facTags);
             setDrawerText('drawerRent', `INR ${Number(baseRent).toLocaleString('en-IN')}`);
             setDrawerText('drawerDeposit', depositRaw !== '' ? `INR ${Number(depositRaw).toLocaleString('en-IN')}` : 'Set per guest');
@@ -1563,10 +1564,11 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             setDrawerText('bedDetailDrawerLabel', guestRecord.fullName);
-            setDrawerText('drawerBedSub', stay ? `${stay.propertyName} · Room ${stay.roomNumber} · ${stay.bedLabel}` : 'Unassigned Guest Account');
+            const cleanStayRoom = stay ? String(stay.roomNumber || '').replace(/^room\s+/i, '') : '';
+            setDrawerText('drawerBedSub', stay ? `${stay.propertyName} · Room ${cleanStayRoom} · ${stay.bedLabel}` : 'Unassigned Guest Account');
 
             if (stay) {
-                const facTags = [`Room ${stay.roomNumber}`, stay.isAc ? 'AC' : 'Non-AC', stay.hasAttachedBathroom ? 'Attached Bath' : 'Common Bath'].join(' · ');
+                const facTags = [`Room ${cleanStayRoom}`, stay.isAc ? 'AC' : 'Non-AC', stay.hasAttachedBathroom ? 'Attached Bath' : 'Common Bath'].join(' · ');
                 setDrawerText('drawerSharing', facTags);
                 setDrawerText('drawerRent', `INR ${Number(stay.agreedMonthlyRent).toLocaleString('en-IN')}`);
                 setDrawerText('drawerDeposit', `INR ${Number(stay.depositPaid).toLocaleString('en-IN')}`);

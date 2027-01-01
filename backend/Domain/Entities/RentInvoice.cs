@@ -27,6 +27,7 @@ public class RentInvoice : ITenantEntity
     public string? GatewayOrderId { get; set; }
     public string? CashfreePaymentSessionId { get; set; }
     public DateTime? LastReminderSentAt { get; set; }
+    public string? AcBillBreakdown { get; set; }
 
     // Navigation properties
     public User PgOwner { get; set; } = null!;

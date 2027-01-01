@@ -19,7 +19,14 @@
                         <div>
                             <span class="badge bg-primary-subtle text-primary mb-2">QR Guest Self-Onboarding</span>
                             <h4 class="fw-bold mb-1"><%= pg.name %></h4>
-                            <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i><%= pg.address %><%= pg.city ? `, ${pg.city}` : '' %></div>
+                            <%
+                                const joinAddr = String(pg.address || '').replace(/Ahemdabad/gi, 'Ahmedabad').replace(/Gujrat/gi, 'Gujarat').trim();
+                                const joinCity = String(pg.city || '').replace(/Ahemdabad/gi, 'Ahmedabad').replace(/Gujrat/gi, 'Gujarat').trim();
+                                const joinLocation = (joinCity && !joinAddr.toLowerCase().includes(joinCity.toLowerCase()))
+                                    ? (joinAddr ? `${joinAddr}, ${joinCity}` : joinCity)
+                                    : joinAddr;
+                            %>
+                            <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i><%= joinLocation %></div>
                         </div>
                         <span class="badge bg-success-subtle text-success"><%= pg.availableBedsCount %> Available</span>
                     </div>
@@ -88,7 +95,7 @@
                                     <option value="">-- Let PG Manager Assign Best Available Bed --</option>
                                     <% (pg.availableBeds || []).forEach(b => { %>
                                         <option value="<%= b.bedId %>">
-                                            Room <%= b.roomNumber %> (<%= b.sharingType %>) · <%= b.bedLabel %> — INR <%= Number(b.baseRent).toLocaleString('en-IN') %>/mo
+                                            Room <%= String(b.roomNumber || '').replace(/^room\s+/i, '') %> (<%= b.sharingType %>) · <%= b.bedLabel %> — INR <%= Number(b.baseRent).toLocaleString('en-IN') %>/mo
                                         </option>
                                     <% }) %>
                                 </select>

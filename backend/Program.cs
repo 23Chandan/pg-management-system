@@ -149,7 +149,6 @@ builder.Services.PostConfigure<WhatsAppOptions>(options =>
         options.PaymentReminderTemplateIncludePortalButton = reminderBtn;
     }
 });
-builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
 builder.Services.Configure<NotificationWorkerOptions>(builder.Configuration.GetSection(NotificationWorkerOptions.SectionName));
 builder.Services.Configure<OnboardingOptions>(builder.Configuration.GetSection(OnboardingOptions.SectionName));
 
@@ -190,7 +189,6 @@ builder.Services.AddScoped<IGuestOnboardingService, GuestOnboardingService>();
 builder.Services.AddScoped<IOnlinePaymentRecorder, OnlinePaymentRecorder>();
 builder.Services.AddScoped<IWhatsAppService, MetaWhatsAppService>();
 builder.Services.AddScoped<IWhatsAppNotificationService, WhatsAppNotificationService>();
-builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 builder.Services.AddScoped<ICommunicationService, CommunicationService>();
 
 builder.Services.AddHostedService<MonthlyBillingHostedService>();

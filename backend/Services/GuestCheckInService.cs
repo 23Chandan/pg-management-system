@@ -346,7 +346,7 @@ public class GuestCheckInService : IGuestCheckInService
                     PropertyId = stay.PropertyId,
                     GuestId = guestUser.Id,
                     GuestName = guestUser.FullName,
-                    RecipientPhone = result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(guestUser.Phone),
+                    RecipientPhone = WhatsAppLinkHelper.FormatE164(result.NormalizedPhone ?? guestUser.Phone),
                     TemplateName = "pg_guest_welcome_onboarding",
                     ExternalMessageId = result.ExternalId,
                     ErrorMessage = result.Success ? null : result.ErrorMessage,

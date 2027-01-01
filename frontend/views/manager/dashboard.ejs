@@ -26,6 +26,13 @@
     </div>
 </div>
 
+<% if (!properties || properties.length === 0) { %>
+    <div class="alert alert-warning d-flex align-items-center gap-2 mb-4">
+        <i class="bi bi-building-exclamation"></i>
+        <span>No properties are assigned to your account yet. Please ask the PG Owner to assign a property.</span>
+    </div>
+<% } %>
+
 <% if (activeTab === 'bedmap') { %>
     <!-- Action-First Manager Operational Strip -->
     <div class="row g-3 mb-4">
@@ -165,7 +172,7 @@
                                 <option value="">No available beds</option>
                             <% } else { %>
                                 <% availableBeds.forEach(b => { %>
-                                    <option value="<%= b.id %>"><%= b.propertyName %> · Room <%= b.roomNumber %> · <%= b.bedLabel %></option>
+                                    <option value="<%= b.id %>"><%= b.propertyName %> · Room <%= String(b.roomNumber || '').replace(/^room\s+/i, '') %> · <%= b.bedLabel %></option>
                                 <% }) %>
                             <% } %>
                         </select>
@@ -210,7 +217,7 @@
                                 <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                                     <div>
                                         <div class="fw-bold"><%= b.guestName %></div>
-                                        <div class="small text-muted"><%= b.guestPhone %> · Room <%= b.roomNumber %> · <%= b.bedLabel %></div>
+                                        <div class="small text-muted"><%= b.guestPhone %> · Room <%= String(b.roomNumber || '').replace(/^room\s+/i, '') %> · <%= b.bedLabel %></div>
                                     </div>
                                     <span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span>
                                 </div>
@@ -245,7 +252,7 @@
                                 <% bookings.forEach(b => { %>
                                     <tr>
                                         <td><strong><%= b.guestName %></strong><div class="text-muted"><%= b.guestPhone %></div></td>
-                                        <td><%= b.bedLabel %><div class="text-muted">Room <%= b.roomNumber %></div></td>
+                                        <td><%= b.bedLabel %><div class="text-muted">Room <%= String(b.roomNumber || '').replace(/^room\s+/i, '') %></div></td>
                                         <td><%= b.expectedCheckInDate %></td>
                                         <td>INR <%= Number(b.tokenAmount).toFixed(2) %><div><span class="status-pill pill-<%= b.paymentStatus %>"><%= b.paymentStatus === 'Paid' ? 'Payment Successful' : b.paymentStatus %></span></div></td>
                                         <td><span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span></td>
@@ -283,7 +290,7 @@
                         <label class="form-label small fw-semibold mb-1">Bed</label>
                         <select name="bedId" class="form-select form-select-sm" required>
                             <% availBeds.forEach(b => { %>
-                                <option value="<%= b.id %>"><%= b.propertyName %> · Room <%= b.roomNumber %> · <%= b.bedLabel %> (INR <%= b.baseRent %>)</option>
+                                <option value="<%= b.id %>"><%= b.propertyName %> · Room <%= String(b.roomNumber || '').replace(/^room\s+/i, '') %> · <%= b.bedLabel %> (INR <%= b.baseRent %>)</option>
                             <% }) %>
                         </select>
                     </div>
@@ -490,6 +497,8 @@
     <%- include('../partials/operations-section', { basePath: '/manager' }) %>
 <% } else if (activeTab === 'community') { %>
     <%- include('../partials/community-section', { basePath: '/manager' }) %>
+<% } else if (activeTab === 'ac-meters') { %>
+    <%- include('../partials/ac-meter-section', { basePath: '/manager' }) %>
 <% } else if (activeTab === 'payment-rules') { %>
     <%- include('../partials/payment-rules-section', { basePath: '/manager' }) %>
 <% } else if (activeTab === 'communications') { %>

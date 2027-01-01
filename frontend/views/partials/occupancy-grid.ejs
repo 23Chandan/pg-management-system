@@ -55,7 +55,7 @@
                         aria-controls="<%= collapseId %>"
                         style="cursor: pointer;">
                         <div>
-                            <span class="fw-bold"><%= room.unitType === 'Hall' ? room.roomNumber : `Room ${room.roomNumber}` %></span>
+                            <span class="fw-bold"><%= room.unitType === 'Hall' ? room.roomNumber : `Room ${String(room.roomNumber || '').replace(/^room\s+/i, '')}` %></span>
                             <% if (room.unitType === 'Hall') { %><span class="badge bg-info-subtle text-info-emphasis ms-1">Hall</span><% } %>
                             <span class="badge bg-secondary-subtle text-body border ms-1"><%= room.floorLabel || `Floor ${room.floor}` %></span>
                             <span class="badge bg-secondary-subtle text-body border ms-1"><%= room.sharingType %></span>

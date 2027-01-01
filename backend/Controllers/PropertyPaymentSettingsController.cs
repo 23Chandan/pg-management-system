@@ -124,6 +124,14 @@ public class PropertyPaymentSettingsController : ControllerBase
         {
             settings.UpiQrImageUrl = request.UpiQrImageUrl.Trim();
         }
+        if (request.AcElectricityRatePerUnit.HasValue)
+        {
+            if (request.AcElectricityRatePerUnit.Value < 0m)
+            {
+                return BadRequest(new { message = "AC electricity rate per unit cannot be negative." });
+            }
+            settings.AcElectricityRatePerUnit = Math.Round(request.AcElectricityRatePerUnit.Value, 2, MidpointRounding.AwayFromZero);
+        }
         settings.UpdatedAt = DateTime.UtcNow;
 
         if (request.HouseRules is not null)
@@ -267,6 +275,52 @@ public class PropertyPaymentSettingsController : ControllerBase
         return File(imageData, meta.UpiQrContentType ?? "image/png");
     }
 
+    [HttpPatch("ac-rate")]
+    [Authorize(Roles = "SuperAdmin,PgOwner,PgManager")]
+    public async Task<ActionResult<PropertyPaymentSettingsDto>> UpdateAcRate(
+        int propertyId,
+        [FromBody] UpdateAcRateRequest request,
+        CancellationToken ct)
+    {
+        if (_tenantContext.RestrictToAssignedProperties &&
+            !_tenantContext.AssignedPropertyIds.Contains(propertyId))
+        {
+            return Forbid();
+        }
+
+        if (request.AcElectricityRatePerUnit < 0m)
+        {
+            return BadRequest(new { message = "AC electricity rate per unit cannot be negative." });
+        }
+
+        var property = await _db.PgProperties
+            .FirstOrDefaultAsync(p => p.Id == propertyId, ct);
+
+        if (property is null)
+        {
+            return NotFound(new { message = "Property not found in your scope." });
+        }
+
+        var settings = await _db.PropertyPaymentSettings
+            .FirstOrDefaultAsync(s => s.PropertyId == propertyId, ct);
+
+        if (settings is null)
+        {
+            settings = new PropertyPaymentSettings
+            {
+                PgOwnerId = property.OwnerId,
+                PropertyId = property.Id
+            };
+            _db.PropertyPaymentSettings.Add(settings);
+        }
+
+        settings.AcElectricityRatePerUnit = Math.Round(request.AcElectricityRatePerUnit, 2, MidpointRounding.AwayFromZero);
+        settings.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(ToDto(property, settings));
+    }
+
     public static PropertyPaymentSettingsDto ToDto(PgProperty property, PropertyPaymentSettings? settings) =>
         new(
             property.Id,
@@ -286,7 +340,8 @@ public class PropertyPaymentSettingsController : ControllerBase
             property.CashfreeAppId,
             !string.IsNullOrWhiteSpace(property.CashfreeAppId) && !string.IsNullOrWhiteSpace(property.CashfreeSecretKey),
             property.RazorpayKeyId,
-            !string.IsNullOrWhiteSpace(property.RazorpayKeyId) && !string.IsNullOrWhiteSpace(property.RazorpayKeySecret));
+            !string.IsNullOrWhiteSpace(property.RazorpayKeyId) && !string.IsNullOrWhiteSpace(property.RazorpayKeySecret),
+            settings?.AcElectricityRatePerUnit ?? 0m);
 
     private static string? NormalizePolicy(string? raw)
     {

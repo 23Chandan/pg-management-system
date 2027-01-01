@@ -311,6 +311,27 @@ public class RentCalculationService : IRentCalculationService
                 .Where(er => er.BillingMonth == billingMonth && roomIds.Contains(er.UnitId))
                 .ToDictionaryAsync(er => er.UnitId, er => er.SplitPerTenant, cancellationToken);
 
+        IQueryable<AcMeterReading> acReadingsQuery = bypassTenantFilters
+            ? _db.AcMeterReadings.IgnoreQueryFilters()
+            : _db.AcMeterReadings;
+
+        var acWindowStart = monthStart.AddMonths(-1);
+        var acReadingsByRoom = roomIds.Count == 0
+            ? new Dictionary<int, List<AcMeterReading>>()
+            : (await acReadingsQuery
+                .AsNoTracking()
+                .Where(r => roomIds.Contains(r.RoomId) && r.ReadingDate >= acWindowStart && r.ReadingDate <= monthEnd)
+                .OrderBy(r => r.ReadingDate)
+                .ThenBy(r => r.CreatedAt)
+                .ToListAsync(cancellationToken))
+                .GroupBy(r => r.RoomId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+        var staysByRoom = candidateStays
+            .Where(s => s.Bed != null)
+            .GroupBy(s => s.Bed!.UnitId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         IQueryable<RentInvoice> existingQuery = bypassTenantFilters
             ? _db.RentInvoices.IgnoreQueryFilters()
             : _db.RentInvoices;
@@ -368,11 +389,27 @@ public class RentCalculationService : IRentCalculationService
                 continue;
             }
 
-            var electricityShare = stay.Bed != null && roomElectricityMap.TryGetValue(stay.Bed.UnitId, out var share)
-                ? share
-                : 0m;
-
             var stayDueDate = ComputeMonthlyDueDate(stay.CheckInDate, year, month, stay.BillingCycleType);
+
+            decimal electricityShare = 0m;
+            string? acBillBreakdown = null;
+            if (stay.Bed?.Unit?.HasAcMeter == true)
+            {
+                var (periodStart, periodEnd) = ResolveStayAcPeriod(stay, year, month, monthStart, monthEnd, stayDueDate);
+                var roomReadings = acReadingsByRoom.TryGetValue(stay.Bed.UnitId, out var rList)
+                    ? rList
+                    : new List<AcMeterReading>();
+                var roomStays = staysByRoom.TryGetValue(stay.Bed.UnitId, out var sList)
+                    ? sList
+                    : new List<GuestStay> { stay };
+                (electricityShare, acBillBreakdown) = CalculateAcElectricityShareForStay(
+                    stay, roomReadings, roomStays, periodStart, periodEnd);
+            }
+            else if (stay.Bed != null && roomElectricityMap.TryGetValue(stay.Bed.UnitId, out var share))
+            {
+                electricityShare = share;
+            }
+
             var total = CalculateInvoiceTotal(breakdown.CalculatedBaseRent, electricityShare, 0m, 0m, 0m);
             var status = ComputeInvoiceStatus(total, 0m, stayDueDate, today);
 
@@ -391,6 +428,7 @@ public class RentCalculationService : IRentCalculationService
                 AmountPaid = 0m,
                 DueDate = stayDueDate,
                 Status = status,
+                AcBillBreakdown = acBillBreakdown,
                 Property = stay.Property,
                 Stay = stay
             };
@@ -471,14 +509,43 @@ public class RentCalculationService : IRentCalculationService
         var dueDate = ComputeMonthlyDueDate(stay.CheckInDate, year, month, stay.BillingCycleType);
 
         var effectiveElectricity = electricityCharges;
+        string? acBillBreakdown = null;
         if (effectiveElectricity == 0m && stay.Bed != null)
         {
-            var reading = await _db.ElectricityReadings
-                .AsNoTracking()
-                .FirstOrDefaultAsync(er => er.UnitId == stay.Bed.UnitId && er.BillingMonth == billingMonth, cancellationToken);
-            if (reading is not null)
+            if (stay.Bed.Unit?.HasAcMeter == true)
             {
-                effectiveElectricity = reading.SplitPerTenant;
+                var daysInMonth = DateTime.DaysInMonth(year, month);
+                var monthStart = new DateOnly(year, month, 1);
+                var monthEnd = new DateOnly(year, month, daysInMonth);
+                var (periodStart, periodEnd) = ResolveStayAcPeriod(stay, year, month, monthStart, monthEnd, dueDate);
+
+                var roomReadings = await _db.AcMeterReadings
+                    .AsNoTracking()
+                    .Where(r => r.RoomId == stay.Bed.UnitId && r.ReadingDate >= periodStart.AddMonths(-1) && r.ReadingDate <= periodEnd)
+                    .OrderBy(r => r.ReadingDate)
+                    .ThenBy(r => r.CreatedAt)
+                    .ToListAsync(cancellationToken);
+
+                var roomStays = await _db.GuestStays
+                    .AsNoTracking()
+                    .Include(s => s.Bed)
+                    .Where(s => s.Bed != null && s.Bed.UnitId == stay.Bed.UnitId &&
+                                s.CheckInDate <= periodEnd &&
+                                (s.IsActive || (s.CheckOutDate.HasValue && s.CheckOutDate.Value >= periodStart)))
+                    .ToListAsync(cancellationToken);
+
+                (effectiveElectricity, acBillBreakdown) = CalculateAcElectricityShareForStay(
+                    stay, roomReadings, roomStays, periodStart, periodEnd);
+            }
+            else
+            {
+                var reading = await _db.ElectricityReadings
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(er => er.UnitId == stay.Bed.UnitId && er.BillingMonth == billingMonth, cancellationToken);
+                if (reading is not null)
+                {
+                    effectiveElectricity = reading.SplitPerTenant;
+                }
             }
         }
 
@@ -505,6 +572,7 @@ public class RentCalculationService : IRentCalculationService
             AmountPaid = 0m,
             DueDate = dueDate,
             Status = ComputeInvoiceStatus(total, 0m, dueDate, today),
+            AcBillBreakdown = acBillBreakdown,
             Property = stay.Property,
             Stay = stay
         };
@@ -513,6 +581,120 @@ public class RentCalculationService : IRentCalculationService
         await _db.SaveChangesAsync(cancellationToken);
 
         return DomainMappers.ToRentInvoiceDto(invoice);
+    }
+
+    private static (DateOnly PeriodStart, DateOnly PeriodEnd) ResolveStayAcPeriod(
+        GuestStay stay,
+        int year,
+        int month,
+        DateOnly monthStart,
+        DateOnly monthEnd,
+        DateOnly dueDate)
+    {
+        if (NormalizeBillingCycleType(stay.BillingCycleType) == "Anniversary")
+        {
+            var end = dueDate;
+            var start = end.AddMonths(-1).AddDays(1);
+            return (start, end);
+        }
+
+        return (monthStart, monthEnd);
+    }
+
+    private static (decimal TotalShare, string? Breakdown) CalculateAcElectricityShareForStay(
+        GuestStay targetStay,
+        IReadOnlyList<AcMeterReading> roomReadings,
+        IReadOnlyList<GuestStay> roomStays,
+        DateOnly periodStart,
+        DateOnly periodEnd)
+    {
+        if (roomReadings.Count == 0)
+        {
+            return (0m, null);
+        }
+
+        var periodReadings = roomReadings
+            .Where(r => r.ReadingDate >= periodStart && r.ReadingDate <= periodEnd && r.ConsumedUnits > 0m && r.TotalBillAmount > 0m)
+            .OrderBy(r => r.ReadingDate)
+            .ThenBy(r => r.CreatedAt)
+            .ToList();
+
+        if (periodReadings.Count == 0)
+        {
+            return (0m, null);
+        }
+
+        decimal totalShare = 0m;
+        var breakdownParts = new List<string>();
+        DateOnly? previousSlabEnd = null;
+
+        foreach (var reading in periodReadings)
+        {
+            var priorReading = roomReadings
+                .Where(r => r.Id != reading.Id && (r.ReadingDate < reading.ReadingDate || (r.ReadingDate == reading.ReadingDate && r.CreatedAt < reading.CreatedAt)))
+                .OrderByDescending(r => r.ReadingDate)
+                .ThenByDescending(r => r.CreatedAt)
+                .FirstOrDefault();
+
+            var slabStart = previousSlabEnd.HasValue
+                ? previousSlabEnd.Value.AddDays(1)
+                : (priorReading != null && priorReading.ReadingDate >= periodStart ? priorReading.ReadingDate.AddDays(1) : periodStart);
+            if (slabStart > reading.ReadingDate)
+            {
+                slabStart = reading.ReadingDate;
+            }
+            var slabEnd = reading.ReadingDate;
+            previousSlabEnd = slabEnd;
+
+            var totalGuestDays = 0;
+            var targetStayDays = 0;
+
+            foreach (var s in roomStays)
+            {
+                if (s.CheckInDate > slabEnd || (s.CheckOutDate.HasValue && s.CheckOutDate.Value < slabStart))
+                {
+                    continue;
+                }
+
+                var overlapStart = s.CheckInDate > slabStart ? s.CheckInDate : slabStart;
+                var overlapEnd = s.CheckOutDate.HasValue && s.CheckOutDate.Value < slabEnd ? s.CheckOutDate.Value : slabEnd;
+                var days = overlapEnd.DayNumber - overlapStart.DayNumber + 1;
+                if (days <= 0)
+                {
+                    continue;
+                }
+
+                totalGuestDays += days;
+                if (s.Id == targetStay.Id)
+                {
+                    targetStayDays = days;
+                }
+            }
+
+            if (totalGuestDays > 0 && targetStayDays > 0)
+            {
+                var share = Math.Round(reading.TotalBillAmount * targetStayDays / totalGuestDays, 2, MidpointRounding.AwayFromZero);
+                if (share > 0m)
+                {
+                    totalShare += share;
+                    breakdownParts.Add(
+                        $"{slabStart:dd MMM}-{slabEnd:dd MMM}: {reading.PreviousReading:0.##}->{reading.CurrentReading:0.##} ({reading.ConsumedUnits:0.##}u @ INR {reading.RatePerUnit:0.##}), {targetStayDays}/{totalGuestDays}d = INR {share:N2}");
+                }
+            }
+        }
+
+        if (totalShare <= 0m)
+        {
+            return (0m, null);
+        }
+
+        var combinedBreakdown = string.Join("; ", breakdownParts);
+        if (combinedBreakdown.Length > 980)
+        {
+            combinedBreakdown = combinedBreakdown[..977] + "...";
+        }
+
+        return (Math.Round(totalShare, 2, MidpointRounding.AwayFromZero), combinedBreakdown);
     }
 
     public async Task<LateFeeRunResultDto> ApplyLateFeesAsync(
