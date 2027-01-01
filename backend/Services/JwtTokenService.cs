@@ -27,7 +27,7 @@ public class JwtTokenService : IJwtTokenService
         var key = jwtSection["Key"] ?? throw new InvalidOperationException("Jwt:Key is not configured.");
         var issuer = jwtSection["Issuer"] ?? "PgManagement.Api";
         var audience = jwtSection["Audience"] ?? "PgManagement.Client";
-        var expiryMinutes = int.TryParse(jwtSection["ExpiryMinutes"], out var mins) && mins > 0 ? mins : 10;
+        var expiryMinutes = int.TryParse(jwtSection["ExpiryMinutes"], out var mins) && mins > 0 ? mins : 720;
 
         var claims = new List<Claim>
         {

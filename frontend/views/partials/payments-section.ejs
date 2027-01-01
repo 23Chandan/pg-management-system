@@ -72,10 +72,12 @@
             <div class="text-center text-muted small py-3">No booking or registration payment records match the selected filters.</div>
         <% } else { %>
             <% payList.forEach(p => {
-                const waDigits = normalizeWaPhone(p.guestPhone);
+                const waDigits = typeof normalizeWhatsAppPhone === 'function' ? normalizeWhatsAppPhone(p.guestPhone || '') : '';
+                const safeGuest = p.guestName || 'Guest';
+                const safeProp = p.propertyName || 'PG Property';
                 const waText = p.paymentMode === 'Online' && p.paymentLink
-                    ? `Hello ${p.guestName}, reminder for your pending ${formatType(p.paymentType)} payment of INR ${Number(p.amount).toFixed(2)} (${p.propertyName}). Pay here: ${p.paymentLink}`
-                    : `Hello ${p.guestName}, reminder for your pending ${formatType(p.paymentType)} cash payment of INR ${Number(p.amount).toFixed(2)} (${p.propertyName}).`;
+                    ? `Hello ${safeGuest}, reminder for your pending ${formatType(p.paymentType)} payment of INR ${Number(p.amount || 0).toFixed(2)} (${safeProp}). Pay here: ${p.paymentLink}`
+                    : `Hello ${safeGuest}, reminder for your pending ${formatType(p.paymentType)} cash payment of INR ${Number(p.amount || 0).toFixed(2)} (${safeProp}).`;
             %>
                 <div class="pgms-mobile-summary-card">
                     <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
@@ -231,10 +233,12 @@
                                     <% } %>
                                     <% if (p.paymentStatus === 'Pending') { %>
                                         <%
-                                            const waDigits = normalizeWaPhone(p.guestPhone);
+                                            const waDigits = typeof normalizeWhatsAppPhone === 'function' ? normalizeWhatsAppPhone(p.guestPhone || '') : '';
+                                            const safeGuest = p.guestName || 'Guest';
+                                            const safeProp = p.propertyName || 'PG Property';
                                             const waText = p.paymentMode === 'Online' && p.paymentLink
-                                                ? `Hello ${p.guestName}, reminder for your pending ${formatType(p.paymentType)} payment of INR ${Number(p.amount).toFixed(2)} (${p.propertyName}). Pay here: ${p.paymentLink}`
-                                                : `Hello ${p.guestName}, reminder for your pending ${formatType(p.paymentType)} cash payment of INR ${Number(p.amount).toFixed(2)} (${p.propertyName}).`;
+                                                ? `Hello ${safeGuest}, reminder for your pending ${formatType(p.paymentType)} payment of INR ${Number(p.amount || 0).toFixed(2)} (${safeProp}). Pay here: ${p.paymentLink}`
+                                                : `Hello ${safeGuest}, reminder for your pending ${formatType(p.paymentType)} cash payment of INR ${Number(p.amount || 0).toFixed(2)} (${safeProp}).`;
                                         %>
                                         <% if (p.paymentMode === 'Online') { %>
                                             <% if (p.paymentLink) { %>

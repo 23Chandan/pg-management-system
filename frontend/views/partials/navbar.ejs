@@ -7,8 +7,30 @@
 
         <% if (!user) { %>
             <div class="ms-auto d-flex align-items-center gap-2 flex-nowrap">
-                <%- include('./theme-toggle', { iconOnly: true }) %>
-                <a class="btn btn-outline-secondary btn-sm text-nowrap" href="/contact"><i class="bi bi-envelope me-1"></i>Contact</a>
+                <div class="dropdown">
+                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle d-inline-flex align-items-center gap-1"
+                        type="button"
+                        id="publicSettingsDropdown"
+                        data-bs-toggle="dropdown"
+                        aria-expanded="false"
+                        title="Settings &amp; Theme"
+                        aria-label="Settings">
+                        <i class="bi bi-gear"></i>
+                        <span class="d-none d-sm-inline">Settings</span>
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-end shadow-sm p-2" aria-labelledby="publicSettingsDropdown" style="min-width: 190px;" data-theme-toggle>
+                        <div class="px-2 py-1 text-muted fw-semibold" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em;">Theme</div>
+                        <button type="button" class="dropdown-item rounded d-flex align-items-center gap-2 py-2" data-theme-value="light">
+                            <i class="bi bi-sun"></i><span>Light Mode</span>
+                        </button>
+                        <button type="button" class="dropdown-item rounded d-flex align-items-center gap-2 py-2" data-theme-value="dark">
+                            <i class="bi bi-moon-stars"></i><span>Dark Mode</span>
+                        </button>
+                        <button type="button" class="dropdown-item rounded d-flex align-items-center gap-2 py-2" data-theme-value="system">
+                            <i class="bi bi-circle-half"></i><span>Auto (System)</span>
+                        </button>
+                    </div>
+                </div>
                 <a class="btn btn-primary btn-sm text-nowrap" href="/login"><i class="bi bi-box-arrow-in-right me-1"></i>Sign In</a>
             </div>
         <% } else { %>

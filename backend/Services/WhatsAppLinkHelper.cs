@@ -29,6 +29,12 @@ public static class WhatsAppLinkHelper
         return digits;
     }
 
+    public static string FormatE164(string? phone, string defaultCountryCode = "91")
+    {
+        var digits = NormalizePhoneNumber(phone, defaultCountryCode);
+        return string.IsNullOrWhiteSpace(digits) ? string.Empty : $"+{digits}";
+    }
+
     public static string BuildWhatsAppLink(string? phone, string? message, string defaultCountryCode = "91")
     {
         var cleanPhone = NormalizePhoneNumber(phone, defaultCountryCode);

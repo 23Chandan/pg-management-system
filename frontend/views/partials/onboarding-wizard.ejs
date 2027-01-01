@@ -378,6 +378,7 @@
 
     form?.addEventListener('submit', (e) => {
         errBox?.classList.add('d-none');
+        const guestName = String(document.getElementById('onbGuestName')?.value || '').trim();
         const digits = String(document.getElementById('onbWhatsAppNumber')?.value || '').replace(/\D/g, '');
         if (!bedSel?.value) {
             e.preventDefault();
@@ -385,10 +386,18 @@
             errBox.classList.remove('d-none');
             return;
         }
+        if (!guestName) {
+            e.preventDefault();
+            errBox.textContent = 'Please enter the guest full name.';
+            errBox.classList.remove('d-none');
+            document.getElementById('onbGuestName')?.focus();
+            return;
+        }
         if (digits.length < 10) {
             e.preventDefault();
             errBox.textContent = 'Enter a valid 10-digit WhatsApp mobile number.';
             errBox.classList.remove('d-none');
+            document.getElementById('onbWhatsAppNumber')?.focus();
             return;
         }
         if (!form.checkValidity()) {

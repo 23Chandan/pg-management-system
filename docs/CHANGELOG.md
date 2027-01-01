@@ -1,5 +1,43 @@
 # Changelog
 
+## [Security & Session Audit: Remove Guest OTP, Enforce 10m Sliding Idle Timeout & Strict Route Protection] - 2027-01-01
+### Security & Auth
+- **Removed Guest OTP & Mobile OTP Flows (`AuthController.cs`, `PublicController.cs`, `authRoutes.js`, `publicRoutes.js`, `login.ejs`, `join-pg.ejs`):**
+  - Removed `guest-otp/request`, `guest-otp/verify`, `join/{propertyCode}/verify-otp`, and `join/{propertyCode}/resend-otp` endpoints, routes, JS handlers, and UI tabs/boxes.
+  - Kept password-based Staff Sign In (`SuperAdmin`, `PgOwner`, `PgManager`) and token-based guest self-registration (`/register/:token`) intact.
+- **10-Minute Sliding Idle Timeout (`JwtTokenService.cs`, `Program.cs`, `appsettings*.json`, `authRoutes.js`, `idle-timeout.js`):**
+  - Increased JWT lifetime (`ExpiryMinutes: 720`, 12 hours) and BFF cookie `maxAge` (`12 hours`) so active users are never logged out mid-work at a fixed 10-minute mark.
+  - Enforced server-side 10-minute inactivity expiration in `JwtBearerEvents.OnTokenValidated` via `LastActivityAtUtc` (with 30-second throttled sliding updates) and 60-second client-side `/session/keepalive` pings in `idle-timeout.js` redirecting idle users to `/login?reason=idle`.
+- **Strict Route & Screenshot Protection (`server.js`):**
+  - Required `pgms_token` authentication cookie on `/uploads/payment-screenshots/:file` in addition to `/api/payments/:id/screenshot` and `/api/guests/stays/:stayId/aadhaar/:side`.
+
+## [Hybrid PG Directory (Registered + Google Maps) & Public Navbar Settings Dropdown] - 2027-01-01
+### Added & Updated
+- **Public Navbar (`frontend/views/partials/navbar.ejs`):** Removed `Contact` button from the top-right header, added a `Settings` dropdown with `Light Mode`, `Dark Mode`, and `Auto (System)` theme controls, and kept `Sign In` beside it.
+- **Hybrid PG Directory (`frontend/services/googleMapsPgService.js`, `frontend/routes/authRoutes.js`, `frontend/views/public/landing.ejs`):**
+  - Always displays registered PGMS Pro properties first with `Verified Partner` badge, live bed availability, and `#pgDetailModal` (`View Details` -> `Proceed to Self-Onboarding`).
+  - Merges Google Maps PG listings alongside them (using `GOOGLE_MAPS_API_KEY` Places Text Search with 15-minute cache when configured, or curated Ahmedabad PG listings as zero-cost fallback) with `Google Maps` badge, star rating, and `View on Maps` external link, all filterable by `City / Area / PG Name`, `PG Type`, and `Max Rent`.
+
+## [13-Bug Production Audit Fix Pass (P0-P3)] - 2027-01-01
+### Fixed & Added
+- **P0 (Critical):**
+  - **BUG-01 (`/admin?tab=payments` HTTP 500):** Fixed undefined `normalizeWaPhone` call in `payments-section.ejs` (using `normalizeWhatsAppPhone` + null-safe fallbacks), added `normalizeWaPhone` alias in `server.js`, and added `.catch()` fallback on `onboardingPaymentsPromise` in `adminRoutes.js`.
+  - **BUG-02 (Demo Logins):** Added idempotent `SeedDemoAccountsIfMissingAsync` in `DbSeeder.cs` so `owner@demo.local` (`Owner@123`) and `manager@demo.local` (`Manager@123`) with demo property/rooms/beds seed cleanly in both Development and Production.
+  - **BUG-03 (Render 502 & Cold-Start):** Bound Render `PORT` env var in `Program.cs`, added structured startup fatal logging around `DbSeeder.SeedAsync`, and added unhandled rejection/exception logging + `0.0.0.0` bind in `server.js`.
+- **P1 (High):**
+  - **BUG-04 (Login Race):** Prevented `#loginForm` double-submit in `login.ejs` and added 25s cold-start timeout + `req.user` guard in `authRoutes.js`.
+  - **BUG-05 (Email Failure Logs):** Included exact `ErrorMessage` in `CommunicationLog.MessageBody` (`CommunicationService.cs`) and `admin/dashboard.ejs` Activity Feed.
+  - **BUG-06 (Contact & Legal Placeholders):** Replaced `[Company/App Name]`, `[Support Email]`, `[Privacy/Legal Email]`, and `[Website URL]` across `contact.ejs`, `cookie-policy.ejs`, `privacy-policy.ejs`, and `terms.ejs`.
+- **P2 (Medium):**
+  - **BUG-07 (Button Centering):** Added `justify-content: center; text-align: center;` for `.btn:not(.btn-close):not(.btn-xs):not(.text-start)` in `theme.css`.
+  - **BUG-08 (Landing View Details):** Added `#pgDetailModal` in `landing.ejs` showing photo, location, rent, free beds, and all amenities before linking to `/join/<code>`.
+  - **BUG-09 (Table Overflow & Spacing):** Wrapped action buttons cleanly with `flex-wrap` and `gap-1`/`gap-2` in `admin/dashboard.ejs` and added `pe-1 gap-2` in `occupancy-grid.ejs`.
+  - **BUG-10 (Guest OTP Tab Flash & Placeholder):** Removed `.fade` from login tab panes and changed OTP placeholder to `Enter 6-digit OTP` in `login.ejs`.
+  - **BUG-11 (Form Validation):** Enforced 10-digit phone & 4–20 char ID proof validation in `join-pg.ejs` & `publicRoutes.js`, top-to-bottom field order (`Full Name` before `WhatsApp Number`) in `onboarding-wizard.ejs`, and domain-dot email validation in `admin/dashboard.ejs` & `UsersController.cs`.
+  - **BUG-12 (Canonical E.164 Logs):** Added `WhatsAppLinkHelper.FormatE164` and normalized all logged `CommunicationLog.RecipientPhone` values to `+91XXXXXXXXXX`.
+- **P3 (Low):**
+  - **BUG-13 (Auth Flows, Footer Year, Sample Data):** Added `POST /api/auth/register-owner`, `POST /api/auth/forgot-password`, `#ownerSignupModal`, and `#forgotPasswordModal` on `/login`; made `footer.ejs` copyright year dynamic (`new Date().getFullYear()`); cleaned duplicate city text and `Ahemdabad`/`Gujrat` typos in `landing.ejs`.
+
 ## [Guest Quick-View Streamlining & Deposit Adjustment Settlement] - 2026-12-27
 ### Added & Updated
 - **Guest Quick-View Drawer (`frontend/public/js/app.js`):** Removed `Email` line from `GUEST PROFILE & KYC` and removed `View Full Guest Details`, `Send WhatsApp Link`, and `Generate Current Bill` buttons, keeping only `Check-Out & Deposit Settlement`.

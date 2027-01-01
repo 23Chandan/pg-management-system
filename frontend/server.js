@@ -132,6 +132,7 @@ app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.locals.buildWhatsAppLink = buildWhatsAppLink;
 app.locals.normalizeWhatsAppPhone = normalizeWhatsAppPhone;
+app.locals.normalizeWaPhone = normalizeWhatsAppPhone;
 
 app.get('/health', (req, res) => {
     res.status(200).json({ status: 'ok' });
@@ -263,6 +264,9 @@ app.get(['/uploads/upi-qr/:file', '/uploads/payment-screenshots/:file'], async (
     const { API_BASE_URL } = require('./services/apiClient');
     const safeFile = path.basename(req.params.file || '');
     const folder = req.path.includes('/upi-qr/') ? 'upi-qr' : 'payment-screenshots';
+    if (folder === 'payment-screenshots' && !req.cookies?.pgms_token) {
+        return res.status(401).end();
+    }
     if (!safeFile || !/^[a-zA-Z0-9._-]+$/.test(safeFile)) {
         return res.status(400).end();
     }
@@ -316,7 +320,15 @@ app.use((err, req, res, next) => {
     });
 });
 
-app.listen(PORT, () => {
+process.on('unhandledRejection', (reason) => {
+    console.error('[pgms-web] Unhandled promise rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+    console.error('[pgms-web] Uncaught exception:', err);
+});
+
+app.listen(PORT, '0.0.0.0', () => {
     console.log(
         `PG Management Frontend BFF [${activeEnv}] listening on http://localhost:${PORT} ` +
         `(expectedOrigin=${startupExpectedOrigin || 'dynamic'})`

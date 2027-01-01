@@ -210,107 +210,6 @@ public class AuthController : ControllerBase
             IsActive: user.IsActive));
     }
 
-    [HttpPost("guest-otp/request")]
-    [AllowAnonymous]
-    [EnableRateLimiting("AuthStrict")]
-    public async Task<ActionResult<GuestOtpDispatchResultDto>> RequestGuestOtp([FromBody] GuestOtpRequestDto request)
-    {
-        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
-        {
-            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number." });
-        }
-
-        var guest = await _db.Users
-            .IgnoreQueryFilters()
-            .Where(u => u.Role == UserRole.Guest && u.IsActive && u.Phone == normalizedPhone)
-            .OrderByDescending(u => u.CreatedAt)
-            .FirstOrDefaultAsync();
-
-        if (guest is null)
-        {
-            return NotFound(new { message = "No active guest account found for this mobile number." });
-        }
-
-        var otp = OnboardingSecurityHelper.GenerateOtpCode();
-        guest.OtpCodeHash = OnboardingSecurityHelper.HashOtp(otp, normalizedPhone);
-        guest.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
-        guest.OtpAttempts = 0;
-        await _db.SaveChangesAsync();
-
-        await _whatsAppService.SendTextMessageAsync(
-            normalizedPhone,
-            $"Your PGMS Guest Portal login OTP is {otp}. Valid for 10 minutes.",
-            allowTemplateFallback: true);
-
-        var masked = $"******{normalizedPhone[^4..]}";
-        return Ok(new GuestOtpDispatchResultDto(
-            Sent: true,
-            MaskedPhone: masked,
-            Message: $"OTP sent to WhatsApp {masked}.",
-            DevOtpPreview: _env.IsDevelopment() ? otp : null));
-    }
-
-    [HttpPost("guest-otp/verify")]
-    [AllowAnonymous]
-    [EnableRateLimiting("AuthStrict")]
-    public async Task<ActionResult<LoginResponse>> VerifyGuestOtp([FromBody] GuestOtpVerifyDto request)
-    {
-        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
-        {
-            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number." });
-        }
-
-        var guest = await _db.Users
-            .IgnoreQueryFilters()
-            .Where(u => u.Role == UserRole.Guest && u.IsActive && u.Phone == normalizedPhone)
-            .OrderByDescending(u => u.CreatedAt)
-            .FirstOrDefaultAsync();
-
-        if (guest is null || string.IsNullOrWhiteSpace(guest.OtpCodeHash) || !guest.OtpExpiresAtUtc.HasValue)
-        {
-            return Unauthorized(new { message = "Request an OTP first." });
-        }
-
-        if (guest.OtpExpiresAtUtc.Value < DateTime.UtcNow)
-        {
-            return Unauthorized(new { message = "OTP has expired. Please request a new OTP." });
-        }
-
-        if (guest.OtpAttempts >= 5)
-        {
-            return Unauthorized(new { message = "Too many invalid OTP attempts. Please request a new OTP." });
-        }
-
-        if (!OnboardingSecurityHelper.VerifyOtpHash(request.Otp, normalizedPhone, guest.OtpCodeHash))
-        {
-            guest.OtpAttempts += 1;
-            await _db.SaveChangesAsync();
-            return Unauthorized(new { message = "Invalid OTP code." });
-        }
-
-        guest.OtpCodeHash = null;
-        guest.OtpExpiresAtUtc = null;
-        guest.OtpAttempts = 0;
-        guest.LastActivityAtUtc = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
-
-        var (ownerId, propertyIds) = await ResolveUserScopeAsync(guest.Id, guest.Role, guest.ParentOwnerId, guest.PropertyId);
-        var (token, expiresAt) = _jwtTokenService.GenerateToken(guest, ownerId, propertyIds);
-
-        return Ok(new LoginResponse(
-            Token: token,
-            ExpiresAt: expiresAt,
-            User: new AuthenticatedUserDto(
-                Id: guest.Id,
-                FullName: guest.FullName,
-                Email: guest.Email ?? string.Empty,
-                Phone: guest.Phone,
-                Role: guest.Role,
-                OwnerId: ownerId,
-                PropertyIds: propertyIds,
-                IsActive: guest.IsActive)));
-    }
-
     private async Task<(int? OwnerId, List<int> PropertyIds)> ResolveUserScopeAsync(
         int userId,
         UserRole role,
@@ -405,5 +304,120 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync();
 
         return Ok(new { message = "Password updated successfully." });
+    }
+
+    public record RegisterOwnerRequest(string FullName, string Email, string Phone, string Password);
+
+    [HttpPost("register-owner")]
+    [AllowAnonymous]
+    [EnableRateLimiting("AuthStrict")]
+    public async Task<ActionResult<LoginResponse>> RegisterOwner([FromBody] RegisterOwnerRequest request)
+    {
+        var fullName = (request.FullName ?? string.Empty).Trim();
+        var email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
+        var rawPhone = (request.Phone ?? string.Empty).Trim();
+        var password = (request.Password ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(rawPhone) || password.Length < 6)
+        {
+            return BadRequest(new { message = "Full name, valid email, 10-digit phone, and password (min 6 chars) are required." });
+        }
+
+        if (!System.Text.RegularExpressions.Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"))
+        {
+            return BadRequest(new { message = "Please enter a valid email address with a domain (e.g., name@example.com)." });
+        }
+
+        var digits = new string(rawPhone.Where(char.IsDigit).ToArray());
+        var last10 = digits.Length > 10 ? digits[^10..] : digits;
+        if (last10.Length != 10)
+        {
+            return BadRequest(new { message = "Please enter a valid 10-digit mobile number." });
+        }
+
+        var normalizedPhone = $"+91{last10}";
+        var emailExists = await _db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email != null && u.Email.ToLower() == email);
+        if (emailExists)
+        {
+            return Conflict(new { message = "An account with this email already exists." });
+        }
+
+        var owner = new PgManagement.Api.Domain.Entities.User
+        {
+            FullName = fullName,
+            Email = email,
+            Phone = normalizedPhone,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            Role = UserRole.PgOwner,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow,
+            LastActivityAtUtc = DateTime.UtcNow
+        };
+
+        _db.Users.Add(owner);
+        await _db.SaveChangesAsync();
+
+        var (ownerId, propertyIds) = await ResolveUserScopeAsync(owner.Id, owner.Role, null, null);
+        var (token, expiresAt) = _jwtTokenService.GenerateToken(owner, ownerId, propertyIds);
+
+        return Ok(new LoginResponse(
+            Token: token,
+            ExpiresAt: expiresAt,
+            User: new AuthenticatedUserDto(
+                Id: owner.Id,
+                FullName: owner.FullName,
+                Email: owner.Email ?? string.Empty,
+                Phone: owner.Phone,
+                Role: owner.Role,
+                OwnerId: ownerId,
+                PropertyIds: propertyIds,
+                IsActive: owner.IsActive)));
+    }
+
+    public record ForgotPasswordRequest(string Email, string Phone, string NewPassword);
+
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    [EnableRateLimiting("AuthStrict")]
+    public async Task<ActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
+    {
+        var email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
+        var rawPhone = (request.Phone ?? string.Empty).Trim();
+        var newPassword = (request.NewPassword ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(rawPhone) || newPassword.Length < 6)
+        {
+            return BadRequest(new { message = "Registered email, registered mobile number, and new password (min 6 chars) are required." });
+        }
+
+        var digits = new string(rawPhone.Where(char.IsDigit).ToArray());
+        var last10 = digits.Length > 10 ? digits[^10..] : digits;
+        if (last10.Length != 10)
+        {
+            return BadRequest(new { message = "Please enter a valid 10-digit mobile number." });
+        }
+
+        var user = await _db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.IsActive && u.Email != null && u.Email.ToLower() == email);
+
+        if (user is null)
+        {
+            return BadRequest(new { message = "No active account matched that email and phone number." });
+        }
+
+        var userDigits = new string((user.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
+        var userLast10 = userDigits.Length > 10 ? userDigits[^10..] : userDigits;
+        if (userLast10 != last10)
+        {
+            return BadRequest(new { message = "No active account matched that email and phone number." });
+        }
+
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+        user.TokenVersion += 1;
+        user.LastActivityAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "Password reset successfully. Please sign in with your new password." });
     }
 }

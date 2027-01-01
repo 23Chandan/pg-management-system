@@ -366,21 +366,12 @@ public class PublicController : ControllerBase
             }
 
             guestUser = existingUser;
-            if (!guestUser.IsActive)
-            {
-                issuedOtp = OnboardingSecurityHelper.GenerateOtpCode();
-                guestUser.OtpCodeHash = OnboardingSecurityHelper.HashOtp(issuedOtp, guestUser.Phone);
-                guestUser.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
-                guestUser.OtpAttempts = 0;
-            }
         }
         else
         {
             var rawPassword = string.IsNullOrWhiteSpace(request.Password)
                 ? OnboardingSecurityHelper.GenerateSecureToken()
                 : request.Password.Trim();
-
-            issuedOtp = OnboardingSecurityHelper.GenerateOtpCode();
 
             guestUser = new User
             {
@@ -393,9 +384,6 @@ public class PublicController : ControllerBase
                 PropertyId = property.Id,
                 DateOfBirth = request.DateOfBirth,
                 IsActive = false,
-                OtpCodeHash = OnboardingSecurityHelper.HashOtp(issuedOtp, normalizedPhone),
-                OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(10),
-                OtpAttempts = 0,
                 CreatedAt = DateTime.UtcNow
             };
             _db.Users.Add(guestUser);
@@ -422,19 +410,7 @@ public class PublicController : ControllerBase
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        var requiresOtp = !guestUser.IsActive && !string.IsNullOrWhiteSpace(issuedOtp);
-        if (requiresOtp)
-        {
-            await _whatsAppService.SendTextMessageAsync(
-                guestUser.Phone,
-                $"Your PGMS guest verification OTP for {property.Name} is {issuedOtp}. Valid for 10 minutes.",
-                allowTemplateFallback: true);
-        }
-
-        var maskedPhone = OnboardingSecurityHelper.MaskPhone(guestUser.Phone);
-        var message = requiresOtp
-            ? $"Onboarding request submitted! Enter the 6-digit OTP sent to {maskedPhone} to activate your guest account."
-            : "Onboarding request submitted! PG management will verify your details and assign your bed shortly.";
+        var message = "Onboarding request submitted! PG management will verify your details and assign your bed shortly.";
 
         return Ok(new QrSelfOnboardingResponseDto(
             stay.Id,
@@ -444,138 +420,9 @@ public class PublicController : ControllerBase
             stay.StayStatus.ToString(),
             selectedBed?.BedLabel,
             message,
-            RequiresOtpVerification: requiresOtp,
-            MaskedPhone: requiresOtp ? maskedPhone : null,
-            DevOtpPreview: requiresOtp && _env.IsDevelopment() ? issuedOtp : null));
-    }
-
-    [HttpPost("join/{propertyCode}/verify-otp")]
-    [EnableRateLimiting("AuthStrict")]
-    public async Task<ActionResult<JoinOtpResultDto>> VerifyJoinOtp(
-        string propertyCode,
-        [FromBody] JoinOtpVerifyRequest request)
-    {
-        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
-        {
-            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number." });
-        }
-
-        var code = propertyCode.Trim().ToUpperInvariant();
-        var property = await _db.PgProperties
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.PropertyCode.ToUpper() == code);
-
-        if (property is null)
-        {
-            return NotFound(new { message = "PG property code not found." });
-        }
-
-        var guest = await _db.Users
-            .IgnoreQueryFilters()
-            .Where(u => u.Role == UserRole.Guest && u.ParentOwnerId == property.OwnerId && u.Phone == normalizedPhone)
-            .OrderByDescending(u => u.CreatedAt)
-            .FirstOrDefaultAsync();
-
-        if (guest is null)
-        {
-            return NotFound(new { message = "Guest account not found for this property and mobile number." });
-        }
-
-        if (guest.IsActive)
-        {
-            return Ok(new JoinOtpResultDto(true, "Your guest account is already verified and active.", OnboardingSecurityHelper.MaskPhone(guest.Phone)));
-        }
-
-        if (string.IsNullOrWhiteSpace(guest.OtpCodeHash) || !guest.OtpExpiresAtUtc.HasValue)
-        {
-            return BadRequest(new { message = "No active OTP found. Please request a new OTP." });
-        }
-
-        if (guest.OtpExpiresAtUtc.Value < DateTime.UtcNow)
-        {
-            return BadRequest(new { message = "OTP has expired. Please request a new OTP." });
-        }
-
-        if (guest.OtpAttempts >= 5)
-        {
-            return BadRequest(new { message = "Too many invalid OTP attempts. Please request a new OTP." });
-        }
-
-        if (!OnboardingSecurityHelper.VerifyOtpHash(request.Otp, normalizedPhone, guest.OtpCodeHash))
-        {
-            guest.OtpAttempts += 1;
-            await _db.SaveChangesAsync();
-            return BadRequest(new { message = "Invalid OTP code." });
-        }
-
-        guest.IsActive = true;
-        guest.OtpCodeHash = null;
-        guest.OtpExpiresAtUtc = null;
-        guest.OtpAttempts = 0;
-        await _db.SaveChangesAsync();
-
-        return Ok(new JoinOtpResultDto(
-            true,
-            "Mobile number verified! Your guest account is now active.",
-            OnboardingSecurityHelper.MaskPhone(guest.Phone)));
-    }
-
-    [HttpPost("join/{propertyCode}/resend-otp")]
-    [EnableRateLimiting("AuthStrict")]
-    public async Task<ActionResult<JoinOtpResultDto>> ResendJoinOtp(
-        string propertyCode,
-        [FromBody] JoinOtpResendRequest request)
-    {
-        if (!OnboardingSecurityHelper.TryNormalizeIndianMobile(request.Phone, out var normalizedPhone))
-        {
-            return BadRequest(new { message = "Enter a valid 10-digit Indian mobile number." });
-        }
-
-        var code = propertyCode.Trim().ToUpperInvariant();
-        var property = await _db.PgProperties
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.PropertyCode.ToUpper() == code);
-
-        if (property is null)
-        {
-            return NotFound(new { message = "PG property code not found." });
-        }
-
-        var guest = await _db.Users
-            .IgnoreQueryFilters()
-            .Where(u => u.Role == UserRole.Guest && u.ParentOwnerId == property.OwnerId && u.Phone == normalizedPhone)
-            .OrderByDescending(u => u.CreatedAt)
-            .FirstOrDefaultAsync();
-
-        if (guest is null)
-        {
-            return NotFound(new { message = "Guest account not found for this property and mobile number." });
-        }
-
-        if (guest.IsActive)
-        {
-            return Ok(new JoinOtpResultDto(true, "Your guest account is already active.", OnboardingSecurityHelper.MaskPhone(guest.Phone)));
-        }
-
-        var otp = OnboardingSecurityHelper.GenerateOtpCode();
-        guest.OtpCodeHash = OnboardingSecurityHelper.HashOtp(otp, normalizedPhone);
-        guest.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
-        guest.OtpAttempts = 0;
-        await _db.SaveChangesAsync();
-
-        await _whatsAppService.SendTextMessageAsync(
-            normalizedPhone,
-            $"Your PGMS guest verification OTP for {property.Name} is {otp}. Valid for 10 minutes.",
-            allowTemplateFallback: true);
-
-        var masked = OnboardingSecurityHelper.MaskPhone(normalizedPhone);
-        return Ok(new JoinOtpResultDto(
-            false,
-            $"Verification OTP resent to {masked}.",
-            masked,
-            _env.IsDevelopment() ? otp : null));
+            RequiresOtpVerification: false,
+            MaskedPhone: null,
+            DevOtpPreview: null));
     }
 
     [HttpGet("onboard/{token}")]

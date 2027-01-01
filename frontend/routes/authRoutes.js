@@ -12,10 +12,11 @@ const {
 } = require('../middleware/authMiddleware');
 const { setFlash, setPaidReceipt } = require('../middleware/flash');
 const { createAuthOtpLimiter } = require('../middleware/rateLimiters');
+const { getGoogleMapsPgListings } = require('../services/googleMapsPgService');
 
 const router = express.Router();
 const loginLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000, redirectTo: '/login' });
-const guestOtpLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000 });
+const SLIDING_COOKIE_MS = 12 * 60 * 60 * 1000; // 12h cookie ceiling; 10m idle enforced by server + idle-timeout.js
 
 router.get('/', noCacheProtectedRoutes, async (req, res) => {
     if (req.user) {
@@ -29,23 +30,33 @@ router.get('/', noCacheProtectedRoutes, async (req, res) => {
 
     try {
         const api = createApiClient();
-        const { data } = await api.get('/api/public/pgs', {
-            params: {
-                ...(search ? { search } : {}),
-                ...(pgType && pgType !== 'All' ? { pgType } : {}),
-                ...(maxRent ? { maxRent } : {})
-            }
-        });
+        const [{ data }, mapsListings] = await Promise.all([
+            api.get('/api/public/pgs', {
+                params: {
+                    ...(search ? { search } : {}),
+                    ...(pgType && pgType !== 'All' ? { pgType } : {}),
+                    ...(maxRent ? { maxRent } : {})
+                }
+            }).catch(() => ({ data: [] })),
+            getGoogleMapsPgListings({ search, pgType, maxRent }).catch(() => [])
+        ]);
+
+        const partnerListings = Array.isArray(data)
+            ? data.map((pg) => ({ ...pg, listingType: 'Partner' }))
+            : [];
+        const partnerNames = new Set(partnerListings.map((p) => String(p.name || '').trim().toLowerCase()));
+        const externalListings = (mapsListings || []).filter((m) => !partnerNames.has(String(m.name || '').trim().toLowerCase()));
 
         return res.render('public/landing', {
             title: 'Find Your Next PG Stay',
-            listings: Array.isArray(data) ? data : [],
+            listings: [...partnerListings, ...externalListings],
             filters: { search, pgType, maxRent: maxRentRaw }
         });
     } catch (err) {
+        const mapsListings = await getGoogleMapsPgListings({ search, pgType, maxRent }).catch(() => []);
         return res.render('public/landing', {
             title: 'Find Your Next PG Stay',
-            listings: [],
+            listings: mapsListings,
             filters: { search, pgType, maxRent: maxRentRaw }
         });
     }
@@ -56,13 +67,14 @@ router.get('/login', noCacheProtectedRoutes, (req, res) => {
         return res.redirect(getDashboardPathForRole(req.user.role));
     }
     const msg = String(req.query.msg || '').trim();
+    const reason = String(req.query.reason || '').trim().toLowerCase();
     let statusBanner = null;
     if (msg === 'logged_out') {
         statusBanner = {
             type: 'info',
             message: 'You have been logged out securely. Please sign in again.'
         };
-    } else if (msg === 'session_expired') {
+    } else if (msg === 'session_expired' || reason === 'idle') {
         statusBanner = {
             type: 'warning',
             message: 'You were logged out due to 10 minutes of inactivity.'
@@ -72,7 +84,8 @@ router.get('/login', noCacheProtectedRoutes, (req, res) => {
 });
 
 router.post('/login', noCacheProtectedRoutes, loginLimiter, async (req, res) => {
-    const { email, password } = req.body;
+    const email = String(req.body.email || '').trim();
+    const password = String(req.body.password || '');
 
     if (!email || !password) {
         setFlash(res, 'danger', 'Email and password are required.');
@@ -81,56 +94,19 @@ router.post('/login', noCacheProtectedRoutes, loginLimiter, async (req, res) => 
 
     try {
         const api = createApiClient();
-        const { data } = await api.post('/api/auth/login', { email, password });
+        const { data } = await api.post('/api/auth/login', { email, password }, { timeout: 25000 });
 
-        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(10 * 60 * 1000));
+        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(SLIDING_COOKIE_MS));
         res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
 
         setFlash(res, 'success', `Welcome back, ${data.user.fullName}!`);
         return res.redirect(getDashboardPathForRole(data.user.role));
     } catch (err) {
+        if (req.user) {
+            return res.redirect(getDashboardPathForRole(req.user.role));
+        }
         setFlash(res, 'danger', extractApiError(err, 'Invalid email or password.'));
         return res.redirect('/login');
-    }
-});
-
-router.post('/login/guest-otp/request', noCacheProtectedRoutes, guestOtpLimiter, async (req, res) => {
-    const phone = String(req.body.phone || '').trim();
-    if (!phone) {
-        return res.status(400).json({ sent: false, message: 'Please enter your registered mobile number.' });
-    }
-    try {
-        const api = createApiClient();
-        const { data } = await api.post('/api/auth/guest-otp/request', { phone });
-        return res.json(data);
-    } catch (err) {
-        return res.status(err.response?.status || 400).json({
-            sent: false,
-            message: extractApiError(err, 'Unable to send OTP.')
-        });
-    }
-});
-
-router.post('/login/guest-otp/verify', noCacheProtectedRoutes, guestOtpLimiter, async (req, res) => {
-    const phone = String(req.body.phone || '').trim();
-    const otp = String(req.body.otp || '').trim();
-    if (!phone || !otp) {
-        setFlash(res, 'danger', 'Mobile number and 6-digit OTP are required.');
-        return res.redirect('/login#guest-otp');
-    }
-
-    try {
-        const api = createApiClient();
-        const { data } = await api.post('/api/auth/guest-otp/verify', { phone, otp });
-
-        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(10 * 60 * 1000));
-        res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
-
-        setFlash(res, 'success', `Welcome back, ${data.user.fullName}!`);
-        return res.redirect(getDashboardPathForRole(data.user.role));
-    } catch (err) {
-        setFlash(res, 'danger', extractApiError(err, 'Invalid or expired OTP.'));
-        return res.redirect('/login#guest-otp');
     }
 });
 
@@ -149,8 +125,8 @@ async function handleLogout(req, res) {
     res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
 
     const reason = String(req.query.reason || req.body?.reason || '').trim().toLowerCase();
-    const redirectTarget = reason === 'timeout'
-        ? '/login?msg=session_expired'
+    const redirectTarget = (reason === 'timeout' || reason === 'idle')
+        ? '/login?reason=idle'
         : '/login?msg=logged_out';
 
     if (req.headers.accept?.includes('application/json') || req.xhr) {
@@ -166,9 +142,9 @@ router.post('/session/keepalive', noCacheProtectedRoutes, requireAuth, async (re
         const api = createApiClient(req.authToken, req.selectedOwnerId);
         const { data } = await api.post('/api/auth/refresh');
 
-        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(10 * 60 * 1000));
+        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(SLIDING_COOKIE_MS));
         if (req.cookies?.[ADMIN_OWNER_COOKIE]) {
-            res.cookie(ADMIN_OWNER_COOKIE, String(req.cookies[ADMIN_OWNER_COOKIE]), cookieOptions(10 * 60 * 1000));
+            res.cookie(ADMIN_OWNER_COOKIE, String(req.cookies[ADMIN_OWNER_COOKIE]), cookieOptions(SLIDING_COOKIE_MS));
         }
 
         return res.json({
@@ -240,6 +216,51 @@ router.get('/payments/cashfree-link/return', async (req, res) => {
             linkId,
             result: null
         });
+    }
+});
+
+router.post('/register-owner', noCacheProtectedRoutes, loginLimiter, async (req, res) => {
+    const fullName = String(req.body.fullName || '').trim();
+    const email = String(req.body.email || '').trim();
+    const phone = String(req.body.phone || '').trim();
+    const password = String(req.body.password || '');
+
+    if (!fullName || !email || !phone || password.trim().length < 6) {
+        setFlash(res, 'danger', 'Full name, valid email, mobile number, and password (min 6 chars) are required.');
+        return res.redirect('/login');
+    }
+
+    try {
+        const api = createApiClient();
+        const { data } = await api.post('/api/auth/register-owner', { fullName, email, phone, password });
+        res.cookie(TOKEN_COOKIE, data.token, cookieOptions(SLIDING_COOKIE_MS));
+        res.clearCookie(ADMIN_OWNER_COOKIE, clearCookieOptions());
+        setFlash(res, 'success', `Welcome to PGMS Pro, ${data.user.fullName}!`);
+        return res.redirect(getDashboardPathForRole(data.user.role));
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Unable to register PG Owner account.'));
+        return res.redirect('/login');
+    }
+});
+
+router.post('/forgot-password', noCacheProtectedRoutes, loginLimiter, async (req, res) => {
+    const email = String(req.body.email || '').trim();
+    const phone = String(req.body.phone || '').trim();
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!email || !phone || newPassword.trim().length < 6) {
+        setFlash(res, 'danger', 'Registered email, mobile number, and new password (min 6 chars) are required.');
+        return res.redirect('/login');
+    }
+
+    try {
+        const api = createApiClient();
+        const { data } = await api.post('/api/auth/forgot-password', { email, phone, newPassword });
+        setFlash(res, 'success', data.message || 'Password reset successfully. Please sign in.');
+        return res.redirect('/login');
+    } catch (err) {
+        setFlash(res, 'danger', extractApiError(err, 'Unable to reset password.'));
+        return res.redirect('/login');
     }
 });
 

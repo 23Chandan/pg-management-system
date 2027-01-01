@@ -64,7 +64,7 @@ router.get('/', async (req, res) => {
                 ...(payMode ? { mode: payMode } : {}),
                 ...(payType ? { type: payType } : {})
             }
-        });
+        }).catch(() => ({ data: [] }));
         const expensesPromise = scopedApi.get('/api/expenses', {
             params: {
                 ...(propertyId ? { propertyId } : {}),

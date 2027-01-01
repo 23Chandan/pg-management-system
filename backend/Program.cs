@@ -15,6 +15,12 @@ using PgManagement.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var renderPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(renderPort) && int.TryParse(renderPort.Trim(), out var parsedPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{parsedPort}");
+}
+
 if (builder.Environment.IsProduction())
 {
     builder.Logging.ClearProviders();
@@ -244,12 +250,32 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     .IgnoreQueryFilters()
                     .AsNoTracking()
                     .Where(u => u.Id == userId)
-                    .Select(u => new { u.TokenVersion, u.IsActive })
+                    .Select(u => new { u.TokenVersion, u.IsActive, u.LastActivityAtUtc })
                     .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
 
                 if (currentUser is null || !currentUser.IsActive || currentUser.TokenVersion != tokenVersion)
                 {
                     context.Fail("Session has been logged out or revoked.");
+                    return;
+                }
+
+                var utcNow = DateTime.UtcNow;
+                if (currentUser.LastActivityAtUtc.HasValue &&
+                    utcNow - currentUser.LastActivityAtUtc.Value > TimeSpan.FromMinutes(10))
+                {
+                    context.Fail("Session expired due to 10 minutes of inactivity.");
+                    return;
+                }
+
+                if (!currentUser.LastActivityAtUtc.HasValue ||
+                    utcNow - currentUser.LastActivityAtUtc.Value > TimeSpan.FromSeconds(30))
+                {
+                    await db.Users
+                        .IgnoreQueryFilters()
+                        .Where(u => u.Id == userId)
+                        .ExecuteUpdateAsync(
+                            s => s.SetProperty(u => u.LastActivityAtUtc, utcNow),
+                            context.HttpContext.RequestAborted);
                 }
             }
         };
@@ -397,8 +423,16 @@ if (!EF.IsDesignTime)
     _ = app.Services.GetRequiredService<IPrivateFileStorageService>();
     _ = app.Services.GetRequiredService<IPublicPaymentTokenService>();
 
-    using var scope = app.Services.CreateScope();
-    await DbSeeder.SeedAsync(scope.ServiceProvider);
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        await DbSeeder.SeedAsync(scope.ServiceProvider);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogCritical(ex, "Fatal error during database migration/seeding on startup.");
+        throw;
+    }
 }
 
 app.Run();

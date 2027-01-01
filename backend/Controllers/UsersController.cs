@@ -129,6 +129,11 @@ public class UsersController : ControllerBase
     public async Task<ActionResult<UserResponse>> CreateUser([FromBody] CreateUserRequest request)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(normalizedEmail, @"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"))
+        {
+            return BadRequest(new { message = "Please enter a valid email address with a valid domain (e.g., name@example.com)." });
+        }
+
         var emailExists = await _db.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail);
         if (emailExists)
         {

@@ -202,8 +202,12 @@ public class CommunicationService : ICommunicationService
                     else
                     {
                         var waFallback = WhatsAppLinkHelper.BuildWhatsAppLink(guest.Phone, body);
-                        logBody = $"{body} | Fallback wa.me: {waFallback}";
+                        logBody = $"{body} | Error: {result.ErrorMessage ?? "Unknown error"} | Fallback wa.me: {waFallback}";
                     }
+                }
+                else if (channel == CommunicationChannel.Email && !result.Success)
+                {
+                    logBody = $"{body} | Email Error: {result.ErrorMessage ?? "SMTP delivery failed."}";
                 }
 
                 _db.CommunicationLogs.Add(new CommunicationLog
@@ -213,7 +217,7 @@ public class CommunicationService : ICommunicationService
                     GuestId = guest.Id,
                     GuestName = guest.FullName,
                     RecipientPhone = channel == CommunicationChannel.WhatsApp
-                        ? (result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(guest.Phone))
+                        ? WhatsAppLinkHelper.FormatE164(result.NormalizedPhone ?? guest.Phone)
                         : guest.Email,
                     TemplateName = channel == CommunicationChannel.WhatsApp && !_whatsAppOptions.CurrentValue.IsWaLinkProvider
                         ? (_whatsAppOptions.CurrentValue.Templates?.RentPaymentReminder ?? _whatsAppOptions.CurrentValue.RentReminderTemplateName)
@@ -430,7 +434,7 @@ public class CommunicationService : ICommunicationService
                     GuestId = target.Guest.Id,
                     GuestName = target.Guest.FullName,
                     RecipientPhone = channel == CommunicationChannel.WhatsApp
-                        ? (result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(target.Guest.Phone))
+                        ? WhatsAppLinkHelper.FormatE164(result.NormalizedPhone ?? target.Guest.Phone)
                         : target.Guest.Email,
                     ExternalMessageId = result.ExternalId,
                     ErrorMessage = result.Success ? null : result.ErrorMessage,
