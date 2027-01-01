@@ -1395,6 +1395,48 @@ router.post('/guests/:id/resend-welcome', async (req, res) => {
     return res.redirect(back);
 });
 
+router.post('/properties/:propertyId/payment-settings/ac-rate', requireRole('SuperAdmin', 'PgOwner', 'PgManager'), async (req, res) => {
+    const propertyId = Number(req.params.propertyId);
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const back = safeRedirectPath(req, `${basePath}?tab=payment-rules&propertyId=${propertyId}`);
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        const rate = Number(req.body.acElectricityRatePerUnit || 0);
+        await api.patch(`/api/properties/${propertyId}/payment-settings/ac-rate`, {
+            acElectricityRatePerUnit: Number.isFinite(rate) && rate >= 0 ? rate : 0
+        });
+        req.session.flash = { type: 'success', message: 'AC electricity rate updated.' };
+    } catch (err) {
+        req.session.flash = { type: 'error', message: getErrorMessage(err, 'Failed to update AC electricity rate.') };
+    }
+    return res.redirect(back);
+});
+
+router.post('/ac-meters/readings', requireRole('SuperAdmin', 'PgOwner', 'PgManager'), async (req, res) => {
+    const basePath = getDashboardPathForRole(req.user?.role);
+    const propertyId = req.body.propertyId ? Number(req.body.propertyId) : null;
+    const defaultBack = propertyId ? `${basePath}?tab=ac-meters&propertyId=${propertyId}` : `${basePath}?tab=ac-meters`;
+    const back = safeRedirectPath(req, defaultBack);
+    const api = createApiClient(req.authToken, req.selectedOwnerId);
+
+    try {
+        const { data } = await api.post('/api/ac-meters/readings', {
+            roomId: Number(req.body.roomId),
+            readingDate: req.body.readingDate,
+            currentReading: Number(req.body.currentReading),
+            readingType: req.body.readingType || 'MonthlyBilling'
+        });
+        req.session.flash = {
+            type: 'success',
+            message: `Saved AC meter reading for ${data.roomNumber}: ${data.consumedUnits} units (INR ${Number(data.totalBillAmount || 0).toFixed(2)}).`
+        };
+    } catch (err) {
+        req.session.flash = { type: 'error', message: getErrorMessage(err, 'Failed to save AC meter reading.') };
+    }
+    return res.redirect(back);
+});
+
 router.get('/properties/:propertyId/payment-settings', async (req, res) => {
     const api = createApiClient(req.authToken, req.selectedOwnerId);
     try {
@@ -1432,7 +1474,10 @@ router.post('/properties/:propertyId/payment-settings', requireRole('SuperAdmin'
             cashfreeWebhookSecret: req.body.cashfreeWebhookSecret || null,
             razorpayKeyId: req.body.razorpayKeyId !== undefined ? req.body.razorpayKeyId : null,
             razorpayKeySecret: req.body.razorpayKeySecret || null,
-            razorpayWebhookSecret: req.body.razorpayWebhookSecret || null
+            razorpayWebhookSecret: req.body.razorpayWebhookSecret || null,
+            acElectricityRatePerUnit: req.body.acElectricityRatePerUnit !== undefined && req.body.acElectricityRatePerUnit !== ''
+                ? Number(req.body.acElectricityRatePerUnit)
+                : null
         };
 
         await api.put(`/api/properties/${propertyId}/payment-settings`, payload);

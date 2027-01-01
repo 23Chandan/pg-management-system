@@ -1,5 +1,43 @@
 # Changelog
 
+## [Round 2 QA Fixes & WhatsApp-Only Notifications (Remove Email/SMTP)] - 2027-01-01
+### Removed
+- **Email / SMTP Notification Pipeline (`backend/Services/SmtpEmailService.cs`, `Program.cs`, `CommunicationService.cs`):**
+  - Deleted `SmtpEmailService.cs` (`IEmailService` / `SmtpEmailService`), removed `SmtpOptions` & `IEmailService` DI registration in `Program.cs`, and removed all `CommunicationChannel.Email` dispatch loops from `CommunicationService.RunDailyNotificationsAsync`, birthday wishes, and `SendFestivalBroadcastAsync` (WhatsApp Cloud API only).
+- **Unused Email Contact Block (`frontend/views/public/contact.ejs`):**
+  - Removed `Email Support` block and replaced `[Support Phone]`, `[Business Hours]`, `[Business Address]`, and `[Jurisdiction/Country]` across `contact.ejs`, `privacy-policy.ejs`, and `terms.ejs`.
+### Fixed
+- **REG-03 (Broken Property Image on `/`):** Removed initial empty `src=""` on `#pgModalCoverImg` in `landing.ejs`, cleared `src` when no cover image exists, and added `onerror` fallback to hide `#pgModalCoverWrap` cleanly.
+- **REG-01 (Duplicated `Room` Prefix):** Normalized `Room ` prefix stripping (`/^room\s+/i`) across `occupancy-grid.ejs`, `admin/dashboard.ejs`, `owner/dashboard.ejs`, `manager/dashboard.ejs`, `billing-section.ejs`, `join-pg.ejs`, `app.js`, and `property-setup.js`.
+- **REG-02 (Duplicated City on `/join/:code`):** Deduplicated trailing `, {city}` in `join-pg.ejs` when already included in `pg.address`.
+- **REG-04 (UI Clipping & Sidebar Scrollbar):** Expanded `Room / Hall *` (`col-md-4`) in `onboarding-wizard.ejs`, `Breakfast`/`Lunch`/`Dinner` (`col-md-4`) in `community-section.ejs`, and added `min-width: 0; flex: 1;` (`layout.ejs`) + `overflow-x: hidden;` on `.pgms-sidebar` (`pro-theme.css`).
+- **BUG-12 (Canonical E.164 Logs):** Updated `UsersController.cs` and `GuestCheckInService.cs` to log `CommunicationLog.RecipientPhone` using `WhatsAppLinkHelper.FormatE164(...)` (`+91XXXXXXXXXX`).
+
+## [Manager Property Validation & 403 Fix on `/manager?tab=payment-rules`] - 2027-01-01
+### Fixed
+- **Manager Route Property Validation (`frontend/routes/managerRoutes.js`):**
+  - Fetched `GET /api/properties` before issuing property-scoped `Promise.all` API calls so stale/unassigned `propertyId` query params or `pgms_selected_property_id` cookies never trigger `403 Forbidden` across backend endpoints.
+  - When a `PgManager` has 0 assigned properties, clears any stale `pgms_selected_property_id` cookie and renders `/manager` cleanly without firing failing property-scoped requests.
+  - When a `PgManager` has assigned properties and requests an unassigned `propertyId`, automatically falls back to their first assigned property.
+- **Unassigned Manager Empty State (`frontend/views/partials/payment-rules-section.ejs`, `frontend/views/manager/dashboard.ejs`):**
+  - Added explicit manager empty-state messaging (*"No properties are assigned to your account yet. Please ask the PG Owner to assign a property."*) instead of `"Create a property first..."`.
+
+## [AC Electricity Meter Reading & Day-Wise Pro-Rata Billing] - 2027-01-01
+### Added & Updated
+- **Entities & Migration (`20270101073205_AddAcElectricityBilling`):**
+  - Added `AcElectricityRatePerUnit` (`decimal`) to `PropertyPaymentSettings`, `HasAcMeter` (`bool`) and `LastAcMeterReading` (`decimal`) to `Unit`, `AcBillBreakdown` (`string?`) to `RentInvoice`, and created `AcMeterReading` (`Id`, `PgOwnerId`, `PropertyId`, `RoomId`, `ReadingDate`, `PreviousReading`, `CurrentReading`, `ConsumedUnits`, `RatePerUnit`, `TotalBillAmount`, `ReadingType`, `RecordedByUserId`, `RecordedByUserName`, `CreatedAt`).
+- **Backend APIs (`PropertyPaymentSettingsController.cs`, `RoomsController.cs`, `PropertySetupService.cs`, `AcMeterController.cs`):**
+  - Added `PATCH /api/properties/{propertyId}/payment-settings/ac-rate` (`SuperAdmin,PgOwner,PgManager`) so both Owners and Managers can configure `AcElectricityRatePerUnit`.
+  - Added `HasAcMeter` and `LastAcMeterReading` support in room/unit create, update, and matrix DTOs.
+  - Added `GET /api/ac-meters/rooms`, `GET /api/ac-meters/readings`, and `POST /api/ac-meters/readings` (updates `Unit.LastAcMeterReading` without sending WhatsApp messages).
+- **Day-Wise Pro-Rata Billing, PDF Receipt & WhatsApp Breakdown (`RentCalculationService.cs`, `InvoicePdfService.cs`, `CommunicationService.cs`, `InvoicesController.cs`):**
+  - Split each `AcMeterReading` slab proportionally by active guest-days across overlapping stays in that room (empty beds are never charged), populating `RentInvoice.ElectricityCharges` and `AcBillBreakdown`.
+  - Updated `InvoicePdfService` to itemize `Monthly Rent` and `AC Electricity Bill` (+ `AcBillBreakdown`) separately.
+  - Updated `InvoicesController.DispatchRentReminderForInvoiceAsync` and `CommunicationService.RunDailyNotificationsAsync` to send a separate follow-up WhatsApp text message (`⚡ *AC Electricity Bill Breakdown*`) after `pg_rent_payment_reminder` when `ElectricityCharges > 0`.
+- **Frontend UI (`payment-rules-section.ejs`, `property-layout.ejs`, `property-setup.js`, `ac-meter-section.ejs`, `layout.ejs`, `ownerRoutes.js`, `managerRoutes.js`, `owner/dashboard.ejs`, `payments-section.ejs`, `billing-section.ejs`, `guest-details.ejs`):**
+  - Added `AC Electricity Rate (INR / Unit)` in Rules & Payment Settings (editable by Owner & Manager), `Has Separate AC Sub-Meter` + `Opening / Last AC Meter Reading` in room setup, and the **AC Meter Readings** tab with live consumed-units/bill preview.
+  - Displayed **Rent Collected**, **AC Electricity Collected**, and **Total Collected** separately on Owner Dashboard & Payment Records, and showed AC electricity line items on Billing & Invoices and Guest Payment History.
+
 ## [Security & Session Audit: Remove Guest OTP, Enforce 10m Sliding Idle Timeout & Strict Route Protection] - 2027-01-01
 ### Security & Auth
 - **Removed Guest OTP & Mobile OTP Flows (`AuthController.cs`, `PublicController.cs`, `authRoutes.js`, `publicRoutes.js`, `login.ejs`, `join-pg.ejs`):**

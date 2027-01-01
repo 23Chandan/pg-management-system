@@ -348,7 +348,14 @@
                                     }
                                 %>
                                     <tr>
-                                        <td class="fw-semibold"><%= fmtMonthLabel(inv.billingMonth) %></td>
+                                        <td>
+                                            <div class="fw-semibold"><%= fmtMonthLabel(inv.billingMonth) %></div>
+                                            <% if (Number(inv.electricityCharges || 0) > 0) { %>
+                                                <div class="text-muted" style="font-size: 0.72rem;" title="<%= inv.acBillBreakdown || '' %>">
+                                                    Rent: <%= fmtInr(inv.baseRent) %> · AC: <%= fmtInr(inv.electricityCharges) %>
+                                                </div>
+                                            <% } %>
+                                        </td>
                                         <td class="text-muted text-nowrap"><%= paidDateLabel %></td>
                                         <td class="text-end fw-bold text-success text-nowrap"><%= fmtInr(amt) %></td>
                                     </tr>

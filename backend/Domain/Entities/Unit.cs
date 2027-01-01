@@ -16,10 +16,13 @@ public class Unit : ITenantEntity
     public bool HasCommonBathroom { get; set; } = false;
     public bool HasBalcony { get; set; } = false;
     public decimal? SecurityDeposit { get; set; }
+    public bool HasAcMeter { get; set; } = false;
+    public decimal LastAcMeterReading { get; set; } = 0m;
 
     public User PgOwner { get; set; } = null!;
     public PgProperty Property { get; set; } = null!;
     public Floor Floor { get; set; } = null!;
     public ICollection<Bed> Beds { get; set; } = new List<Bed>();
     public ICollection<ElectricityReading> ElectricityReadings { get; set; } = new List<ElectricityReading>();
+    public ICollection<AcMeterReading> AcMeterReadings { get; set; } = new List<AcMeterReading>();
 }

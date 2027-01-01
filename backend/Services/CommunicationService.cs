@@ -27,7 +27,6 @@ public class CommunicationService : ICommunicationService
     private readonly AppDbContext _db;
     private readonly IWhatsAppService _whatsAppService;
     private readonly IWhatsAppNotificationService _whatsAppNotificationService;
-    private readonly IEmailService _emailService;
     private readonly IRentCalculationService _rentService;
     private readonly IOptionsMonitor<WhatsAppOptions> _whatsAppOptions;
     private readonly NotificationWorkerOptions _workerOptions;
@@ -36,7 +35,6 @@ public class CommunicationService : ICommunicationService
         AppDbContext db,
         IWhatsAppService whatsAppService,
         IWhatsAppNotificationService whatsAppNotificationService,
-        IEmailService emailService,
         IRentCalculationService rentService,
         IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
         IOptions<NotificationWorkerOptions> workerOptions)
@@ -44,7 +42,6 @@ public class CommunicationService : ICommunicationService
         _db = db;
         _whatsAppService = whatsAppService;
         _whatsAppNotificationService = whatsAppNotificationService;
-        _emailService = emailService;
         _rentService = rentService;
         _whatsAppOptions = whatsAppOptions;
         _workerOptions = workerOptions.Value;
@@ -112,7 +109,7 @@ public class CommunicationService : ICommunicationService
             .Select(l => new { l.GuestId, l.Channel, l.MessageBody })
             .ToListAsync(cancellationToken);
 
-        var channels = new[] { CommunicationChannel.WhatsApp, CommunicationChannel.Email };
+        var channels = new[] { CommunicationChannel.WhatsApp };
 
         foreach (var invoice in dueInvoices)
         {
@@ -198,16 +195,46 @@ public class CommunicationService : ICommunicationService
                         invoice.LastReminderSentAt = DateTime.UtcNow;
                         if (isPreDue) invoice.Stay.PreDueReminderSentForDueDate = invoice.DueDate;
                         if (isDueToday) invoice.Stay.DueDayReminderSentForDueDate = invoice.DueDate;
+
+                        if (!_whatsAppOptions.CurrentValue.IsWaLinkProvider && invoice.ElectricityCharges > 0m)
+                        {
+                            var acMsg =
+                                $"⚡ *AC Electricity Bill Breakdown*\n" +
+                                $"Property: {invoice.Property.Name}\n" +
+                                $"Period: {invoice.BillingMonth}\n" +
+                                (!string.IsNullOrWhiteSpace(invoice.AcBillBreakdown) ? $"Meter Reading: {invoice.AcBillBreakdown}\n" : "") +
+                                $"Monthly Rent: INR {invoice.BaseRent:N2}\n" +
+                                $"Your AC Share: INR {invoice.ElectricityCharges:N2}\n" +
+                                $"Total Payable: INR {balanceDue:N2}";
+
+                            var acResult = await _whatsAppService.SendTextMessageAsync(
+                                guest.Phone,
+                                acMsg,
+                                allowTemplateFallback: false,
+                                cancellationToken: cancellationToken);
+
+                            _db.CommunicationLogs.Add(new CommunicationLog
+                            {
+                                PgOwnerId = invoice.PgOwnerId,
+                                PropertyId = invoice.PropertyId,
+                                GuestId = guest.Id,
+                                GuestName = guest.FullName,
+                                RecipientPhone = WhatsAppLinkHelper.FormatE164(acResult.NormalizedPhone ?? guest.Phone),
+                                ExternalMessageId = acResult.ExternalId,
+                                ErrorMessage = acResult.Success ? null : acResult.ErrorMessage,
+                                Type = CommunicationType.RentReminder,
+                                Channel = CommunicationChannel.WhatsApp,
+                                MessageBody = acMsg,
+                                Status = acResult.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                                SentAt = DateTime.UtcNow
+                            });
+                        }
                     }
                     else
                     {
                         var waFallback = WhatsAppLinkHelper.BuildWhatsAppLink(guest.Phone, body);
                         logBody = $"{body} | Error: {result.ErrorMessage ?? "Unknown error"} | Fallback wa.me: {waFallback}";
                     }
-                }
-                else if (channel == CommunicationChannel.Email && !result.Success)
-                {
-                    logBody = $"{body} | Email Error: {result.ErrorMessage ?? "SMTP delivery failed."}";
                 }
 
                 _db.CommunicationLogs.Add(new CommunicationLog
@@ -216,9 +243,7 @@ public class CommunicationService : ICommunicationService
                     PropertyId = invoice.PropertyId,
                     GuestId = guest.Id,
                     GuestName = guest.FullName,
-                    RecipientPhone = channel == CommunicationChannel.WhatsApp
-                        ? WhatsAppLinkHelper.FormatE164(result.NormalizedPhone ?? guest.Phone)
-                        : guest.Email,
+                    RecipientPhone = WhatsAppLinkHelper.FormatE164(result.NormalizedPhone ?? guest.Phone),
                     TemplateName = channel == CommunicationChannel.WhatsApp && !_whatsAppOptions.CurrentValue.IsWaLinkProvider
                         ? (_whatsAppOptions.CurrentValue.Templates?.RentPaymentReminder ?? _whatsAppOptions.CurrentValue.RentReminderTemplateName)
                         : null,
@@ -315,6 +340,10 @@ public class CommunicationService : ICommunicationService
                     PgOwnerId = targetOwnerId,
                     PropertyId = targetPropertyId,
                     GuestId = guest.Id,
+                    GuestName = guest.FullName,
+                    RecipientPhone = WhatsAppLinkHelper.FormatE164(result.NormalizedPhone ?? guest.Phone),
+                    ExternalMessageId = result.ExternalId,
+                    ErrorMessage = result.Success ? null : result.ErrorMessage,
                     Type = CommunicationType.BirthdayWish,
                     Channel = channel,
                     MessageBody = body,
@@ -342,17 +371,7 @@ public class CommunicationService : ICommunicationService
         int? resolvedOwnerId,
         CancellationToken cancellationToken = default)
     {
-        var requestedChannels = (request.Channels is { Count: > 0 }
-            ? request.Channels
-            : new List<CommunicationChannel> { CommunicationChannel.WhatsApp, CommunicationChannel.Email })
-            .Where(c => c is CommunicationChannel.WhatsApp or CommunicationChannel.Email)
-            .Distinct()
-            .ToList();
-
-        if (requestedChannels.Count == 0)
-        {
-            throw new ArgumentException("At least one valid channel (WhatsApp or Email) must be selected.");
-        }
+        var requestedChannels = new List<CommunicationChannel> { CommunicationChannel.WhatsApp };
 
         // Resolve target guests via active stays or scoped guest accounts within tenant boundaries
         var staysInScope = await _db.GuestStays
@@ -484,7 +503,6 @@ public class CommunicationService : ICommunicationService
         channel switch
         {
             CommunicationChannel.WhatsApp => _whatsAppService.SendTextMessageAsync(phone, body, cancellationToken),
-            CommunicationChannel.Email => _emailService.SendEmailAsync(email, subject, body, cancellationToken),
             _ => Task.FromResult(new NotificationDeliveryResult(false, false, null, $"Unsupported channel {channel}."))
         };
 }

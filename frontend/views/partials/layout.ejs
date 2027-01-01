@@ -88,6 +88,7 @@
                 label: 'Finance & Ledger',
                 items: [
                     { tab: 'billing', href: '/owner?tab=billing', icon: 'receipt', text: 'Billing & Invoices' },
+                    { tab: 'ac-meters', href: '/owner?tab=ac-meters', icon: 'zap', text: 'AC Meter Readings' },
                     { tab: 'payments', href: '/owner?tab=payments', icon: 'credit-card', text: 'Payment Records' },
                     { tab: 'operations', href: '/owner?tab=operations', icon: 'trending-up', text: 'Profit & Expenses', disabled: true, comingSoon: true }
                 ]
@@ -121,6 +122,7 @@
                 label: 'Finance & Ledger',
                 items: [
                     { tab: 'billing', href: '/manager?tab=billing', icon: 'receipt', text: 'Billing & Rent' },
+                    { tab: 'ac-meters', href: '/manager?tab=ac-meters', icon: 'zap', text: 'AC Meter Readings' },
                     { tab: 'payments', href: '/manager?tab=payments', icon: 'credit-card', text: 'Payment Records' },
                     { tab: 'operations', href: '/manager?tab=operations', icon: 'trending-up', text: 'Expenses & Meters' }
                 ]
@@ -209,7 +211,7 @@
                     style="width:34px;height:34px;font-size:0.85rem;">
                     <%= (user?.fullName || 'U').charAt(0).toUpperCase() %>
                 </div>
-                <div class="pgms-sidebar-text overflow-hidden">
+                <div class="pgms-sidebar-text overflow-hidden" style="min-width: 0; flex: 1;">
                     <div class="fw-semibold small text-truncate"><%= user?.fullName %></div>
                     <div class="text-muted text-truncate" style="font-size:0.7rem;"><%= user?.email %></div>
                 </div>

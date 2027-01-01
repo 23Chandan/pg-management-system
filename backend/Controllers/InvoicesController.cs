@@ -831,6 +831,32 @@ public class InvoicesController : ControllerBase
         if (result.Success)
         {
             invoice.LastReminderSentAt = DateTime.UtcNow;
+
+            if (!overdueOnly && !waOpts.IsWaLinkProvider && invoice.ElectricityCharges > 0m)
+            {
+                var acMsg = BuildAcBreakdownFollowUpMessage(invoice, balanceDue);
+                var acResult = await _whatsAppService.SendTextMessageAsync(
+                    guest.Phone,
+                    acMsg,
+                    allowTemplateFallback: false,
+                    cancellationToken: cancellationToken);
+
+                _db.CommunicationLogs.Add(new CommunicationLog
+                {
+                    PgOwnerId = invoice.PgOwnerId,
+                    PropertyId = invoice.PropertyId,
+                    GuestId = guest.Id,
+                    GuestName = guest.FullName,
+                    RecipientPhone = WhatsAppLinkHelper.FormatE164(acResult.NormalizedPhone ?? guest.Phone),
+                    ExternalMessageId = acResult.ExternalId,
+                    ErrorMessage = acResult.Success ? null : acResult.ErrorMessage,
+                    Type = CommunicationType.RentReminder,
+                    Channel = CommunicationChannel.WhatsApp,
+                    MessageBody = acMsg,
+                    Status = acResult.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    SentAt = DateTime.UtcNow
+                });
+            }
         }
 
         _db.CommunicationLogs.Add(new CommunicationLog
@@ -1447,5 +1473,25 @@ public class InvoicesController : ControllerBase
         await _db.SaveChangesAsync();
 
         return Ok(DomainMappers.ToPaymentTransactionDto(payment));
+    }
+
+    private static string BuildAcBreakdownFollowUpMessage(RentInvoice invoice, decimal balanceDue)
+    {
+        var lines = new List<string>
+        {
+            "⚡ *AC Electricity Bill Breakdown*",
+            $"Property: {invoice.Property.Name}",
+            $"Period: {invoice.BillingMonth}"
+        };
+
+        if (!string.IsNullOrWhiteSpace(invoice.AcBillBreakdown))
+        {
+            lines.Add($"Meter Reading: {invoice.AcBillBreakdown}");
+        }
+
+        lines.Add($"Monthly Rent: INR {invoice.BaseRent:N2}");
+        lines.Add($"Your AC Share: INR {invoice.ElectricityCharges:N2}");
+        lines.Add($"Total Payable: INR {balanceDue:N2}");
+        return string.Join("\n", lines);
     }
 }

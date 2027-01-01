@@ -72,7 +72,9 @@ router.get('/', async (req, res) => {
             pendingApprovalsRes,
             pendingVerificationsRes,
             onboardingInvitesRes,
-            billingRulesRes
+            billingRulesRes,
+            acMeterRoomsRes,
+            acMeterReadingsRes
         ] = await Promise.all([
             api.get('/api/properties'),
             api.get('/api/rooms/occupancy', {
@@ -132,6 +134,12 @@ router.get('/', async (req, res) => {
             }).catch(() => ({ data: [] })),
             api.get('/api/billing-rules', {
                 params: propertyId ? { propertyId } : {}
+            }).catch(() => ({ data: [] })),
+            api.get('/api/ac-meters/rooms', {
+                params: propertyId ? { propertyId } : {}
+            }).catch(() => ({ data: [] })),
+            api.get('/api/ac-meters/readings', {
+                params: propertyId ? { propertyId } : {}
             }).catch(() => ({ data: [] }))
         ]);
 
@@ -176,6 +184,8 @@ router.get('/', async (req, res) => {
             pendingVerifications: pendingVerificationsRes.data,
             onboardingInvites: onboardingInvitesRes.data,
             billingRules: billingRulesRes.data || [],
+            acMeterRooms: acMeterRoomsRes?.data || [],
+            acMeterReadings: acMeterReadingsRes?.data || [],
             filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType, ledgerMonth },
             returnTo: `/owner?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
@@ -211,6 +221,8 @@ router.get('/', async (req, res) => {
             pendingVerifications: [],
             onboardingInvites: [],
             billingRules: [],
+            acMeterRooms: [],
+            acMeterReadings: [],
             filters: { propertyId, status: bedStatus, staffRole, staffStatus, staffSearch, payStatus, payMode, payType, ledgerMonth },
             returnTo: '/owner'
         });

@@ -2,7 +2,15 @@
 
 <%
     const fmtInr = (val) => Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const monthlyAcCollected = (invoices || []).reduce((s, i) => {
+        const paid = Number(i.amountPaid || 0);
+        const tot = Number(i.totalAmount || 0);
+        const elec = Number(i.electricityCharges || 0);
+        if (paid <= 0 || tot <= 0 || elec <= 0) return s;
+        return s + (paid * (elec / tot));
+    }, 0);
     const monthlyRevenueCollected = profitLedger ? Number(profitLedger.totalRevenue || 0) : invoices.reduce((s, i) => s + Number(i.amountPaid || 0), 0);
+    const monthlyRentCollected = Math.max(0, monthlyRevenueCollected - monthlyAcCollected);
     const pendingDues = invoices.reduce((s, i) => s + Number(i.balanceDue || 0), 0);
     const netProfit = profitLedger ? Number(profitLedger.netProfit || 0) : 0;
     const profitMargin = profitLedger ? Number(profitLedger.profitMarginPercent || 0) : 0;
@@ -70,7 +78,7 @@
                     <div>
                         <div class="kpi-label mb-1">Revenue Collected</div>
                         <div class="kpi-value text-success" id="dashRevenueValue">INR <%= fmtInr(monthlyRevenueCollected) %></div>
-                        <div class="small text-muted mt-1" id="dashRevenueSub">Approved rent &amp; onboarding</div>
+                        <div class="small text-muted mt-1" id="dashRevenueSub">Rent: INR <%= fmtInr(monthlyRentCollected) %> · AC Elec: INR <%= fmtInr(monthlyAcCollected) %></div>
                     </div>
                     <span class="kpi-icon-box bg-success-subtle text-success"><i data-lucide="indian-rupee" style="width:20px;height:20px;"></i></span>
                 </div>
@@ -116,6 +124,8 @@
             propertyId: Number(i.propertyId),
             billingMonth: String(i.billingMonth || ''),
             amountPaid: Number(i.amountPaid || 0),
+            totalAmount: Number(i.totalAmount || 0),
+            electricityCharges: Number(i.electricityCharges || 0),
             balanceDue: Number(i.balanceDue || 0),
             status: String(i.status || '')
         }))).replace(/</g, '\\u003c') %>;
@@ -129,6 +139,7 @@
         const monthSel = document.getElementById('dashMonthFilter');
         const propSel = document.getElementById('dashPropertyFilter');
         const revEl = document.getElementById('dashRevenueValue');
+        const revSubEl = document.getElementById('dashRevenueSub');
         const duesEl = document.getElementById('dashDuesValue');
         const duesSubEl = document.getElementById('dashDuesSub');
         const fmt = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -140,11 +151,14 @@
             const filteredInv = invData.filter(i => (!pid || i.propertyId === pid) && (!m || i.billingMonth === m));
             const filteredOnb = onbData.filter(o => o.status === 'Paid' && (!pid || o.propertyId === pid) && (!m || o.month === m));
             const rev = filteredInv.reduce((s, i) => s + i.amountPaid, 0) + filteredOnb.reduce((s, o) => s + o.amount, 0);
+            const acRev = filteredInv.reduce((s, i) => (i.amountPaid > 0 && i.totalAmount > 0 && i.electricityCharges > 0) ? s + (i.amountPaid * (i.electricityCharges / i.totalAmount)) : s, 0);
+            const rentRev = Math.max(0, rev - acRev);
 
             const duesInv = invData.filter(i => (!pid || i.propertyId === pid) && (!m || i.billingMonth === m) && i.status !== 'Paid');
             const dues = duesInv.reduce((s, i) => s + i.balanceDue, 0);
 
             if (revEl) revEl.textContent = `INR ${fmt(rev)}`;
+            if (revSubEl) revSubEl.textContent = `Rent: INR ${fmt(rentRev)} · AC Elec: INR ${fmt(acRev)}`;
             if (duesEl) duesEl.textContent = `INR ${fmt(dues)}`;
             if (duesSubEl) duesSubEl.textContent = `${duesInv.length} open invoice(s)`;
 
@@ -482,7 +496,7 @@
                                     <span class="status-pill pill-<%= b.bookingStatus %>"><%= b.bookingStatus %></span>
                                 </div>
                                 <div class="row g-2 small mb-3">
-                                    <div class="col-6"><span class="text-muted d-block">Bed</span><strong>Room <%= b.roomNumber %> · <%= b.bedLabel %></strong></div>
+                                    <div class="col-6"><span class="text-muted d-block">Bed</span><strong>Room <%= String(b.roomNumber || '').replace(/^room\s+/i, '') %> · <%= b.bedLabel %></strong></div>
                                     <div class="col-6"><span class="text-muted d-block">Expected</span><strong><%= b.expectedCheckInDate %></strong></div>
                                     <div class="col-6"><span class="text-muted d-block">Token</span><strong>&#8377;<%= Number(b.tokenAmount).toFixed(2) %></strong></div>
                                     <div class="col-6"><span class="text-muted d-block">Payment</span><span class="status-pill pill-<%= b.paymentStatus %>"><%= b.paymentStatus %></span></div>
@@ -511,7 +525,7 @@
                             <% bookings.forEach(b => { %>
                                 <tr>
                                     <td><strong><%= b.guestName %></strong><div class="text-muted"><%= b.guestPhone %></div></td>
-                                    <td><%= b.propertyName %><div class="text-muted">Room <%= b.roomNumber %> · <%= b.bedLabel %></div></td>
+                                    <td><%= b.propertyName %><div class="text-muted">Room <%= String(b.roomNumber || '').replace(/^room\s+/i, '') %> · <%= b.bedLabel %></div></td>
                                     <td><%= b.expectedCheckInDate %></td>
                                     <td>INR <%= Number(b.tokenAmount).toFixed(2) %></td>
                                     <td><span class="status-pill pill-<%= b.paymentStatus %>"><%= b.paymentStatus === 'Paid' ? 'Payment Successful' : b.paymentStatus %></span></td>
@@ -720,6 +734,8 @@
     <%- include('../partials/operations-section', { basePath: '/owner' }) %>
 <% } else if (activeTab === 'community') { %>
     <%- include('../partials/community-section', { basePath: '/owner' }) %>
+<% } else if (activeTab === 'ac-meters') { %>
+    <%- include('../partials/ac-meter-section', { basePath: '/owner' }) %>
 <% } else if (activeTab === 'payment-rules') { %>
     <%- include('../partials/payment-rules-section', { basePath: '/owner' }) %>
 <% } else if (activeTab === 'communications') { %>

@@ -546,6 +546,15 @@
     const unitAttachedBathCheck = document.getElementById('unitAttachedBathCheck');
     const unitCommonBathCheck = document.getElementById('unitCommonBathCheck');
     const unitHasBalconyCheck = document.getElementById('unitHasBalconyCheck');
+    const unitHasAcMeterCheck = document.getElementById('unitHasAcMeterCheck');
+    const unitAcMeterReadingWrap = document.getElementById('unitAcMeterReadingWrap');
+    const unitLastAcMeterReadingInput = document.getElementById('unitLastAcMeterReadingInput');
+    const bulkHasAcMeterCheck = document.getElementById('bulkHasAcMeterCheck');
+    if (unitHasAcMeterCheck && unitAcMeterReadingWrap) {
+        unitHasAcMeterCheck.addEventListener('change', () => {
+            unitAcMeterReadingWrap.classList.toggle('d-none', !unitHasAcMeterCheck.checked);
+        });
+    }
     const saveUnitBtn = document.getElementById('saveUnitBtn');
     const duplicateUnitBtn = document.getElementById('duplicateUnitBtn');
     const deleteUnitBtn = document.getElementById('deleteUnitBtn');
@@ -735,7 +744,7 @@
             const titleEl = document.createElement('div');
             titleEl.className = 'fw-bold fs-6 d-flex align-items-center gap-2';
             const nameText = document.createElement('span');
-            nameText.textContent = unit.type === 'Hall' ? unit.name : `Room ${unit.name}`;
+            nameText.textContent = unit.type === 'Hall' ? unit.name : `Room ${String(unit.name || '').replace(/^room\s+/i, '')}`;
             const typeBadge = document.createElement('span');
             typeBadge.className = unit.type === 'Hall'
                 ? 'badge bg-info-subtle text-info-emphasis'
@@ -1042,6 +1051,9 @@
                 unitCommonBathCheck.checked = !unit.hasAttachedBathroom && !!unit.hasCommonBathroom;
             }
             unitHasBalconyCheck.checked = !!unit.hasBalcony;
+            if (unitHasAcMeterCheck) unitHasAcMeterCheck.checked = !!unit.hasAcMeter;
+            if (unitLastAcMeterReadingInput) unitLastAcMeterReadingInput.value = String(unit.lastAcMeterReading ?? 0);
+            if (unitAcMeterReadingWrap) unitAcMeterReadingWrap.classList.toggle('d-none', !unit.hasAcMeter);
 
             duplicateUnitBtn.classList.remove('d-none');
             deleteUnitBtn.classList.remove('d-none');
@@ -1064,6 +1076,9 @@
             unitAttachedBathCheck.checked = false;
             if (unitCommonBathCheck) unitCommonBathCheck.checked = false;
             unitHasBalconyCheck.checked = false;
+            if (unitHasAcMeterCheck) unitHasAcMeterCheck.checked = false;
+            if (unitLastAcMeterReadingInput) unitLastAcMeterReadingInput.value = '0';
+            if (unitAcMeterReadingWrap) unitAcMeterReadingWrap.classList.add('d-none');
 
             duplicateUnitBtn.classList.add('d-none');
             deleteUnitBtn.classList.add('d-none');
@@ -1128,7 +1143,11 @@
             isAc: unitIsAcCheck.checked,
             hasAttachedBathroom: unitAttachedBathCheck.checked,
             hasCommonBathroom: unitCommonBathCheck ? (!unitAttachedBathCheck.checked && unitCommonBathCheck.checked) : false,
-            hasBalcony: unitHasBalconyCheck.checked
+            hasBalcony: unitHasBalconyCheck.checked,
+            hasAcMeter: unitHasAcMeterCheck ? unitHasAcMeterCheck.checked : false,
+            lastAcMeterReading: unitHasAcMeterCheck && unitHasAcMeterCheck.checked && unitLastAcMeterReadingInput
+                ? Number(unitLastAcMeterReadingInput.value || 0)
+                : null
         };
 
         const editId = unitEditorId.value;
@@ -1423,7 +1442,8 @@
                     isAc: bulkAcCheck.checked,
                     hasAttachedBathroom: bulkBathCheck.checked,
                     hasCommonBathroom: bulkCommonBathCheck ? (!bulkBathCheck.checked && bulkCommonBathCheck.checked) : false,
-                    hasBalcony: bulkBalconyCheck.checked
+                    hasBalcony: bulkBalconyCheck.checked,
+                    hasAcMeter: bulkHasAcMeterCheck ? bulkHasAcMeterCheck.checked : false
                 })
             });
             if (bulkAddModal) bulkAddModal.hide();

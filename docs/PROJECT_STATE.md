@@ -1,7 +1,7 @@
 # Project State
 
 **Last Updated:** 2027-01-01  
-**Current Phase:** Phase 11 — 13-Bug Production Audit Fix Pass (P0–P3 Completed)
+**Current Phase:** Phase 12 — Round 2 QA Fixes & WhatsApp-Only Notifications (Completed)
 
 ## Stack & Configuration
 - **Backend:** ASP.NET Core Web API (`net10.0`) at `backend/PgManagement.Api.csproj` (`http://localhost:5086` locally; `http://+:8080` in `backend/Dockerfile`)

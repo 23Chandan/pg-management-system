@@ -129,7 +129,8 @@ public record RentInvoiceDto(
     string? CashfreePaymentSessionId = null,
     DateTime? LastReminderSentAt = null,
     DateOnly? ReminderDate = null,
-    DateOnly? CheckInDate = null);
+    DateOnly? CheckInDate = null,
+    string? AcBillBreakdown = null);
 
 public record MonthlyBillingBatchResultDto(
     string BillingMonth,

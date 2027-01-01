@@ -245,24 +245,24 @@ document.getElementById('upiProofLightboxModal')?.addEventListener('show.bs.moda
             <h6 class="fw-bold mb-3"><i class="bi bi-egg-fried me-2 text-success"></i>Weekly Food Menu</h6>
             <form method="POST" action="/ops/food-menus" class="row g-2 mb-3 border-bottom pb-3">
                 <input type="hidden" name="returnTo" value="<%= returnTo %>" />
-                <div class="col-md-4">
+                <div class="col-12 col-md-6">
                     <select name="propertyId" class="form-select form-select-sm" required>
                         <% properties.forEach(p => { %>
                             <option value="<%= p.id %>" <%= Number(filters?.propertyId) === p.id ? 'selected' : '' %>><%= p.name %></option>
                         <% }) %>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-12 col-md-6">
                     <select name="dayOfWeek" class="form-select form-select-sm" required>
                         <% daysOfWeek.forEach(d => { %>
                             <option value="<%= d %>"><%= d %></option>
                         <% }) %>
                     </select>
                 </div>
-                <div class="col-md-5"><input type="text" name="breakfast" class="form-control form-control-sm" placeholder="Breakfast (e.g. Poha & Tea)" required /></div>
-                <div class="col-md-5"><input type="text" name="lunch" class="form-control form-control-sm" placeholder="Lunch (e.g. Dal, Rice, Roti, Sabzi)" required /></div>
-                <div class="col-md-5"><input type="text" name="dinner" class="form-control form-control-sm" placeholder="Dinner (e.g. Paneer Curry, Chapati)" required /></div>
-                <div class="col-md-2"><button type="submit" class="btn btn-success btn-sm w-100" <%= properties.length === 0 ? 'disabled' : '' %>>Save</button></div>
+                <div class="col-12 col-md-4"><input type="text" name="breakfast" class="form-control form-control-sm" placeholder="Breakfast (Poha & Tea)" required /></div>
+                <div class="col-12 col-md-4"><input type="text" name="lunch" class="form-control form-control-sm" placeholder="Lunch (Dal, Rice, Roti)" required /></div>
+                <div class="col-12 col-md-4"><input type="text" name="dinner" class="form-control form-control-sm" placeholder="Dinner (Paneer, Chapati)" required /></div>
+                <div class="col-12 d-flex justify-content-end"><button type="submit" class="btn btn-success btn-sm px-3" <%= properties.length === 0 ? 'disabled' : '' %>>Save Menu</button></div>
             </form>
 
             <div class="table-responsive">

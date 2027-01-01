@@ -39,8 +39,53 @@ router.get('/', async (req, res) => {
     const api = createApiClient(req.authToken);
 
     try {
+        const propertiesRes = await api.get('/api/properties');
+        const propertiesList = Array.isArray(propertiesRes.data) ? propertiesRes.data : [];
+
+        if (propertiesList.length === 0) {
+            if (propertyId) {
+                res.clearCookie('pgms_selected_property_id', { path: '/' });
+            }
+            return res.render('manager/dashboard', {
+                title: 'Manager Operations',
+                activeTab,
+                properties: [],
+                selectedPropertyId: null,
+                paymentSettings: null,
+                paymentSettingsMap: {},
+                occupancy: {
+                    summary: { totalRooms: 0, totalBeds: 0, availableBeds: 0, reservedBeds: 0, occupiedBeds: 0, maintenanceBeds: 0, occupancyRatePercent: 0 },
+                    rooms: []
+                },
+                bookings: [],
+                guests: [],
+                invoices: [],
+                communications: [],
+                onboardingPayments: [],
+                expenses: [],
+                profitLedger: null,
+                electricityReadings: [],
+                complaints: [],
+                foodMenus: [],
+                notices: [],
+                pendingApprovals: [],
+                pendingVerifications: [],
+                onboardingInvites: [],
+                acMeterRooms: [],
+                acMeterReadings: [],
+                filters: { propertyId: null, status: bedStatus, payStatus, payMode, payType, ledgerMonth },
+                returnTo: `/manager?tab=${encodeURIComponent(activeTab)}`
+            });
+        }
+
+        if (propertyId && !propertiesList.some((p) => Number(p.id) === propertyId)) {
+            propertyId = Number(propertiesList[0].id);
+            res.cookie('pgms_selected_property_id', String(propertyId), { path: '/', maxAge: 30 * 24 * 60 * 60 * 1000, sameSite: 'lax' });
+        } else if (!propertyId && activeTab === 'payment-rules') {
+            propertyId = Number(propertiesList[0].id);
+        }
+
         const [
-            propertiesRes,
             occupancyRes,
             bookingsRes,
             guestsRes,
@@ -55,9 +100,10 @@ router.get('/', async (req, res) => {
             noticesRes,
             pendingApprovalsRes,
             pendingVerificationsRes,
-            onboardingInvitesRes
+            onboardingInvitesRes,
+            acMeterRoomsRes,
+            acMeterReadingsRes
         ] = await Promise.all([
-            api.get('/api/properties'),
             api.get('/api/rooms/occupancy', {
                 params: {
                     ...(propertyId ? { propertyId } : {}),
@@ -104,10 +150,15 @@ router.get('/', async (req, res) => {
                     ...(propertyId ? { propertyId } : {}),
                     frontendBaseUrl: resolveFrontendBaseUrl(req)
                 }
+            }).catch(() => ({ data: [] })),
+            api.get('/api/ac-meters/rooms', {
+                params: propertyId ? { propertyId } : {}
+            }).catch(() => ({ data: [] })),
+            api.get('/api/ac-meters/readings', {
+                params: propertyId ? { propertyId } : {}
             }).catch(() => ({ data: [] }))
         ]);
 
-        const propertiesList = Array.isArray(propertiesRes.data) ? propertiesRes.data : [];
         const settingsEntries = await Promise.all(
             propertiesList.map(async (p) => {
                 try {
@@ -144,6 +195,8 @@ router.get('/', async (req, res) => {
             pendingApprovals: pendingApprovalsRes.data,
             pendingVerifications: pendingVerificationsRes.data,
             onboardingInvites: onboardingInvitesRes.data,
+            acMeterRooms: acMeterRoomsRes?.data || [],
+            acMeterReadings: acMeterReadingsRes?.data || [],
             filters: { propertyId, status: bedStatus, payStatus, payMode, payType, ledgerMonth },
             returnTo: `/manager?tab=${encodeURIComponent(activeTab)}${propertyId ? `&propertyId=${propertyId}` : ''}${bedStatus ? `&status=${encodeURIComponent(bedStatus)}` : ''}${ledgerMonth ? `&ledgerMonth=${encodeURIComponent(ledgerMonth)}` : ''}${payStatus ? `&payStatus=${encodeURIComponent(payStatus)}` : ''}${payMode ? `&payMode=${encodeURIComponent(payMode)}` : ''}${payType ? `&payType=${encodeURIComponent(payType)}` : ''}`
         });
@@ -175,6 +228,8 @@ router.get('/', async (req, res) => {
             pendingApprovals: [],
             pendingVerifications: [],
             onboardingInvites: [],
+            acMeterRooms: [],
+            acMeterReadings: [],
             filters: { propertyId, status: bedStatus, payStatus, payMode, payType, ledgerMonth },
             returnTo: '/manager'
         });

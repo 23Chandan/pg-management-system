@@ -147,8 +147,15 @@
                                         <div class="fw-semibold"><%= inv.guestName %></div>
                                         <div class="text-muted"><%= inv.guestPhone %></div>
                                     </td>
-                                    <td>Room <%= inv.roomNumber %> · <%= inv.bedLabel %></td>
-                                    <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
+                                    <td>Room <%= String(inv.roomNumber || '').replace(/^room\s+/i, '') %> · <%= inv.bedLabel %></td>
+                                    <td>
+                                        <div>INR <%= Number(inv.baseRent).toFixed(2) %></div>
+                                        <% if (Number(inv.electricityCharges || 0) > 0) { %>
+                                            <div class="small text-warning-emphasis" title="<%= inv.acBillBreakdown || '' %>">
+                                                + AC: INR <%= Number(inv.electricityCharges).toFixed(2) %>
+                                            </div>
+                                        <% } %>
+                                    </td>
                                     <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
                                     <td class="text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
                                     <td>
@@ -218,7 +225,7 @@
                                         <div class="fw-semibold"><%= inv.guestName %></div>
                                         <div class="text-muted"><%= inv.guestPhone %></div>
                                     </td>
-                                    <td>Room <%= inv.roomNumber %> · <%= inv.bedLabel %></td>
+                                    <td>Room <%= String(inv.roomNumber || '').replace(/^room\s+/i, '') %> · <%= inv.bedLabel %></td>
                                     <td class="text-danger">INR <%= Number(inv.lateFee || 0).toFixed(2) %></td>
                                     <td class="fw-bold">INR <%= Number(inv.totalAmount).toFixed(2) %></td>
                                     <td class="text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
@@ -266,8 +273,15 @@
                                         <div class="fw-semibold"><%= inv.guestName %></div>
                                         <div class="text-muted"><%= inv.guestPhone %></div>
                                     </td>
-                                    <td>Room <%= inv.roomNumber %> · <%= inv.bedLabel %></td>
-                                    <td>INR <%= Number(inv.baseRent).toFixed(2) %></td>
+                                    <td>Room <%= String(inv.roomNumber || '').replace(/^room\s+/i, '') %> · <%= inv.bedLabel %></td>
+                                    <td>
+                                        <div>INR <%= Number(inv.baseRent).toFixed(2) %></div>
+                                        <% if (Number(inv.electricityCharges || 0) > 0) { %>
+                                            <div class="small text-warning-emphasis" title="<%= inv.acBillBreakdown || '' %>">
+                                                + AC: INR <%= Number(inv.electricityCharges).toFixed(2) %>
+                                            </div>
+                                        <% } %>
+                                    </td>
                                     <td>INR <%= Number(inv.otherCharges || 0).toFixed(2) %></td>
                                     <td class="fw-bold text-success">INR <%= Number(inv.amountPaid).toFixed(2) %></td>
                                     <td><%= remMeta.dueLabel %></td>

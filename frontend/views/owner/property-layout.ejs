@@ -201,6 +201,23 @@
                         <span class="small fw-medium">Common Bathroom</span>
                     </label>
                 </div>
+                <div class="col-12">
+                    <div class="border rounded-3 p-2 bg-body-tertiary">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" role="switch" id="unitHasAcMeterCheck" />
+                            <label class="form-check-label small fw-semibold" for="unitHasAcMeterCheck">
+                                <i class="bi bi-lightning-charge text-warning me-1"></i>Has Separate AC Sub-Meter
+                            </label>
+                        </div>
+                        <div id="unitAcMeterReadingWrap" class="d-none">
+                            <label class="form-label small fw-semibold mb-1" for="unitLastAcMeterReadingInput">
+                                Opening / Last AC Meter Reading (kWh)
+                            </label>
+                            <input type="number" step="0.01" min="0" id="unitLastAcMeterReadingInput"
+                                class="form-control form-control-sm" placeholder="0.00" value="0" />
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -343,6 +360,12 @@
                         <label class="pgms-amenity-check justify-content-center" for="bulkCommonBathCheck">
                             <input class="form-check-input m-0" type="checkbox" id="bulkCommonBathCheck" data-bath-group="bulk" />
                             <span class="small fw-medium">Common Bathroom</span>
+                        </label>
+                    </div>
+                    <div class="col-12">
+                        <label class="pgms-amenity-check justify-content-center" for="bulkHasAcMeterCheck">
+                            <input class="form-check-input m-0" type="checkbox" id="bulkHasAcMeterCheck" />
+                            <span class="small fw-medium"><i class="bi bi-lightning-charge text-warning me-1"></i>Enable AC Sub-Meter</span>
                         </label>
                     </div>
                 </div>

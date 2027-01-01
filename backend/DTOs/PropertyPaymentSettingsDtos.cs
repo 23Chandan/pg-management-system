@@ -18,7 +18,8 @@ public record PropertyPaymentSettingsDto(
     string? CashfreeAppId = null,
     bool HasCashfreeCredentials = false,
     string? RazorpayKeyId = null,
-    bool HasRazorpayCredentials = false);
+    bool HasRazorpayCredentials = false,
+    decimal AcElectricityRatePerUnit = 0m);
 
 public record UpdatePropertyPaymentSettingsRequest(
     string DepositRefundPolicy = "Refundable",
@@ -37,4 +38,7 @@ public record UpdatePropertyPaymentSettingsRequest(
     string? CashfreeWebhookSecret = null,
     string? RazorpayKeyId = null,
     string? RazorpayKeySecret = null,
-    string? RazorpayWebhookSecret = null);
+    string? RazorpayWebhookSecret = null,
+    decimal? AcElectricityRatePerUnit = null);
+
+public record UpdateAcRateRequest(decimal AcElectricityRatePerUnit);
