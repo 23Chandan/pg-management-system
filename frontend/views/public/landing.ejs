@@ -83,9 +83,9 @@
                     const detailUrl = pg.externalUrl || `/join/${encodeURIComponent(pg.propertyCode)}`;
                 %>
                     <div class="col-12 col-md-6 col-lg-4">
-                        <div class="panel-card overflow-hidden h-100 d-flex flex-column">
+                        <div class="panel-card rounded-4 overflow-hidden h-100 d-flex flex-column shadow-sm pgms-pg-card" style="transition: transform 0.18s ease, box-shadow 0.18s ease;">
                             <!-- Cover Image or Placeholder -->
-                            <div class="position-relative border-bottom" style="height: 170px; background: linear-gradient(135deg, rgba(16,185,129,0.14), rgba(59,130,246,0.16));">
+                            <div class="position-relative border-bottom" style="height: 175px; background: linear-gradient(135deg, rgba(79,70,229,0.14), rgba(16,185,129,0.16));">
                                 <% if (pg.coverImageUrl) { %>
                                     <img src="<%= pg.coverImageUrl %>" alt="<%= pg.name %>" class="w-100 h-100" style="object-fit: cover;" loading="lazy" />
                                     <% if ((pg.imageCount || 0) > 1) { %>
@@ -94,29 +94,60 @@
                                         </span>
                                     <% } %>
                                 <% } else { %>
-                                    <div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center text-muted">
-                                        <i class="bi bi-building fs-1 opacity-50"></i>
-                                        <span class="small opacity-75 mt-1"><%= pg.name %></span>
+                                    <div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center text-muted px-3 text-center">
+                                        <i class="bi <%= isPartner ? 'bi-building-check' : 'bi-geo-alt-fill' %> fs-1 opacity-50"></i>
+                                        <span class="small fw-semibold opacity-75 mt-1 text-truncate w-100"><%= pg.name %></span>
                                     </div>
                                 <% } %>
 
                                 <!-- Top Badges -->
-                                <div class="position-absolute top-0 start-0 m-2 d-flex gap-1">
-                                    <span class="badge <%= isPartner ? 'bg-success' : 'bg-secondary' %> shadow-sm">
-                                        <i class="bi <%= isPartner ? 'bi-patch-check-fill' : 'bi-geo-alt' %> me-1"></i><%= isPartner ? 'Verified' : 'Listed' %>
-                                    </span>
+                                <div class="position-absolute top-0 start-0 m-2 d-flex flex-wrap gap-1">
+                                    <% if (isPartner) { %>
+                                        <span class="badge bg-success shadow-sm">
+                                            <i class="bi bi-patch-check-fill me-1"></i>Verified Partner
+                                        </span>
+                                    <% } else { %>
+                                        <span class="badge bg-primary shadow-sm">
+                                            <i class="bi bi-geo-alt-fill me-1"></i>Google Maps
+                                        </span>
+                                    <% } %>
                                     <span class="badge bg-dark bg-opacity-75 text-white shadow-sm"><%= pgTypeLabel %></span>
                                 </div>
+                                <% if (pg.rating) { %>
+                                    <div class="position-absolute top-0 end-0 m-2">
+                                        <span class="badge bg-warning text-dark shadow-sm fw-semibold">
+                                            <%= Number(pg.rating).toFixed(1) %> &#9733;
+                                        </span>
+                                    </div>
+                                <% } %>
                             </div>
 
                             <!-- Card Body -->
                             <div class="p-3 p-md-4 d-flex flex-column flex-grow-1 justify-content-between">
                                 <div>
+                                    <%
+                                    const cleanAddr = String(pg.address || '').replace(/Ahemdabad/gi, 'Ahmedabad').replace(/Gujrat/gi, 'Gujarat');
+                                    const cleanCity = String(pg.city || '').replace(/Ahemdabad/gi, 'Ahmedabad').replace(/Gujrat/gi, 'Gujarat');
+                                    const displayLocation = (cleanCity && !cleanAddr.toLowerCase().includes(cleanCity.toLowerCase()))
+                                        ? `${cleanAddr}, ${cleanCity}`
+                                        : cleanAddr;
+                                    const pgDetailPayload = JSON.stringify({
+                                        name: pg.name,
+                                        pgType: pgTypeLabel,
+                                        location: displayLocation,
+                                        startingRent: pg.startingRent,
+                                        availableBeds: pg.availableBeds,
+                                        coverImageUrl: pg.coverImageUrl || '',
+                                        amenities,
+                                        propertyCode: pg.propertyCode,
+                                        detailUrl
+                                    });
+                                    %>
                                     <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
                                         <h5 class="fw-bold mb-0 text-truncate" title="<%= pg.name %>"><%= pg.name %></h5>
                                     </div>
                                     <div class="small text-muted mb-3">
-                                        <i class="bi bi-geo-alt me-1"></i><%= pg.address %><%= pg.city ? `, ${pg.city}` : '' %>
+                                        <i class="bi bi-geo-alt me-1"></i><%= displayLocation %>
                                     </div>
 
                                     <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
@@ -130,9 +161,15 @@
                                                 <div class="small text-muted fw-semibold">Contact for pricing</div>
                                             <% } %>
                                         </div>
-                                        <span class="badge <%= pg.availableBeds > 0 ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary border' %> px-2 py-1">
-                                            <%= pg.availableBeds %> Bed<%= pg.availableBeds === 1 ? '' : 's' %> Free
-                                        </span>
+                                        <% if (isPartner) { %>
+                                            <span class="badge <%= pg.availableBeds > 0 ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary border' %> px-2 py-1">
+                                                <%= pg.availableBeds %> Bed<%= pg.availableBeds === 1 ? '' : 's' %> Free
+                                            </span>
+                                        <% } else { %>
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">
+                                                Maps Listing
+                                            </span>
+                                        <% } %>
                                     </div>
 
                                     <% if (visibleAmenities.length > 0) { %>
@@ -148,10 +185,20 @@
                                 </div>
 
                                 <div class="pt-2 border-top d-flex justify-content-between align-items-center gap-2 mt-auto">
-                                    <span class="small text-muted font-monospace"><%= pg.propertyCode %></span>
-                                    <a href="<%= detailUrl %>" class="btn btn-primary btn-sm fw-semibold">
-                                        View Details <i class="bi bi-arrow-right ms-1"></i>
-                                    </a>
+                                    <% if (isPartner) { %>
+                                        <span class="small text-muted font-monospace"><%= pg.propertyCode %></span>
+                                        <button type="button" class="btn btn-primary btn-sm fw-semibold"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#pgDetailModal"
+                                            data-pg-detail="<%- pgDetailPayload.replace(/"/g, '&quot;') %>">
+                                            View Details <i class="bi bi-arrow-right ms-1"></i>
+                                        </button>
+                                    <% } else { %>
+                                        <span class="small text-muted"><i class="bi bi-map me-1"></i>Google Maps</span>
+                                        <a href="<%= detailUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm fw-semibold">
+                                            View on Maps <i class="bi bi-box-arrow-up-right ms-1"></i>
+                                        </a>
+                                    <% } %>
                                 </div>
                             </div>
                         </div>
@@ -161,5 +208,75 @@
         </div>
     </section>
 </main>
+
+<!-- Public PG Property Details Modal -->
+<div class="modal fade" id="pgDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="pgModalTitle">PG Details</h5>
+                    <div class="small text-muted" id="pgModalLocation"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="pgModalCoverWrap" class="mb-3 rounded-3 overflow-hidden border d-none" style="max-height: 260px;">
+                    <img id="pgModalCoverImg" src="" alt="PG Photo" class="w-100" style="height: 240px; object-fit: cover;" />
+                </div>
+                <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle" id="pgModalType"></span>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle" id="pgModalBeds"></span>
+                    <span class="fw-bold text-primary ms-auto" id="pgModalRent"></span>
+                </div>
+                <h6 class="fw-semibold small text-uppercase text-muted mb-2">Amenities &amp; Facilities</h6>
+                <div id="pgModalAmenities" class="d-flex flex-wrap gap-2 mb-3"></div>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                <a id="pgModalJoinBtn" href="#" class="btn btn-primary fw-semibold">
+                    Proceed to Self-Onboarding <i class="bi bi-arrow-right ms-1"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+document.getElementById('pgDetailModal')?.addEventListener('show.bs.modal', function (e) {
+    const btn = e.relatedTarget;
+    if (!btn) return;
+    let pg = {};
+    try { pg = JSON.parse(btn.getAttribute('data-pg-detail') || '{}'); } catch {}
+    document.getElementById('pgModalTitle').textContent = pg.name || 'PG Property';
+    document.getElementById('pgModalLocation').textContent = pg.location || '';
+    document.getElementById('pgModalType').textContent = pg.pgType || 'Co-living';
+    document.getElementById('pgModalBeds').textContent = `${pg.availableBeds || 0} Bed(s) Free`;
+    document.getElementById('pgModalRent').textContent = pg.startingRent != null ? `Starting INR ${Number(pg.startingRent).toLocaleString('en-IN')}/mo` : 'Contact for pricing';
+    document.getElementById('pgModalJoinBtn').href = pg.detailUrl || '#';
+
+    const coverWrap = document.getElementById('pgModalCoverWrap');
+    const coverImg = document.getElementById('pgModalCoverImg');
+    if (pg.coverImageUrl) {
+        coverImg.src = pg.coverImageUrl;
+        coverWrap.classList.remove('d-none');
+    } else {
+        coverWrap.classList.add('d-none');
+    }
+
+    const amWrap = document.getElementById('pgModalAmenities');
+    amWrap.innerHTML = '';
+    const amList = Array.isArray(pg.amenities) ? pg.amenities : [];
+    if (amList.length === 0) {
+        amWrap.innerHTML = '<span class="text-muted small">Standard PG amenities included.</span>';
+    } else {
+        amList.forEach((a) => {
+            const sp = document.createElement('span');
+            sp.className = 'badge bg-body-secondary text-body-secondary border fw-normal py-1 px-2';
+            sp.textContent = a;
+            amWrap.appendChild(sp);
+        });
+    }
+});
+</script>
 
 <%- include('../partials/footer') %>

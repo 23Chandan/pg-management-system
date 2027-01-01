@@ -420,6 +420,11 @@ body {
     align-items: center;
 }
 
+.btn:not(.btn-close):not(.btn-xs):not(.text-start) {
+    justify-content: center;
+    text-align: center;
+}
+
 .form-control,
 .form-select {
     display: block;

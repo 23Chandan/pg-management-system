@@ -24,10 +24,11 @@
         });
     });
     (communications || []).slice(0, 4).forEach(c => {
+        const errSuffix = c.status === 'Failed' && c.errorMessage ? ` — ${c.errorMessage}` : '';
         feedItems.push({
             at: c.sentAt,
             title: `${c.channel} ${c.type} (${c.status})`,
-            detail: `${c.guestName} · ${c.propertyName}`,
+            detail: `${c.guestName || c.recipientPhone || 'Recipient'} · ${c.propertyName}${errSuffix}`,
             tone: c.status === 'Sent' ? 'primary' : 'danger'
         });
     });
@@ -183,24 +184,26 @@
                                                 <%= o.isActive ? 'Active' : 'Inactive' %>
                                             </span>
                                         </td>
-                                        <td class="text-end text-nowrap">
-                                            <form method="POST" action="/admin/select-owner" class="d-inline">
-                                                <input type="hidden" name="ownerId" value="<%= o.id %>" />
-                                                <button type="submit" class="btn btn-outline-primary btn-sm" title="Switch Tenant Scope">
-                                                    <i class="bi bi-box-arrow-in-right me-1"></i>Impersonate
+                                        <td class="text-end">
+                                            <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+                                                <form method="POST" action="/admin/select-owner" class="m-0">
+                                                    <input type="hidden" name="ownerId" value="<%= o.id %>" />
+                                                    <button type="submit" class="btn btn-outline-primary btn-sm" title="Switch Tenant Scope">
+                                                        <i class="bi bi-box-arrow-in-right me-1"></i>Impersonate
+                                                    </button>
+                                                </form>
+                                                <button type="button" class="btn btn-outline-success btn-sm"
+                                                    data-bs-toggle="modal" data-bs-target="#assignGuestModal"
+                                                    data-owner-id="<%= o.id %>" data-owner-name="<%= o.fullName %>">
+                                                    Assign Guest
                                                 </button>
-                                            </form>
-                                            <button type="button" class="btn btn-outline-success btn-sm"
-                                                data-bs-toggle="modal" data-bs-target="#assignGuestModal"
-                                                data-owner-id="<%= o.id %>" data-owner-name="<%= o.fullName %>">
-                                                Assign Guest
-                                            </button>
-                                            <form method="POST" action="/admin/users/<%= o.id %>/status" class="d-inline">
-                                                <input type="hidden" name="isActive" value="<%= !o.isActive %>" />
-                                                <button type="submit" class="btn btn-sm <%= o.isActive ? 'btn-outline-warning' : 'btn-outline-success' %>">
-                                                    <%= o.isActive ? 'Suspend' : 'Approve' %>
-                                                </button>
-                                            </form>
+                                                <form method="POST" action="/admin/users/<%= o.id %>/status" class="m-0">
+                                                    <input type="hidden" name="isActive" value="<%= !o.isActive %>" />
+                                                    <button type="submit" class="btn btn-sm <%= o.isActive ? 'btn-outline-warning' : 'btn-outline-success' %>">
+                                                        <%= o.isActive ? 'Suspend' : 'Approve' %>
+                                                    </button>
+                                                </form>
+                                            </div>
                                         </td>
                                     </tr>
                                 <% }) %>
@@ -246,7 +249,7 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold mb-1">Email <span class="text-danger">*</span></label>
-                        <input type="email" name="email" class="form-control form-control-sm" placeholder="owner@example.com" required />
+                        <input type="email" name="email" class="form-control form-control-sm" placeholder="owner@example.com" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" title="Enter a valid email address with a domain (e.g. owner@example.com)" required />
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold mb-1">Phone <span class="text-danger">*</span></label>
@@ -297,7 +300,7 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold mb-1">Email <span class="text-danger">*</span></label>
-                        <input type="email" name="email" class="form-control form-control-sm" placeholder="Email" required />
+                        <input type="email" name="email" class="form-control form-control-sm" placeholder="Email" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" title="Enter a valid email address with a domain (e.g. manager@example.com)" required />
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold mb-1">Phone <span class="text-danger">*</span></label>
@@ -336,17 +339,19 @@
                                     <td class="fw-semibold"><%= o.fullName %></td>
                                     <td><%= o.email %></td>
                                     <td><span class="status-pill <%= o.isActive ? 'pill-Available' : 'pill-Maintenance' %>"><%= o.isActive ? 'Active' : 'Inactive' %></span></td>
-                                    <td class="text-end text-nowrap">
-                                        <form method="POST" action="/admin/select-owner" class="d-inline">
-                                            <input type="hidden" name="ownerId" value="<%= o.id %>" />
-                                            <button type="submit" class="btn btn-outline-primary btn-sm">Manage</button>
-                                        </form>
-                                        <form method="POST" action="/admin/users/<%= o.id %>/status" class="d-inline">
-                                            <input type="hidden" name="isActive" value="<%= !o.isActive %>" />
-                                            <button type="submit" class="btn btn-sm <%= o.isActive ? 'btn-outline-warning' : 'btn-outline-success' %>">
-                                                <%= o.isActive ? 'Deactivate' : 'Activate' %>
-                                            </button>
-                                        </form>
+                                    <td class="text-end">
+                                        <div class="d-inline-flex flex-wrap gap-2 justify-content-end">
+                                            <form method="POST" action="/admin/select-owner" class="m-0">
+                                                <input type="hidden" name="ownerId" value="<%= o.id %>" />
+                                                <button type="submit" class="btn btn-outline-primary btn-sm">Manage</button>
+                                            </form>
+                                            <form method="POST" action="/admin/users/<%= o.id %>/status" class="m-0">
+                                                <input type="hidden" name="isActive" value="<%= !o.isActive %>" />
+                                                <button type="submit" class="btn btn-sm <%= o.isActive ? 'btn-outline-warning' : 'btn-outline-success' %>">
+                                                    <%= o.isActive ? 'Deactivate' : 'Activate' %>
+                                                </button>
+                                            </form>
+                                        </div>
                                     </td>
                                 </tr>
                             <% }) %>

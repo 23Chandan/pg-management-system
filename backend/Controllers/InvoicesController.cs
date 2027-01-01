@@ -839,7 +839,7 @@ public class InvoicesController : ControllerBase
             PropertyId = invoice.PropertyId,
             GuestId = guest.Id,
             GuestName = guest.FullName,
-            RecipientPhone = result.NormalizedPhone ?? WhatsAppNotificationService.NormalizePhoneNumber(guest.Phone),
+            RecipientPhone = WhatsAppLinkHelper.FormatE164(result.NormalizedPhone ?? guest.Phone),
             TemplateName = overdueOnly
                 ? (waOpts.Templates?.OverduePaymentReminder ?? "pg_overdue_payment_reminder")
                 : (waOpts.Templates?.RentPaymentReminder ?? waOpts.RentReminderTemplateName),

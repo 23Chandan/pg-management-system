@@ -8,17 +8,10 @@ const { cookieOptions, clearCookieOptions } = require('../middleware/cookieConfi
 const { buildWhatsAppLink } = require('../services/whatsappHelper');
 const { resolveFrontendBaseUrl } = require('../services/appUrl');
 const { getDashboardPathForRole } = require('../middleware/authMiddleware');
-const { createAuthOtpLimiter } = require('../middleware/rateLimiters');
 
 const JOIN_OTP_COOKIE = 'pgms_join_otp';
 
 const router = express.Router();
-const joinOtpLimiter = createAuthOtpLimiter({
-    max: 5,
-    windowMs: 60 * 1000,
-    redirectTo: (req) => `/join/${encodeURIComponent(String(req.params.propertyCode || '').trim())}?submitted=true`
-});
-const onboardOtpLimiter = createAuthOtpLimiter({ max: 5, windowMs: 60 * 1000 });
 
 router.get('/invoices/:id/pdf', async (req, res) => {
     const invoiceId = Number(req.params.id);
@@ -154,6 +147,24 @@ router.get('/join/:propertyCode', async (req, res) => {
 
 router.post('/join/:propertyCode', async (req, res) => {
     const propertyCode = String(req.params.propertyCode || '').trim();
+    const email = String(req.body.email || '').trim();
+    const phoneDigits = String(req.body.phone || '').replace(/\D/g, '');
+    const last10Phone = phoneDigits.length > 10 ? phoneDigits.slice(-10) : phoneDigits;
+    const idProofRaw = String(req.body.idProofNumber || '').trim();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        setFlash(res, 'danger', 'Please enter a valid email address with a domain.');
+        return res.redirect(`/join/${encodeURIComponent(propertyCode)}`);
+    }
+    if (!/^[6-9]\d{9}$/.test(last10Phone)) {
+        setFlash(res, 'danger', 'Please enter a valid 10-digit mobile number.');
+        return res.redirect(`/join/${encodeURIComponent(propertyCode)}`);
+    }
+    if (idProofRaw && (idProofRaw.length < 4 || idProofRaw.length > 20)) {
+        setFlash(res, 'danger', 'ID proof number must be between 4 and 20 characters.');
+        return res.redirect(`/join/${encodeURIComponent(propertyCode)}`);
+    }
+
     const api = createApiClient();
 
     try {
@@ -188,63 +199,6 @@ router.post('/join/:propertyCode', async (req, res) => {
         setFlash(res, 'danger', extractApiError(err, 'Failed to submit onboarding form.'));
         return res.redirect(`/join/${encodeURIComponent(propertyCode)}`);
     }
-});
-
-router.post('/join/:propertyCode/verify-otp', joinOtpLimiter, async (req, res) => {
-    const propertyCode = String(req.params.propertyCode || '').trim();
-    let phone = String(req.body.phone || '').trim();
-    if (!phone && req.cookies?.[JOIN_OTP_COOKIE]) {
-        try {
-            phone = JSON.parse(req.cookies[JOIN_OTP_COOKIE]).phone || '';
-        } catch {
-            phone = '';
-        }
-    }
-    const otp = String(req.body.otp || '').trim();
-    const api = createApiClient();
-
-    try {
-        const { data } = await api.post(`/api/public/join/${encodeURIComponent(propertyCode)}/verify-otp`, {
-            phone,
-            otp
-        });
-        res.clearCookie(JOIN_OTP_COOKIE, clearCookieOptions());
-        setFlash(res, 'success', data.message || 'Mobile verified! Your guest account is now active.');
-        return res.redirect(`/join/${encodeURIComponent(propertyCode)}?submitted=true&verified=true`);
-    } catch (err) {
-        setFlash(res, 'danger', extractApiError(err, 'Invalid or expired OTP.'));
-        return res.redirect(`/join/${encodeURIComponent(propertyCode)}?submitted=true`);
-    }
-});
-
-router.post('/join/:propertyCode/resend-otp', joinOtpLimiter, async (req, res) => {
-    const propertyCode = String(req.params.propertyCode || '').trim();
-    let joinOtp = null;
-    if (req.cookies?.[JOIN_OTP_COOKIE]) {
-        try {
-            joinOtp = JSON.parse(req.cookies[JOIN_OTP_COOKIE]);
-        } catch {
-            joinOtp = null;
-        }
-    }
-    const phone = String(req.body.phone || joinOtp?.phone || '').trim();
-    const api = createApiClient();
-
-    try {
-        const { data } = await api.post(`/api/public/join/${encodeURIComponent(propertyCode)}/resend-otp`, { phone });
-        if (joinOtp) {
-            res.cookie(JOIN_OTP_COOKIE, JSON.stringify({
-                ...joinOtp,
-                maskedPhone: data.maskedPhone || joinOtp.maskedPhone,
-                devOtpPreview: data.devOtpPreview || null
-            }), cookieOptions(10 * 60 * 1000));
-        }
-        setFlash(res, 'info', data.message || 'Verification OTP resent.');
-    } catch (err) {
-        setFlash(res, 'danger', extractApiError(err, 'Unable to resend verification OTP.'));
-    }
-
-    return res.redirect(`/join/${encodeURIComponent(propertyCode)}?submitted=true`);
 });
 
 // Two-Mode Guest Self-Onboarding by Token (/onboard/:token and /register/:token)
@@ -331,38 +285,6 @@ router.get(['/onboard/:token', '/register/:token'], async (req, res) => {
             directPayUrl: '',
             invoiceId: '',
             errorMessage: extractApiError(err, 'This onboarding link is invalid or has expired.')
-        });
-    }
-});
-
-router.post(['/onboard/:token/otp/request', '/register/:token/otp/request'], onboardOtpLimiter, async (req, res) => {
-    const token = String(req.params.token || '').trim();
-    const api = createApiClient();
-    try {
-        const { data } = await api.post(`/api/public/onboard/${encodeURIComponent(token)}/otp/request`);
-        return res.json(data);
-    } catch (err) {
-        const status = err.response?.status || 400;
-        return res.status(status).json({
-            success: false,
-            message: extractApiError(err, 'Unable to send verification OTP.')
-        });
-    }
-});
-
-router.post(['/onboard/:token/otp/verify', '/register/:token/otp/verify'], onboardOtpLimiter, async (req, res) => {
-    const token = String(req.params.token || '').trim();
-    const api = createApiClient();
-    try {
-        const { data } = await api.post(`/api/public/onboard/${encodeURIComponent(token)}/otp/verify`, {
-            otp: String(req.body.otp || '').trim()
-        });
-        return res.json(data);
-    } catch (err) {
-        const status = err.response?.status || 400;
-        return res.status(status).json({
-            success: false,
-            message: extractApiError(err, 'Invalid or expired OTP.')
         });
     }
 });

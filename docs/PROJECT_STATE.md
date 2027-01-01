@@ -1,13 +1,13 @@
 # Project State
 
-**Last Updated:** 2026-12-27  
-**Current Phase:** Phase 10 — 10-Item UI/Backend Polish & Guest Profile Streamlining (Completed)
+**Last Updated:** 2027-01-01  
+**Current Phase:** Phase 11 — 13-Bug Production Audit Fix Pass (P0–P3 Completed)
 
 ## Stack & Configuration
 - **Backend:** ASP.NET Core Web API (`net10.0`) at `backend/PgManagement.Api.csproj` (`http://localhost:5086` locally; `http://+:8080` in `backend/Dockerfile`)
 - **ORM & Database:** Entity Framework Core 10.0.15 with PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.4) via `UseNpgsql`, supporting both `ConnectionStrings:DefaultConnection` and Render's `DATABASE_URL` URI (`postgres://` / `postgresql://`).
 - **CORS:** `Cors:AllowedOrigins` merged with comma-separated `FRONTEND_URL` environment variable in `backend/Program.cs`.
-- **Auth & Security:** JWT Bearer (10-minute expiry, `"tv"` claim `TokenVersion` server-side revocation in `JwtBearerEvents.OnTokenValidated`, `POST /api/auth/logout`, `POST /api/auth/refresh`) + `BCrypt.Net-Next` 4.2.0; HTTP-only `pgms_token` (10-minute `maxAge`), `pgms_admin_owner_id`, and `pgms_flash` cookies in Express BFF with `trust proxy`, `noCacheProtectedRoutes`, bfcache `pageshow` reload, global 401 session-expired redirect, and 10-minute inactivity auto-logout (`frontend/public/js/idle-timeout.js`).
+- **Auth & Security:** JWT Bearer (12-hour token ceiling with server-side 10-minute sliding inactivity enforcement on `LastActivityAtUtc` in `JwtBearerEvents.OnTokenValidated`, `"tv"` claim `TokenVersion` server-side revocation, `POST /api/auth/logout`, `POST /api/auth/refresh`) + `BCrypt.Net-Next` 4.2.0; HTTP-only `pgms_token` (12-hour sliding cookie), `pgms_admin_owner_id`, and `pgms_flash` cookies in Express BFF with `trust proxy`, `noCacheProtectedRoutes`, bfcache `pageshow` reload, global 401 session-expired redirect, and 10-minute sliding inactivity auto-logout (`frontend/public/js/idle-timeout.js`). Guest OTP login removed.
 - **Frontend BFF:** Node.js + Express 5 + EJS + Bootstrap 5.3 at `frontend/server.js` (`http://localhost:3000`), with PWA `manifest.json`, zero-flicker Light/Dark/System theme (`public/css/theme.css`, `public/js/theme.js`), mobile bottom nav & bottom-sheet drawers, and mobile summary cards.
 
 ## Implemented Phases

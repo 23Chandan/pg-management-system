@@ -32,11 +32,13 @@ public static class DbSeeder
         if (!env.IsDevelopment())
         {
             await SeedBootstrapSuperAdminIfConfiguredAsync(db, configuration, logger);
+            await SeedDemoAccountsIfMissingAsync(db, logger);
             return;
         }
 
         if (await db.Users.IgnoreQueryFilters().AnyAsync())
         {
+            await SeedDemoAccountsIfMissingAsync(db, logger);
             return;
         }
 
@@ -227,5 +229,109 @@ public static class DbSeeder
 
         await db.SaveChangesAsync();
         logger.LogInformation("Created bootstrap SuperAdmin account ({Email}).", bootstrapEmail);
+    }
+
+    private static async Task SeedDemoAccountsIfMissingAsync(AppDbContext db, ILogger logger)
+    {
+        var now = DateTime.UtcNow;
+
+        var demoOwner = await db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == "owner@demo.local");
+
+        if (demoOwner is null)
+        {
+            demoOwner = new User
+            {
+                FullName = "Demo PG Owner",
+                Email = "owner@demo.local",
+                Phone = "+919000000002",
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword("Owner@123"),
+                Role = UserRole.PgOwner,
+                ParentOwnerId = null,
+                PropertyId = null,
+                IsActive = true,
+                CreatedAt = now
+            };
+            db.Users.Add(demoOwner);
+            await db.SaveChangesAsync();
+            logger.LogInformation("Seeded Demo PG Owner account (owner@demo.local).");
+        }
+
+        var demoProperty = await db.PgProperties
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(p => p.OwnerId == demoOwner.Id);
+
+        if (demoProperty is null)
+        {
+            demoProperty = new PgProperty
+            {
+                OwnerId = demoOwner.Id,
+                PropertyCode = "SUNRISE-PG",
+                Name = "Sunrise Co-Living PG",
+                PgType = "Co-living",
+                Address = "42, 4th Cross, Navrangpura, Ahmedabad, Gujarat - 380009",
+                City = "Ahmedabad",
+                Gstin = "29ABCDE1234F1Z5",
+                CreatedAt = now
+            };
+            db.PgProperties.Add(demoProperty);
+            await db.SaveChangesAsync();
+
+            var floor1 = new Floor { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, Level = 1, Label = "Floor 1" };
+            db.Floors.Add(floor1);
+            await db.SaveChangesAsync();
+
+            var room101 = new Unit
+            {
+                PgOwnerId = demoOwner.Id,
+                PropertyId = demoProperty.Id,
+                FloorId = floor1.Id,
+                Type = UnitType.Room,
+                Name = "Room 101",
+                HasBeds = true,
+                SecurityDeposit = 9500m
+            };
+            db.Units.Add(room101);
+            await db.SaveChangesAsync();
+
+            db.Beds.AddRange(
+                new Bed { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, UnitId = room101.Id, BedLabel = "A", MonthlyRent = 9500m, Status = BedStatus.Vacant },
+                new Bed { PgOwnerId = demoOwner.Id, PropertyId = demoProperty.Id, UnitId = room101.Id, BedLabel = "B", MonthlyRent = 9500m, Status = BedStatus.Vacant }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        var demoManager = await db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == "manager@demo.local");
+
+        if (demoManager is null)
+        {
+            demoManager = new User
+            {
+                FullName = "Demo PG Manager",
+                Email = "manager@demo.local",
+                Phone = "+919000000003",
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword("Manager@123"),
+                Role = UserRole.PgManager,
+                ParentOwnerId = demoOwner.Id,
+                PropertyId = null,
+                IsActive = true,
+                CreatedAt = now
+            };
+            db.Users.Add(demoManager);
+            await db.SaveChangesAsync();
+
+            db.ManagerAssignments.Add(new ManagerAssignment
+            {
+                PgOwnerId = demoOwner.Id,
+                ManagerId = demoManager.Id,
+                PropertyId = demoProperty.Id,
+                AssignedAt = now
+            });
+            await db.SaveChangesAsync();
+            logger.LogInformation("Seeded Demo PG Manager account (manager@demo.local).");
+        }
     }
 }

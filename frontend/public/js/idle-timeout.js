@@ -3,7 +3,7 @@
 
     const IDLE_TIMEOUT_MS = 10 * 60 * 1000;      // 10 minutes
     const WARNING_AT_MS = 9 * 60 * 1000;         // 9 minutes (60s warning countdown)
-    const KEEPALIVE_INTERVAL_MS = 4 * 60 * 1000; // 4 minutes
+    const KEEPALIVE_INTERVAL_MS = 60 * 1000; // 1 minute throttled sliding refresh
     const ACTIVITY_THROTTLE_MS = 1000;           // Throttle activity resets to once per second
     const STORAGE_ACTIVITY_KEY = 'pgms_last_activity_at';
     const STORAGE_LOGOUT_KEY = 'pgms_logged_out_at';
@@ -207,9 +207,9 @@
             // Ignore storage errors
         }
 
-        const isTimeout = reason === 'timeout';
-        const logoutUrl = isTimeout ? '/logout?reason=timeout' : '/logout';
-        const fallbackLogin = isTimeout ? '/login?msg=session_expired' : '/login?msg=logged_out';
+        const isTimeout = reason === 'timeout' || reason === 'idle';
+        const logoutUrl = isTimeout ? '/logout?reason=idle' : '/logout';
+        const fallbackLogin = isTimeout ? '/login?reason=idle' : '/login?msg=logged_out';
 
         try {
             const resp = await fetch(logoutUrl, {
