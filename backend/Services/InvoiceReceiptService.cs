@@ -124,6 +124,11 @@ public class InvoiceReceiptService : IInvoiceReceiptService
 
                 var nextDueDate = invoice.Stay?.NextDueDate ?? invoice.DueDate;
 
+                var templateName = string.IsNullOrWhiteSpace(waOpts.Templates?.PaymentReceiptPdf)
+                    ? "pg_payment_receipt_pdf"
+                    : waOpts.Templates.PaymentReceiptPdf.Trim();
+                var formattedPhone = WhatsAppLinkHelper.FormatE164(guest.Phone);
+
                 delivery = await _whatsAppNotificationService.SendPaymentReceiptPdfTemplateAsync(
                     guest.Phone,
                     guestName,
@@ -136,30 +141,58 @@ public class InvoiceReceiptService : IInvoiceReceiptService
                     nextDueDate,
                     cancellationToken);
 
-                if (!delivery.Success)
+                _db.CommunicationLogs.Add(new CommunicationLog
                 {
-                    var caption = $"Payment Receipt INV-{invoice.Id:000} · {propertyName} · INR {invoice.TotalAmount:N2} (PAID)";
-                    delivery = await _whatsAppNotificationService.SendDocumentMessageAsync(
-                        guest.Phone,
-                        pdfBytes,
-                        fileName,
-                        caption,
-                        cancellationToken);
-                }
+                    PgOwnerId = invoice.PgOwnerId,
+                    PropertyId = invoice.PropertyId,
+                    GuestId = guest.Id,
+                    GuestName = guestName,
+                    RecipientPhone = WhatsAppLinkHelper.FormatE164(delivery.NormalizedPhone ?? formattedPhone),
+                    TemplateName = templateName,
+                    ExternalMessageId = delivery.ExternalId,
+                    ErrorMessage = delivery.Success ? null : delivery.ErrorMessage,
+                    Type = CommunicationType.PaymentReceipt,
+                    Channel = CommunicationChannel.WhatsApp,
+                    MessageBody = delivery.Success
+                        ? $"Payment receipt template ({templateName}) sent for {fileName}."
+                        : $"Payment receipt template ({templateName}) failed ({delivery.ErrorMessage}).",
+                    Status = delivery.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    SentAt = DateTime.UtcNow
+                });
+
+                // Always upload the PDF binary directly via Meta /media and send as a WhatsApp document
+                var caption = $"Payment Receipt INV-{invoice.Id:000} · {propertyName} · INR {invoice.TotalAmount:N2} (PAID)";
+                var docDelivery = await _whatsAppNotificationService.SendDocumentMessageAsync(
+                    guest.Phone,
+                    pdfBytes,
+                    fileName,
+                    caption,
+                    cancellationToken);
 
                 _db.CommunicationLogs.Add(new CommunicationLog
                 {
                     PgOwnerId = invoice.PgOwnerId,
                     PropertyId = invoice.PropertyId,
                     GuestId = guest.Id,
+                    GuestName = guestName,
+                    RecipientPhone = WhatsAppLinkHelper.FormatE164(docDelivery.NormalizedPhone ?? formattedPhone),
+                    TemplateName = null,
+                    ExternalMessageId = docDelivery.ExternalId,
+                    ErrorMessage = docDelivery.Success ? null : docDelivery.ErrorMessage,
                     Type = CommunicationType.PaymentReceipt,
                     Channel = CommunicationChannel.WhatsApp,
-                    MessageBody = delivery.Success
-                        ? $"Payment receipt PDF ({fileName}) sent via WhatsApp."
-                        : $"Payment receipt PDF failed ({delivery.ErrorMessage}). Share link: {receiptPdfUrl}",
-                    Status = delivery.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
+                    MessageBody = docDelivery.Success
+                        ? $"Payment receipt PDF ({fileName}) uploaded to Meta Media API and sent via WhatsApp."
+                        : $"Payment receipt PDF document send failed ({docDelivery.ErrorMessage}). Share link: {receiptPdfUrl}",
+                    Status = docDelivery.Success ? CommunicationStatus.Sent : CommunicationStatus.Failed,
                     SentAt = DateTime.UtcNow
                 });
+
+                if (docDelivery.Success)
+                {
+                    delivery = docDelivery;
+                }
+
                 await _db.SaveChangesAsync(cancellationToken);
             }
             catch (Exception ex)

@@ -469,8 +469,76 @@ public class WebhooksController : ControllerBase
 
                     foreach (var change in changes.EnumerateArray())
                     {
-                        if (!change.TryGetProperty("value", out var value) ||
-                            !value.TryGetProperty("messages", out var messages) ||
+                        if (!change.TryGetProperty("value", out var value))
+                            continue;
+
+                        // Handle async delivery status callbacks (sent, delivered, read, failed)
+                        if (value.TryGetProperty("statuses", out var statuses) &&
+                            statuses.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var st in statuses.EnumerateArray())
+                            {
+                                var wamid = st.TryGetProperty("id", out var stIdProp) ? stIdProp.GetString() : null;
+                                var stStatus = st.TryGetProperty("status", out var stValProp) ? stValProp.GetString() : null;
+                                var recipientId = st.TryGetProperty("recipient_id", out var recProp) ? recProp.GetString() : null;
+
+                                string? metaErrorSummary = null;
+                                if (st.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Array && errs.GetArrayLength() > 0)
+                                {
+                                    var errParts = new List<string>();
+                                    foreach (var err in errs.EnumerateArray())
+                                    {
+                                        var code = err.TryGetProperty("code", out var cProp) ? cProp.ToString() : "";
+                                        var title = err.TryGetProperty("title", out var ttProp) ? ttProp.GetString() : "";
+                                        var details = err.TryGetProperty("error_data", out var edProp) && edProp.TryGetProperty("details", out var detProp)
+                                            ? detProp.GetString()
+                                            : (err.TryGetProperty("message", out var msgProp) ? msgProp.GetString() : "");
+                                        errParts.Add($"Meta {code}: {title} {details}".Trim());
+                                    }
+                                    metaErrorSummary = string.Join("; ", errParts);
+                                }
+
+                                _logger.LogInformation(
+                                    "[WhatsApp Webhook] Status callback Wamid={Wamid} Status={Status} Recipient={Recipient} Error={Error}",
+                                    wamid,
+                                    stStatus,
+                                    recipientId,
+                                    metaErrorSummary ?? "(none)");
+
+                                if (!string.IsNullOrWhiteSpace(wamid))
+                                {
+                                    var log = await _db.CommunicationLogs
+                                        .IgnoreQueryFilters()
+                                        .FirstOrDefaultAsync(l => l.ExternalMessageId == wamid, cancellationToken);
+
+                                    if (log is not null)
+                                    {
+                                        if (string.Equals(stStatus, "failed", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            log.Status = CommunicationStatus.Failed;
+                                            log.ErrorMessage = string.IsNullOrWhiteSpace(metaErrorSummary)
+                                                ? "Meta WhatsApp async delivery failed."
+                                                : (metaErrorSummary.Length > 980 ? metaErrorSummary[..980] : metaErrorSummary);
+                                            if (!log.MessageBody.Contains(log.ErrorMessage, StringComparison.Ordinal))
+                                            {
+                                                log.MessageBody = $"{log.MessageBody} | Delivery Failed: {log.ErrorMessage}";
+                                            }
+                                            await _db.SaveChangesAsync(cancellationToken);
+                                            processedCount++;
+                                        }
+                                        else if (string.Equals(stStatus, "delivered", StringComparison.OrdinalIgnoreCase) ||
+                                                 string.Equals(stStatus, "read", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            log.Status = CommunicationStatus.Sent;
+                                            await _db.SaveChangesAsync(cancellationToken);
+                                            processedCount++;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!value.TryGetProperty("messages", out var messages) ||
                             messages.ValueKind != JsonValueKind.Array)
                             continue;
 
