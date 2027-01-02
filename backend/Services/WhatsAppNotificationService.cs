@@ -414,17 +414,32 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
 
         try
         {
+            var payloadJson = JsonSerializer.Serialize(payload);
+            _logger.LogInformation(
+                "[Meta WhatsApp Template Request] To={Phone} Template={Template} Lang={Lang} Payload={Payload}",
+                normalizedPhone,
+                resolvedTemplate,
+                resolvedLang,
+                payloadJson);
+
             var client = _httpClientFactory.CreateClient("MetaWhatsApp");
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             request.Content = new StringContent(
-                JsonSerializer.Serialize(payload),
+                payloadJson,
                 Encoding.UTF8,
                 "application/json");
 
             using var response = await client.SendAsync(request, cancellationToken);
             var statusCode = (int)response.StatusCode;
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            _logger.LogInformation(
+                "[Meta WhatsApp Template Response] To={Phone} Template={Template} HttpStatus={StatusCode} Body={Body}",
+                normalizedPhone,
+                resolvedTemplate,
+                statusCode,
+                responseBody);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -628,6 +643,13 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
 
             using var mediaResp = await client.SendAsync(mediaReq, cancellationToken);
             var mediaBody = await mediaResp.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogInformation(
+                "[Meta WhatsApp Media Upload] To={Phone} File={FileName} Bytes={ByteCount} HttpStatus={StatusCode} Body={Body}",
+                normalizedPhone,
+                fileName,
+                pdfBytes.Length,
+                (int)mediaResp.StatusCode,
+                mediaBody);
 
             if (!mediaResp.IsSuccessStatusCode)
             {
@@ -665,14 +687,25 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
                 }
             };
 
+            var msgPayloadJson = JsonSerializer.Serialize(payload);
+            _logger.LogInformation(
+                "[Meta WhatsApp Document Request] To={Phone} Payload={Payload}",
+                normalizedPhone,
+                msgPayloadJson);
+
             using var msgReq = new HttpRequestMessage(HttpMethod.Post, msgUrl)
             {
-                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+                Content = new StringContent(msgPayloadJson, Encoding.UTF8, "application/json")
             };
             msgReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.AccessToken.Trim());
 
             using var msgResp = await client.SendAsync(msgReq, cancellationToken);
             var msgBody = await msgResp.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogInformation(
+                "[Meta WhatsApp Document Response] To={Phone} HttpStatus={StatusCode} Body={Body}",
+                normalizedPhone,
+                (int)msgResp.StatusCode,
+                msgBody);
 
             if (!msgResp.IsSuccessStatusCode)
             {
@@ -1185,9 +1218,6 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             : opts.Templates.PaymentReceiptPdf.Trim();
         var paidDateStr = paidDateUtc.AddMinutes(330).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
         var amountStr = $"{amountPaid:N2}";
-        var nextDueDateStr = nextDueDate.HasValue
-            ? nextDueDate.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)
-            : "N/A";
 
         var bodyParams = new[]
         {
@@ -1197,8 +1227,7 @@ public partial class WhatsAppNotificationService : IWhatsAppNotificationService
             invoiceNo,
             amountStr,
             paidDateStr,
-            receiptPdfUrl,
-            nextDueDateStr
+            receiptPdfUrl
         };
 
         return await SendTemplateMessageInternalAsync(
